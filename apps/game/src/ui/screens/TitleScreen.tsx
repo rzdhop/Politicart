@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Announcement,
   CoinCount,
   ControlsGrid,
   Disclaimer,
@@ -17,6 +18,7 @@ import {
   TitleLogo,
 } from '@politikart/ui';
 
+import { announcement } from '../../engine/custom.js';
 import { CHARACTERS } from '../../engine/data.js';
 import { stageDrag } from '../../engine/stageinput.js';
 import { actions, garageNews, isAdmin, type UiSnapshot } from '../store';
@@ -78,13 +80,17 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
       {isAdmin(ui) && <SettingsChip id="b-dashboard" icon={<MenuGlyph name="dashboard" />} onClick={actions.openDashboard}>Tableau de bord (admin)</SettingsChip>}
     </div>
   );
+  // read at each render: a roster put in force bumps the snapshot (store.ts applyRoster)
+  const news = announcement() as string;
   const brand = (
     <>
       <TitleLogo title="POLITIKART" subtitle="Grand Prix de l’Hémicycle" />
       <Tagline lines={TAGLINES} paused={hidden} />
+      {/* The admin's line and the reward multipliers in force (custom.js): text only, rendered as text. */}
+      {news && <Announcement id="title-announce">{news}</Announcement>}
     </>
   );
-  const news = garageNews(ui);
+  const parts = garageNews(ui);
   // The Garage is everyone's, server or not (DEC-072): its card says what was won or bought since the last visit.
   const garage = (
     <MenuCard
@@ -92,9 +98,9 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
       className="menu-card-garage"
       icon={<MenuGlyph name="garage" />}
       label="Garage"
-      sub={news ? 'Pièces à monter !' : 'Votre kart'}
-      badge={news ? '+' + news : undefined}
-      badgeLabel={news ? news + (news > 1 ? ' nouvelles pièces' : ' nouvelle pièce') : undefined}
+      sub={parts ? 'Pièces à monter !' : 'Votre kart'}
+      badge={parts ? '+' + parts : undefined}
+      badgeLabel={parts ? parts + (parts > 1 ? ' nouvelles pièces' : ' nouvelle pièce') : undefined}
       onClick={() => actions.openGarage('title')}
     />
   );

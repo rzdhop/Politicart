@@ -18,6 +18,7 @@
 // the usual queue.
 import { sfx } from './audio.js';
 import { applyCyclists } from './cyclists.js';
+import { applyTuning } from './custom.js';
 import { CHARACTERS } from './data.js';
 import { emit } from './events.js';
 import { playerStyle } from './kartstyle.js';
@@ -96,6 +97,7 @@ function clearEntities() {
 export function beginNetRace(m) {
   if (!Number.isInteger(m.seed)) { emit('toast', 'SERVEUR TROP ANCIEN'); return; }
   G.trackIdx = m.trackIdx;
+  applyTuning(m.tune);                          // the admin's stats and cooldowns, as the server races them
   const slots = m.roster.map((s, i) => {
     const def = CHARACTERS.find(c => c.id === s.charId);
     return { def, isAI: s.isAI, team: s.team, god: s.god === true, local: i === m.you, ...(s.style ? { style: playerStyle(def, s.style) } : {}) };

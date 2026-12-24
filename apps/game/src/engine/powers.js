@@ -18,7 +18,7 @@
 // A god kart (the admin playing in creative mode, DEC-030) pays only a token
 // cooldown, so it can fire its power about once a second.
 import { sfxFor } from './audio.js';
-import { ITEMS, rollItem } from './data.js';
+import { ITEMS, powerCooldown, rollItem } from './data.js';
 import { hintFor, say, tell } from './events.js';
 import { endStun, impact, spawnHazard, stunKart } from './items.js';
 import { line, plural } from './lines.js';
@@ -45,7 +45,7 @@ export function usePower(k) {
   if (k.powerCd > 0 || k.stun > 0 || G.state !== 'race' || k.finished) return;
   const id = k.def.power.id;
   if (id === 'rattrapage' && k.rank < 3) { say(k, line('power.rattrapage.early')); return; }
-  k.powerCd = k.god ? GOD_COOLDOWN : k.def.power.cd || CFG.powerCooldown; k.powerUses++;
+  k.powerCd = k.god ? GOD_COOLDOWN : powerCooldown(k.def, CFG.powerCooldown); k.powerUses++;
   applyPower(k, id);
 }
 

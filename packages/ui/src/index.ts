@@ -209,7 +209,9 @@ export {
   type ColorSwatchProps,
 } from './components/workshop/ColorSwatch';
 export { ColorsRow, type ColorsRowProps } from './components/workshop/ColorsRow';
+export { CardToggle, type CardToggleProps } from './components/workshop/CardToggle';
 export { Field, type FieldProps } from './components/workshop/Field';
+export { Slider, type SliderProps } from './components/workshop/Slider';
 export { FileInput, type FileInputProps } from './components/workshop/FileInput';
 export {
   LiveryThumb,
@@ -231,6 +233,7 @@ export {
 } from './components/menu/MenuGlyph';
 export { SettingsChip, type SettingsChipProps } from './components/menu/SettingsChip';
 export { Sheet, type SheetProps } from './components/menu/Sheet';
+export { Announcement, type AnnouncementProps } from './components/menu/Announcement';
 export { Tagline, type TaglineProps } from './components/menu/Tagline';
 export { TitleLayout, type TitleLayoutProps } from './components/menu/TitleLayout';
 export { TitleLogo, type TitleLogoProps } from './components/menu/TitleLogo';

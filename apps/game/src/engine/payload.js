@@ -13,7 +13,7 @@
 // fake G and never has to know about Three.js or the DOM. One small object
 // and one short array per frame is well within what 60 fps tolerates.
 
-import { itemTier, REAR_GUARDS } from './data.js';
+import { itemTier, powerCooldown, REAR_GUARDS } from './data.js';
 import { goalsOf } from './goals.js';
 import { sectionOf } from './sections.js';
 
@@ -48,7 +48,7 @@ export function framePayload(G, CFG) {
     event,                                                   // a live event's title while its banner shows (raceevents.js)
     powerName: k.def.power.name,
     powerCd: k.powerCd,
-    powerCdMax: k.def.power.cd || CFG.powerCooldown,
+    powerCdMax: powerCooldown(k.def, CFG.powerCooldown),
     powerReady: k.powerCd <= 0,
     wrongWay: G.wrongTimer >= 1.2,
     god: k.god === true,
