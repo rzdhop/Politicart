@@ -307,12 +307,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
    * settleRace), once the results are out. A god earns nothing. `trackIdx`
    * is the circuit the race ran on.
    */
-  async function award(roster, results, trackIdx) {
+  async function award(roster, results, trackIdx, code) {
     const first = results.teams?.[0];
     const trackId = TRACKS[trackIdx]?.id ?? null;
     for (const r of results.ranking ?? []) {
       const slot = roster[r.slot]; const c = slot?.playerId && conns.get(slot.playerId);
-      if (!c || !c.user || r.isAI || r.god || slot.god) continue;
+      // a driver who left the room is not paid for what the AI then drove in their kart
+      if (!c || !c.user || c.code !== code || r.isAI || r.god || slot.god) continue;
       const settled = await settleRace(store, c.user, {
         rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !!first && first.points > 0 && first.team === r.team,
         trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: false, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
@@ -332,7 +333,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       send, sendRaw, broadcast: msg => toRoom(room, msg),
       done: results => {
         races.delete(room.code); raceSince.delete(room.code); room.endRace(); toRoom(room, { t: 'results', ...results }); showRoom(room);
-        if (!results.error) award(roster, results, trackIdx).catch(e => console.error('race not paid:', e));
+        if (!results.error) award(roster, results, trackIdx, room.code).catch(e => console.error('race not paid:', e));
         recordRace(store, { room, roster, results, drivers, startedAt, trackIdx }).catch(e => console.error('race not counted:', e));
       },
     };
@@ -395,6 +396,9 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       const user = typeof m.token === 'string' && m.token ? await store.sessionUser(m.token) : null;
       if (!user) c.name = typeof m.name === 'string' ? cleanName(m.name) : c.name;
       else store.touchSeen(user.id).catch(console.error);
+      // a connection that changes who it is leaves its room first: the seat was the other identity's, and one
+      // account holds one room (oneRoom), which a hello without a token must not get around
+      if (c.code && (c.user?.id ?? null) !== (user?.id ?? null)) { leaveRoom(c); send(c.id, { t: 'room', room: null }); }
       await setUser(c, user);
       send(c.id, { t: 'welcome', id: c.id, protocol: PROTOCOL, profile: user ? await api.profile(user) : null });
       // a gift delivered while that profile was built (gifts.js) is announced once, here
