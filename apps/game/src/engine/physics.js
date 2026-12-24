@@ -143,8 +143,10 @@ export function updateKart(k, dt) {
     const th = Math.atan2(s.tx, s.tz);
     const ang = Math.min(Math.abs(wrapAngle(moveDir - th)), Math.PI / 2);          // approach angle against the wall
     const loss = clamp(Math.sin(ang) * 0.9, 0.04, 0.9);                             // scraping along keeps speed, head-on costs it
-    if (k.speed > 8 && k.fly <= 0) { k.speed *= 1 - loss * 0.6; if (loss > 0.3) sfxFor(k, 'bump'); }
-    k.heading += wrapAngle(th - k.heading) * (0.2 + loss * 0.45);
+    // both are rates, tuned at 60 steps a second: the same contact costs the same whatever the step
+    const steps = dt * 60;
+    if (k.speed > 8 && k.fly <= 0) { k.speed *= (1 - loss * 0.6) ** steps; if (loss > 0.3) sfxFor(k, 'bump'); }
+    k.heading += wrapAngle(th - k.heading) * (1 - (0.8 - loss * 0.45) ** steps);
     if (k.drift.active && loss > 0.4) { k.drift.active = false; k.drift.charge = 0; }
   }
 
@@ -174,7 +176,7 @@ export function updateKart(k, dt) {
   if (k.itemRolling > 0 && !G.replaying) { k.itemRolling -= dt; if (k.itemRolling <= 0) { landItem(k, k.pendingItem); k.pendingItem = null; if (!k.isAI) { sfxFor(k, 'pick'); hintFor(k, ITEMS[k.item].hint); } else k.itemTimer = rand(0.8, 4); } }
 
   k.rampSlope = onRamp ? onRamp.slope : k.air ? 0 : Math.atan(s.slope);           // the mesh pitches with the plank or the road
-  if (!G.replaying) updateKartVisual(k, dt, sf);                                  // a replayed tick is not drawn: the frame poses the kart once (netrace.js)
+  if (!G.replaying && !G.framePose) updateKartVisual(k, dt, sf);                  // a replayed tick is not drawn, nor one of a displayed frame's fixed steps: the frame poses the kart once (netrace.js, race.js stepRace)
 }
 
 /**

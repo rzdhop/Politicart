@@ -23,6 +23,23 @@ export const CFG = { roadHalfWidth: 15, samples: 1800, laps: 1, numAI: 5, powerC
 export const bikeLaneOf = hw => ({ inner: hw - 4.7, outer: hw - 1.1 });
 /** The simulation's fixed step: the server's race worker ticks at 60 Hz, and a networked client predicts its own kart at the same step (DEC-052). */
 export const STEP = 1 / 60;
+/** The simulation steps one displayed frame may run: a slow frame shows the race a little late, never a jump. */
+export const MAX_STEPS = 4;
+/** A frame this close to a whole step still gets it (s): a 60 Hz screen whose frames run a hair short steps once a frame. */
+export const STEP_SLACK = 5e-4;
+/**
+ * The fixed-step clock every displayed race runs on, solo (race.js stepRace)
+ * and networked (netrace.js): add a frame's `dt` to the time not yet
+ * simulated, `acc`, and take the steps that are due, MAX_STEPS at most.
+ * Returns `{ steps, acc }`. What a step borrowed from the slack stays owed
+ * (acc goes slightly negative), so the race runs at exactly 60 steps a second
+ * whatever the screen's rate; what MAX_STEPS left undone is dropped.
+ */
+export function takeSteps(acc, dt) {
+  acc += dt; let steps = 0;
+  while (acc >= STEP - STEP_SLACK && steps < MAX_STEPS) { acc -= STEP; steps++; }
+  return { steps, acc: Math.min(Math.max(acc, -STEP_SLACK), STEP) };
+}
 
 /**
  * Graphics detail. 'high' adds segments and shadows, 'low' lightens both.
@@ -56,6 +73,9 @@ export const G = {
   // True while a networked client re-simulates its own kart (predict.js, DEC-052): messages, sounds, laps,
   // the item roll and the mesh's pose are the server's word or the frame's, so the step leaves them alone.
   replaying: false,
+  // True while a displayed solo frame runs its fixed steps (race.js stepRace): the steps leave the karts' meshes alone
+  // and the frame poses them once, between the last two steps.
+  framePose: false,
   // The local kart's effects for the HUD and the camera (vfx.js, DEC-053): hit flash, shake, landing dip, boost kick,
   // lap flash, and a count of items gone from the slot. Null headless and between races.
   fxHud: null,

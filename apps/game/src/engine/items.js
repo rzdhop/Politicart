@@ -29,7 +29,7 @@ import { line, plural } from './lines.js';
 import { updateProgress } from './physics.js';
 import { barricade, buildProjectileMesh, lacrymo, poseProjectile } from './itemmeshes.js';
 import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
-import { G, nextEntityId, roadYAt } from './state.js';
+import { G, nextEntityId, roadYAt, STEP } from './state.js';
 import { foeAhead, isFoe, leadingFoe } from './teams.js';
 import { clamp, lerp, rand, wrapAngle } from './util.js';
 import { spawnVfx } from './vfx.js';
@@ -44,10 +44,13 @@ export const BOX_RESPAWN = 3;
 /** The projectiles a rear guard stops. */
 const GUARDED = Object.freeze(['dossier', 'bravm']);
 
-export function pickupItems() {
+/** How fast a ballot box turns (rad/s). */
+export const BOX_SPIN = 1.8;
+
+export function pickupItems(dt = STEP) {
   for (const b of G.itemBoxes) {
-    b.mesh.rotation.y += 0.03;
-    if (!b.active) { b.timer -= 1 / 60; if (b.timer <= 0) { b.active = true; b.mesh.visible = true; } continue; }
+    b.mesh.rotation.y += BOX_SPIN * dt;
+    if (!b.active) { b.timer -= dt; if (b.timer <= 0) { b.active = true; b.mesh.visible = true; } continue; }
     for (const k of G.karts) { if (k.item || k.itemRolling > 0 || k.finished || k.fly > 0) continue; const d = (k.pos.x - b.x) ** 2 + (k.pos.z - b.z) ** 2; if (d < 7) { b.active = false; b.timer = BOX_RESPAWN; b.mesh.visible = false; k.pendingItem = rollItem(k.rank, G.urnRush > 0); k.itemRolling = ITEM_ROLL; sfxFor(k, 'box'); break; } }
   }
 }
