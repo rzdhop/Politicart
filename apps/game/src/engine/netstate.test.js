@@ -83,7 +83,10 @@ describe('snapshots of a live race', () => {
       const sizes = [];
       for (let n = 0; n < 20 * 60; n++) { simStep(1 / 60); if (n % 3 === 0) sizes.push(JSON.stringify(encodeSnapshot(G, n)).length + JSON.stringify(encodeKartPrivate(G.player)).length); }
       const mean = sizes.reduce((a, b) => a + b, 0) / sizes.length;
-      expect(mean).toBeLessThan(1700);                              // measured 1.40 to 1.65 kB with the owner's block on the five circuits (4.1 to 4.5 kB before)
+      // Measured 1.40 to 1.65 kB with the owner's block on the five circuits (4.1 to 4.5 kB before). The bound moves with the race
+      // these dice draw, not only with the encoding: when the walls and the chicanes changed, the same dice drew another race
+      // (1.72 kB here; over eight dice the mean went from 1.665 to 1.685 kB, each between 1.59 and 1.83 before and after).
+      expect(mean).toBeLessThan(1800);
     } finally { random.mockRestore(); }
   });
 

@@ -80,8 +80,9 @@ export function updateKart(k, dt) {
   updateProgress(k); updateSection(k);
   const s = G.samples[k.idx]; const hw = s.hw ?? G.hw;   // the road's half-width where the kart is (DEC-050)
   let lateral = (k.pos.x - s.x) * s.sx + (k.pos.z - s.z) * s.sz;
-  k.offroad = Math.abs(lateral) > hw;
-  if (k.offroad && k.invincible <= 0 && k.boost <= 0 && k.fly <= 0 && !k.air) maxSpeed *= 0.65;
+  // Rubbing along a wall caps the top speed a little (WALL_CAP); the pavement behind it is furnished, so there is no verge to run wide on.
+  k.offroad = k.wallT > 0;
+  if (k.offroad && k.invincible <= 0 && k.boost <= 0 && k.fly <= 0 && !k.air) maxSpeed *= WALL_CAP;
 
   let inp;
   if (k.stun > 0) inp = { throttle: 0, brake: 0, steer: 0, drift: false };
@@ -119,7 +120,7 @@ export function updateKart(k, dt) {
       if (c > 2.0) { k.boost = Math.max(k.boost, 1.1); k.boostPower = 1.45; sfxFor(k, 'boost'); say(k, 'SUPER MINI-TURBO'); tally(k, 'turbos'); }
       else if (c > 1.0) { k.boost = Math.max(k.boost, 0.55); k.boostPower = 1.3; sfxFor(k, 'boost'); }
       k.drift.active = false; k.drift.charge = 0;
-    } else { k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * 1.15 + k.steer * 0.55) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
+    } else { if (!(k.wallT > 0)) k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * 1.15 + k.steer * 0.55) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
   }
   // A stunned kart spins on the spot, then straightens up along the road for
   // its last 0.4 s, so it never comes out of a spin facing the wrong way.
@@ -142,12 +143,18 @@ export function updateKart(k, dt) {
     k.pos.x -= sg * over * s.sx; k.pos.z -= sg * over * s.sz;
     const th = Math.atan2(s.tx, s.tz);
     const ang = Math.min(Math.abs(wrapAngle(moveDir - th)), Math.PI / 2);          // approach angle against the wall
-    const loss = clamp(Math.sin(ang) * 0.9, 0.04, 0.9);                             // scraping along keeps speed, head-on costs it
-    // both are rates, tuned at 60 steps a second: the same contact costs the same whatever the step
-    const steps = dt * 60;
-    if (k.speed > 8 && k.fly <= 0) { k.speed *= (1 - loss * 0.6) ** steps; if (loss > 0.3) sfxFor(k, 'bump'); }
-    k.heading += wrapAngle(th - k.heading) * (1 - (0.8 - loss * 0.45) ** steps);
-    if (k.drift.active && loss > 0.4) { k.drift.active = false; k.drift.charge = 0; }
+    const into = Math.sin(ang);                                                    // the share of the speed that goes into the wall: 0 along it, 1 head-on
+    if (k.speed > 8 && k.fly <= 0) {
+      // the impact, once per contact, by that share: a scrape keeps its speed, a head-on crash loses most of it;
+      // then a rub for as long as the kart keeps touching, harder the more it leans in
+      if (!(k.wallT > 0)) { k.speed *= 1 - WALL_IMPACT * into; if (into > 0.3) sfxFor(k, 'bump'); }
+      else k.speed *= Math.exp(-dt * (WALL_RUB + WALL_LEAN * into));
+    }
+    k.wallT = WALL_CONTACT;
+    k.heading += wrapAngle(th - k.heading) * (1 - Math.exp(-dt * (WALL_TURN + WALL_TURN * into)));   // turned along the wall, quicker the more head-on
+    // no mini-turbo is charged against a wall: the charge is lost on contact and held at zero while it lasts; a hard hit ends the drift
+    k.drift.charge = 0;
+    if (k.drift.active && into > 0.45) k.drift.active = false;
   }
 
   // vertical motion
@@ -168,7 +175,7 @@ export function updateKart(k, dt) {
   k.slowed = Math.max(0, k.slowed - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
   k.bump = Math.max(0, (k.bump || 0) - dt); k.bumpCd = Math.max(0, (k.bumpCd || 0) - dt);
   k.shield = Math.max(0, (k.shield || 0) - dt); k.rabot = Math.max(0, (k.rabot || 0) - dt); k.capped = Math.max(0, (k.capped || 0) - dt);
-  k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt); k.solidCd = Math.max(0, (k.solidCd || 0) - dt);
+  k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt); k.solidCd = Math.max(0, (k.solidCd || 0) - dt); k.wallT = Math.max(0, (k.wallT || 0) - dt);
   if (spun && k.stun <= 0) recover(k);
   if (k.relance > 0) { k.relanceTimer -= dt; if (k.relanceTimer <= 0) { k.relance--; k.relanceTimer = 1.1; k.boost = 0.7; k.boostPower = 1.45; sfxFor(k, 'boost'); } }
   if (!G.replaying && k.god && !k.item && k.itemRolling <= 0 && !k.pendingItem) { k.pendingItem = rollItem(k.rank); k.itemRolling = GOD_ITEM_DELAY; }   // creative mode: the next item is always on its way
@@ -244,6 +251,18 @@ function recover(k) {
   k.boost = Math.max(k.boost, RECOVER_BOOST); k.boostPower = Math.max(k.boostPower || 1.4, RECOVER_POWER); k.hitGrace = HIT_GRACE;
   sfxFor(k, 'boost');
 }
+
+// ---------- Walls ----------
+/** The share of its speed a kart loses hitting a wall head-on; a contact at an angle costs that times the sine of the angle (10 degrees: 11 %, 45: 46 %). */
+export const WALL_IMPACT = 0.65;
+/** How long a contact lasts once the kart is off the wall (s): touching again sooner is the same contact, and costs no second impact. */
+export const WALL_CONTACT = 0.25;
+/** The rub while a kart keeps touching a wall (1/s), and what leaning into it adds, times the sine of the angle. */
+export const WALL_RUB = 0.3, WALL_LEAN = 2;
+/** The top speed along a wall, as a share of the kart's own (a boost, immunity and flight ignore it). */
+export const WALL_CAP = 0.85;
+/** How fast a kart against a wall is turned along it (1/s), doubled head-on. */
+export const WALL_TURN = 10;
 
 // ---------- Stuck karts ----------
 /** A kart that has moved less than STUCK_DIST metres along the road in STUCK_TIME seconds, while its driver asks it to move, is put back on the road. */
