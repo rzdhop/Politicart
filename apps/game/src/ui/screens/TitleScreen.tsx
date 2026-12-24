@@ -57,6 +57,9 @@ function incoming(ui: UiSnapshot) {
  * admin's entries), and the parody notice at the bottom. Enter starts,
  * as before (game.js); the ids are the E2E suite's (DEC-009).
  */
+/** What the cards' place says while a sleeping host wakes (for assistive technology; the card shows it in two lines). */
+const WAKING = 'Le serveur se réveille… le solo est jouable';
+
 export function TitleScreen({ ui }: { ui: UiSnapshot }) {
   const touch = useTouchMode();
   const [help, setHelp] = useState(false);
@@ -102,7 +105,15 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
     <div className="menu-cards">
       {garage}
       {/* While the server is asked (and a saved session restored), the three cards it brings hold their places. */}
-      {ui.netProbing && ['multi', 'shop', 'account'].map(k => <Skeleton key={k} className="menu-card" label="Connexion au serveur…" style={{ minHeight: 84 }} />)}
+      {ui.netProbing && !ui.netWaking && ['multi', 'shop', 'account'].map(k => <Skeleton key={k} className="menu-card" label="Connexion au serveur…" style={{ minHeight: 84 }} />)}
+      {/* A sleeping host takes a minute to wake: past a second and a half without an answer the three places say so, as one
+          card of the same footprint, and that nothing stops a solo race. The cards replace it when the server answers. */}
+      {ui.netProbing && ui.netWaking && (
+        <Skeleton id="server-waking" className="menu-card" label={WAKING} style={{ minHeight: 84, gridColumn: 'span 3', justifyContent: 'center', cursor: 'default' }}>
+          <span className="mc-label">Le serveur se réveille…</span>
+          <span className="mc-sub" style={{ whiteSpace: 'normal' }}>Le solo est jouable</span>
+        </Skeleton>
+      )}
       {ui.netAvailable && !ui.netProbing && <MenuCard id="b-multi" icon={<MenuGlyph name="multi" />} label="Multijoueur" sub="Entre amis" onClick={actions.multiplayer} />}
       {/* The Boutique exists only where a game server runs the economy (DEC-035). */}
       {ui.netAvailable && !ui.netProbing && <MenuCard

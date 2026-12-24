@@ -62,15 +62,76 @@ export function serverUrl(loc, base = '') {
   return (at.protocol === 'https:' ? 'wss:' : 'ws:') + '//' + at.host + '/ws';
 }
 
-/** Whether the game server answers its /api/kr probe, at the page's origin or at `base`. */
-export async function probeServer(fetchImpl = globalThis.fetch, base = '') {
-  if (typeof fetchImpl !== 'function') return false;
+/**
+ * One request to the game server's /api/kr probe, at the page's origin or at
+ * `base`: `{ status, protocol }`, where `status` is
+ *   'up'      a game server answered (`protocol` is its number, 0 if it gave none);
+ *   'absent'  something answered and it is not a game server: the static
+ *             build's 404, a dev server's HTML. Asking again would not help;
+ *   'down'    nothing answered: the network failed, the request was aborted,
+ *             or a gateway said 5xx, as a host's proxy does while the host
+ *             wakes. Worth asking again.
+ * @returns {Promise<{ status: 'up' | 'absent' | 'down', protocol: number }>}
+ */
+export async function probe(fetchImpl = globalThis.fetch, base = '', { signal } = {}) {
+  if (typeof fetchImpl !== 'function') return { status: 'absent', protocol: 0 };
+  let r;
   try {
-    const r = await fetchImpl(base ? base.replace(/\/+$/, '') + '/api/kr' : './api/kr', { cache: 'no-store' });
-    if (!r.ok) return false;
+    r = await fetchImpl(base ? base.replace(/\/+$/, '') + '/api/kr' : './api/kr', { cache: 'no-store', signal });
+  } catch { return { status: 'down', protocol: 0 }; }
+  if (!r.ok) return { status: r.status >= 500 ? 'down' : 'absent', protocol: 0 };
+  try {
     const j = await r.json();
-    return j && j.kr === 'server';
-  } catch { return false; }
+    return j && j.kr === 'server' ? { status: 'up', protocol: Number(j.protocol) || 0 } : { status: 'absent', protocol: 0 };
+  } catch { return { status: 'absent', protocol: 0 }; }
+}
+
+/** Whether the game server answers its /api/kr probe, at the page's origin or at `base`. One request, no retry. */
+export async function probeServer(fetchImpl = globalThis.fetch, base = '') {
+  return (await probe(fetchImpl, base)).status === 'up';
+}
+
+/** The pauses between two probes of a host that does not answer, in ms; the last one repeats. */
+export const PROBE_BACKOFF = [1000, 2000, 4000, 8000];
+
+/**
+ * Ask the game server until it answers: the same `{ status, protocol }` as
+ * probe(). A free host sleeps and takes about a minute to wake, during which
+ * its proxy either holds the request or refuses it, so a probe that is 'down'
+ * is asked again after a pause (PROBE_BACKOFF), and one left without an
+ * answer for `attemptMs` is abandoned and asked again. `onSlow()` is called
+ * once if nothing has answered after `slowMs`: the moment to tell the player
+ * the server is waking. After `budgetMs` in all the answer is 'down' and
+ * nothing more is asked, so a page with no server at all does not wait for
+ * ever. 'up' and 'absent' end it at once.
+ *
+ * `timers` ({ set, clear, now }) is the clock, for the tests.
+ * @param {{ fetchImpl?: typeof fetch, base?: string, onSlow?: () => void, slowMs?: number, budgetMs?: number, attemptMs?: number,
+ *   timers?: { set: (f: () => void, ms: number) => unknown, clear: (id: any) => void, now: () => number } }} [options]
+ * @returns {Promise<{ status: 'up' | 'absent' | 'down', protocol: number }>}
+ */
+export async function waitForServer({
+  fetchImpl = globalThis.fetch, base = '', onSlow, slowMs = 1500, budgetMs = 90000, attemptMs = 30000,
+  timers = { set: (f, ms) => setTimeout(f, ms), clear: id => clearTimeout(id), now: () => Date.now() },
+} = {}) {
+  const start = timers.now();
+  /** @type {unknown} */
+  let slow = onSlow ? timers.set(() => { slow = null; onSlow(); }, slowMs) : null;
+  try {
+    for (let attempt = 0; ; attempt++) {
+      const left = budgetMs - (timers.now() - start);
+      const abort = typeof AbortController === 'undefined' ? null : new AbortController();
+      const limit = abort ? timers.set(() => abort.abort(), Math.max(1, Math.min(attemptMs, left))) : null;
+      const answer = await probe(fetchImpl, base, { signal: abort?.signal });
+      if (limit !== null) timers.clear(limit);
+      if (answer.status !== 'down') return answer;
+      const pause = PROBE_BACKOFF[Math.min(attempt, PROBE_BACKOFF.length - 1)];
+      if (timers.now() - start + pause >= budgetMs) return answer;
+      await new Promise(done => timers.set(done, pause));
+    }
+  } finally {
+    if (slow !== null) timers.clear(slow);
+  }
 }
 
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };

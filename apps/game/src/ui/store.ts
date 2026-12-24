@@ -211,6 +211,8 @@ export interface UiSnapshot {
   netAvailable: boolean;
   /** Whether the server is still being asked (the probe, then a saved session): the title holds its cards' places meanwhile. */
   netProbing: boolean;
+  /** The probe has gone unanswered long enough to say so: the host is waking (the title's cards tell the player the solo is playable). */
+  netWaking: boolean;
   /** Whether "C'est parti" is building the circuit: a placeholder of the race covers the menu until the countdown. */
   raceLoading: boolean;
   /** Whether the 3D stage has drawn once: its bands show a placeholder until then. */
@@ -332,6 +334,7 @@ let snapshot: UiSnapshot = {
   noteHidden: false,
   netAvailable: false,
   netProbing: false,
+  netWaking: false,
   raceLoading: false,
   stageReady: false,
   net: net.getNet() as NetView,
@@ -598,6 +601,38 @@ async function shopCall(fn: (token: string) => Promise<ShopReply>): Promise<Shop
   if (r.status === 401) { sessionExpired(); shop({ error: 'Session expirée : reconnectez-vous dans Compte.' }); return null; }
   shop({ error: r.error ?? 'Erreur du serveur.' });
   return null;
+}
+
+/** The probe in flight, so a second call (the tab coming back mid-probe) joins it instead of racing it. */
+let detecting: Promise<void> | null = null;
+let retryArmed = false;
+
+/** The server did not answer within its time: ask again, once, when the tab is shown again or the network returns. */
+function retryWhenBack() {
+  if (retryArmed || typeof window === 'undefined') return;
+  retryArmed = true;
+  const again = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    window.removeEventListener('online', again); document.removeEventListener('visibilitychange', again);
+    retryArmed = false;
+    if (!snapshot.netAvailable) void actions.detectServer();
+  };
+  window.addEventListener('online', again); document.addEventListener('visibilitychange', again);
+}
+
+/** What the probe's answer changes: the cards, the cast in force, the saved session. */
+async function serverAnswered(ok: boolean, saved: string | null, roster: Promise<RosterReply>, me: Promise<AuthReply> | null) {
+  const token = ok ? saved : null;
+  set({ netAvailable: ok, netProbing: !!token, netWaking: false });
+  if (!ok) { applyOwned(null); return; }                       // the static build: the default cast, no accounts, no economy
+  if (!snapshot.account) applyOwned(emptyOwned());             // a guest until a saved session says otherwise
+  await Promise.all([
+    roster.then(r => { if (r.ok) applyRoster(r.roster); }),
+    token && me && me.then((r: AuthReply) => {
+      if (r.ok && r.profile) signedIn(token, r.profile);
+      else if (r.status === 401) saveToken(null);               // expired; a network failure keeps it for next time
+    }).finally(() => set({ netProbing: false })),
+  ]);
 }
 
 export const actions = {
@@ -875,29 +910,40 @@ export const actions = {
    * Ask the game server (this origin, or the remote one) whether it is up;
    * shows the Multijoueur and account buttons if so, puts the admin's cast
    * in force, and restores a saved session. Unreachable: the default cast.
+   *
+   * A sleeping host takes about a minute to wake: the probe is asked again
+   * with a growing pause until something answers (net.js waitForServer). The
+   * title holds the cards' places meanwhile and, past a second and a half,
+   * says the server is waking and the solo is playable. A page with no game
+   * server behind it (the static build) is told so at once by its host's 404
+   * and shows no card; a host that answers nothing at all is given up after
+   * a minute and a half, and asked again when the tab comes back or the
+   * network returns.
    */
   async detectServer() {
-    // The probe has no time limit on purpose: a sleeping host takes a minute to wake, and the cards must still come.
-    // The title shows their places meanwhile, and until a saved session has answered, so they never flash a guest's.
-    set({ netProbing: true });
-    // The cast and the saved session are asked for at the same time as the probe, not after it: one round trip
-    // less before the roster is final and the cards show who is signed in. Their answers count only once the
-    // probe has said a game server is there (the static build's 404s are dropped unread).
-    const saved = loadToken();
-    const roster: Promise<RosterReply> = account.fetchRoster({ base: remoteServer });
-    const me: Promise<AuthReply> | null = saved ? account.me(saved, { base: remoteServer }) : null;
-    const ok: boolean = await net.probeServer(globalThis.fetch, remoteServer);
-    const token = ok ? saved : null;
-    set({ netAvailable: ok, netProbing: !!token });
-    if (!ok) { applyOwned(null); return; }                       // the static build: the default cast, no accounts, no economy
-    if (!snapshot.account) applyOwned(emptyOwned());             // a guest until a saved session says otherwise
-    await Promise.all([
-      roster.then(r => { if (r.ok) applyRoster(r.roster); }),
-      token && me && me.then((r: AuthReply) => {
-        if (r.ok && r.profile) signedIn(token, r.profile);
-        else if (r.status === 401) saveToken(null);               // expired; a network failure keeps it for next time
-      }).finally(() => set({ netProbing: false })),
-    ]);
+    if (detecting) return detecting;
+    const run = (async () => {
+      // The title shows the cards' places while the server is asked, and until a saved session has answered, so they never flash a guest's.
+      set({ netProbing: true, netWaking: false });
+      // The cast and the saved session are asked for at the same time as the probe, not after it: one round trip
+      // less before the roster is final and the cards show who is signed in. Their answers count only once the
+      // probe has said a game server is there (the static build's 404s are dropped unread).
+      const saved = loadToken();
+      let roster: Promise<RosterReply> = account.fetchRoster({ base: remoteServer });
+      let me: Promise<AuthReply> | null = saved ? account.me(saved, { base: remoteServer }) : null;
+      const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true }) });
+      detecting = null;                                          // the probe is over; the cast and the session may still be on their way
+      const ok = answer.status === 'up';
+      if (ok && snapshot.netWaking) {
+        // The host was asleep when the two were asked: whatever they got was its proxy's refusal. Ask the woken server.
+        roster = account.fetchRoster({ base: remoteServer });
+        me = saved ? account.me(saved, { base: remoteServer }) : null;
+      }
+      if (answer.status === 'down') retryWhenBack();
+      await serverAnswered(ok, saved, roster, me);
+    })();
+    detecting = run;
+    return run;
   },
   /** "Multijoueur": open the lobby and connect. */
   multiplayer() {

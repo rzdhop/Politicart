@@ -82,6 +82,35 @@ describe('the Multijoueur button', () => {
     expect(container.querySelector('#b-multi')).not.toBeNull();
   });
 
+
+  it('says the server is waking once the probe has gone a second and a half unanswered, and shows the cards when it answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<App />);
+      let asked = 0;
+      // A sleeping host: the first request is refused, the second (after the first pause) is answered.
+      vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+        if (!String(url).endsWith('/api/kr')) return { ok: true, status: 200, json: async () => ({ chars: {}, ads: [] }) };
+        if (++asked < 3) throw new Error('refused');
+        return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 3 }) };
+      }));
+      await act(async () => { actions.detectServer(); await vi.advanceTimersByTimeAsync(1000); });
+      expect(container.querySelectorAll('.menu-cards .skeleton[aria-busy="true"]')).toHaveLength(3);
+      expect(container.querySelector('#server-waking')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      const waking = container.querySelector('#server-waking')!;
+      expect(waking.getAttribute('aria-label')).toBe('Le serveur se réveille… le solo est jouable');
+      expect(waking.textContent).toBe('Le serveur se réveille…Le solo est jouable');
+      expect(container.querySelectorAll('.menu-cards .skeleton')).toHaveLength(1);
+      expect((container.querySelector('#b-play') as HTMLButtonElement).disabled).toBe(false);
+      expect(container.querySelector('#b-multi')).toBeNull();
+      await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+      expect(asked).toBe(3);
+      expect(container.querySelector('#server-waking')).toBeNull();
+      expect(container.querySelector('#b-multi')).not.toBeNull();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('appears when the game server answers its probe', async () => {
     const { container } = render(<App />);
     await served(true);
