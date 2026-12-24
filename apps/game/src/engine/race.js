@@ -306,21 +306,49 @@ function reachOf(o) {
  * along the camera's axis, as the fog takes it. The pieces are the build's
  * own chunks (scene.userData.decor, track.js): instanced cells, the fold's
  * cells, merged landmarks. Only what this function hid is shown again, so a
- * piece a builder left hidden stays so. Called by game.js once a frame, in
+ * piece a builder left hidden stays so. The road's ribbons go the same way,
+ * chunk by chunk (cullRibbons). Called by game.js once a frame, in
  * the browser only (the headless tests count what a build shows). Returns
- * how many pieces are hidden.
+ * how many decor pieces are hidden.
  */
 export function cullDecor(scene = G.scene) {
   const list = scene?.userData.decor, fog = scene?.fog;
   if (!list || !fog) return 0;
   camera.getWorldDirection(AHEAD);
   const c = camera.position, limit = fog.far + FOG_MARGIN;
+  cullRibbons(scene, limit);
   let hidden = 0;
   for (const o of list) {
     if (!o.parent) continue;   // folded away
     const e = o.matrixWorld.elements, b = o.userData.reach || (o.userData.reach = reachOf(o));
     const depth = (e[12] + b.x - c.x) * AHEAD.x + (e[13] + b.y - c.y) * AHEAD.y + (e[14] + b.z - c.z) * AHEAD.z;
     const gone = depth - b.r > limit && e[13] + b.top - c.y <= SKYLINE * depth;
+    if (gone ? o.visible : b.hidden) { o.visible = !gone; b.hidden = gone; }
+    if (b.hidden) hidden++;
+  }
+  return hidden;
+}
+/**
+ * The far culling of the road's ribbons (scene.userData.ribbons, track.js
+ * ribbonChunks), with no allowance: a chunk wholly past `limit` along the
+ * camera's axis is hidden only when every line of sight through it comes
+ * down on the ground plain, which is the same fog there. The plain is a
+ * height field no lower than scene.userData.ground.y, so a ray that falls
+ * to that height inside the plain's square has met it: the rays through the
+ * chunk's bounding sphere, taken at its top, reach that height `fall` times
+ * further out than the chunk stands. A chunk on a crest, with sky behind
+ * it, stays. Returns how many chunks are hidden.
+ */
+function cullRibbons(scene, limit) {
+  const list = scene.userData.ribbons, ground = scene.userData.ground;
+  if (!list || !ground) return 0;
+  const c = camera.position, drop = c.y - ground.y;
+  let hidden = 0;
+  for (const o of list) {
+    const b = o.userData.reach || (o.userData.reach = reachOf(o));   // the chunks stand at the origin: their reach is in world space
+    const depth = (b.x - c.x) * AHEAD.x + (b.y - c.y) * AHEAD.y + (b.z - c.z) * AHEAD.z, over = c.y - b.top, fall = drop / over;
+    const gone = depth - b.r > limit && over > 0
+      && Math.abs(c.x + (b.x - c.x) * fall) + b.r * fall <= ground.half && Math.abs(c.z + (b.z - c.z) * fall) + b.r * fall <= ground.half;
     if (gone ? o.visible : b.hidden) { o.visible = !gone; b.hidden = gone; }
     if (b.hidden) hidden++;
   }

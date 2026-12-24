@@ -14,7 +14,7 @@ import { drain, resolveFor } from './events.js';
 import { countMeshes, countTriangles } from './geo.js';
 import { CFG, G, getPoly, togglePoly } from './state.js';
 import { PAVEMENT, terrainY } from './decor/context.js';
-import { buildTrack, roadTexOf } from './track.js';
+import { RIBBON_CHUNK, RIBBON_THIN, buildTrack, roadTexOf } from './track.js';
 import { POOL } from './trail.js';
 
 const STEP = 1 / 60;
@@ -57,10 +57,19 @@ describe('headless engine', () => {
   it.each(TRACKS.map((t, i) => [t.name, i]))('builds %s with its road and a bounded mesh count', (_name, i) => {
     G.trackIdx = i;
     startRace({ seed: 11 + i });
-    // The road itself: one textured ribbon of (samples + 1) * 2 vertices, added to the scene (a comment once swallowed its scene.add).
-    const road = G.scene.children.find(o => o.isMesh && o.material.map && o.geometry.attributes.uv && o.geometry.attributes.position.count === (G.N + 1) * 2);
-    expect(road).toBeTruthy();
-    expect(road.material.map).toBe(roadTexOf(TRACKS[i]));
+    // The road itself: one textured ribbon of two triangles a sample, cut into chunks the frustum can drop (track.js ribbonChunks),
+    // every chunk added to the scene (a comment once swallowed the road's scene.add) on the one road material.
+    const road = G.scene.children.filter(o => o.isMesh && o.name === 'ribbon:road');
+    expect(road).toHaveLength(Math.round(G.N / RIBBON_CHUNK));
+    expect(road.reduce((n, o) => n + o.geometry.index.count / 3, 0)).toBe(G.N * 2);
+    for (const o of road) {
+      expect(o.material).toBe(road[0].material); expect(o.material.map).toBe(roadTexOf(TRACKS[i])); expect(o.geometry.attributes.uv).toBeTruthy();
+      expect(o.frustumCulled).toBe(true); expect(o.geometry.boundingSphere.radius).toBeLessThan(RIBBON_CHUNK * 2.2);   // samples are about 2 m apart
+    }
+    // no ribbon spans the lap any more: the kerbs, pavements, lane and embankments are cut the same way
+    // (the thin ones, the bike lane and its dashes, in longer pieces)
+    for (const o of G.scene.children) if (o.isMesh && o.name.startsWith('ribbon:')) expect(o.geometry.boundingSphere.radius).toBeLessThan(RIBBON_CHUNK * 2.2 * (/lane|dashes/.test(o.name) ? RIBBON_THIN : 1));
+    expect(new Set(G.scene.children.filter(o => o.name.startsWith('ribbon:')).map(o => o.name))).toEqual(new Set(['ribbon:road', 'ribbon:strips', 'ribbon:lane', 'ribbon:dashes', 'ribbon:embankment']));
     // Decor budget: generous, so it never flakes, but a runaway loop would trip it. The floor is on triangles, which count
     // every instanced copy: instancing (DEC-056) cuts the mesh count on purpose, so a mesh floor would punish it.
     let meshes = 0; G.scene.traverse(o => { if (o.isMesh) meshes++; });

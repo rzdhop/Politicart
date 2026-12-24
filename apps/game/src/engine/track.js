@@ -218,6 +218,64 @@ function buildFeatures(scene, layout, rng) {
     }
   }
 }
+// ---------- The road's ribbons, in chunks ----------
+// The road, its kerbs, kerb stones, pavements, barrier walls, bike lane and embankments are ribbons that run the whole
+// lap. Drawn as one mesh each, their bounds hold the whole circuit and the frustum never drops them: half of what
+// "légers" sent to the GPU was road behind the camera. Each ribbon is still computed over the whole lap (so its
+// vertices, and the normals averaged across its length, are what they always were), then cut every RIBBON_CHUNK
+// samples; the pieces of a chunk that share a material are drawn by one mesh, in the order they were laid.
+/** How many samples of the lap a chunk of the ribbons covers: about 640 m of road, 6 to 9 chunks a lap, which is what the circuits' mesh budgets leave room for (decor/*.test.js). */
+export const RIBBON_CHUNK = 320;
+/** How many chunks' length the thin ribbons (the bike lane and its dashes, a few thousand triangles a lap) are cut by: a draw call costs more than their triangles. */
+export const RIBBON_THIN = 4;
+/**
+ * A collector for lap-long ribbons. `lay(kind, geometry, material, perQuad, { first, quads, span })` takes a ribbon whose
+ * `quads` quads (two indexed triangles each, from quad `first` of the index) each start `perQuad` samples after the
+ * one before; `flush(scene, N)` cuts what was laid into chunks of the lap's N samples (`span` chunks long for the
+ * material's ribbons, 1 unless the first laid on it says otherwise) and adds one mesh per material
+ * and chunk (named `ribbon:<kind>` after the first ribbon laid on the material, receiving shadows as the ribbons
+ * did), with its own bounding sphere, listed in scene.userData.ribbons. The lap-long geometries are dropped, never drawn.
+ */
+function ribbonChunks() {
+  const byMaterial = new Map();
+  const lay = (kind, geometry, material, perQuad, { first = 0, quads = geometry.index.count / 6 - first, span = 1 } = {}) => {
+    if (!byMaterial.has(material)) byMaterial.set(material, { kind, span, parts: [] });
+    byMaterial.get(material).parts.push({ geometry, perQuad, first, quads });
+  };
+  const flush = (scene, N) => {
+    for (const [material, { kind, span, parts }] of byMaterial) {
+      const C = Math.max(1, Math.round(N / (RIBBON_CHUNK * span)));
+      const names = Object.keys(parts[0].geometry.attributes);
+      for (let c = 0; c < C; c++) {
+        const from = Math.floor(c * N / C), to = Math.floor((c + 1) * N / C);
+        const arrays = Object.fromEntries(names.map(n => [n, []])), index = [];
+        let verts = 0;
+        for (const { geometry, perQuad, first, quads } of parts) {
+          const ix = geometry.index.array, seen = new Map();
+          for (let q = Math.ceil(from / perQuad); q < quads && q * perQuad < to; q++) {
+            for (let k = (first + q) * 6; k < (first + q) * 6 + 6; k++) {
+              let v = seen.get(ix[k]);
+              if (v === undefined) {
+                v = verts++; seen.set(ix[k], v);
+                for (const n of names) { const a = geometry.attributes[n]; for (let j = 0; j < a.itemSize; j++) arrays[n].push(a.array[ix[k] * a.itemSize + j]); }
+              }
+              index.push(v);
+            }
+          }
+        }
+        if (!index.length) continue;
+        const g = new THREE.BufferGeometry();
+        for (const n of names) g.setAttribute(n, new THREE.Float32BufferAttribute(arrays[n], parts[0].geometry.attributes[n].itemSize));
+        g.setIndex(index); g.computeBoundingSphere();
+        const m = new THREE.Mesh(g, material); m.name = 'ribbon:' + kind; m.receiveShadow = true; m.userData.chunk = c; scene.add(m);
+        (scene.userData.ribbons || (scene.userData.ribbons = [])).push(m);   // for the far culling (race.js cullRibbons)
+      }
+    }
+    byMaterial.clear();
+  };
+  return { lay, flush };
+}
+
 // ---------- Bike lane ----------
 // A green painted lane along the right-hand edge of the road, behind a dashed
 // white line, with a cycle pictogram every so often. Its offsets follow the
@@ -235,7 +293,7 @@ function bikeTex() {
 }
 /** The height of the road's surface at lateral offset `lat` of sample s: its own height plus the camber. */
 const roadY = (s, lat) => s.y + lat * s.bank;
-function bikeLane(scene, track, strip) {
+function bikeLane(scene, track, strip, ribbons) {
   const N = G.N, lane = bikeLaneOf(0);   // offsets relative to the sample's own half-width
   strip(lane.inner, lane.outer, 0.062, 0.062, 0, 1, 0x2a7d50, 0x2a7d50, 0.95);                    // the green lane
   // dashed separation line: one dash every four samples
@@ -246,7 +304,7 @@ function bikeLane(scene, track, strip) {
     ix.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
-  scene.add(new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xf6f1e4, side: THREE.DoubleSide })));
+  ribbons.lay('dashes', g, new THREE.MeshBasicMaterial({ color: 0xf6f1e4, side: THREE.DoubleSide }), 4, { span: RIBBON_THIN });
   // pictograms, pointing the way the lane runs
   for (let i = 20; i < N; i += 70) {
     const s = G.samples[i]; const mid = s.hw + (lane.inner + lane.outer) / 2; const p = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.MeshBasicMaterial({ map: bikeTex(), transparent: true }));
@@ -334,16 +392,20 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
   for (let i = 0; i < N / RS; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); rg.setIndex(idx); rg.computeVertexNormals();
   // the cobbles are tinted down: the pale stones would otherwise wash out next to the pavement
-  const road = new THREE.Mesh(rg, disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide }))); road.receiveShadow = true; scene.add(road);
+  const ribbons = ribbonChunks();
+  ribbons.lay('road', rg, disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide })), RS);
+  ribbons.flush(scene, N);
   yield TRACK_PHASES[1];
 
   // A ribbon beside the road: `inner` and `outer` are lateral offsets from the sample's edge (its hw), y0 and y1 heights over the road's surface there.
+  // The strips differ by their vertex colours and by one roughness value: one material per roughness, so the strips of a chunk are one draw.
+  const stripMats = new Map(), stripMat = rough => stripMats.get(rough) || stripMats.set(rough, disposable(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: rough }))).get(rough);
   function strip(inner, outer, y0, y1, period, sideSign, c1, c2, rough) {
     const p = [], col = [], ix = [], st = period ? 1 : RS; const A = new THREE.Color(c1), B = new THREE.Color(c2);
     for (let i = 0; i <= N; i += st) { const s = samples[i % N]; const c = period ? (Math.floor(i / period) % 2 === 0 ? A : B) : A; const li = (s.hw + inner) * sideSign, lo = (s.hw + outer) * sideSign; p.push(s.x + s.sx * li, roadY(s, li) + y0, s.z + s.sz * li, s.x + s.sx * lo, roadY(s, lo) + y1, s.z + s.sz * lo); col.push(c.r, c.g, c.b, c.r, c.g, c.b); }
     for (let i = 0; i < N / st; i++) { const a = i * 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals();
-    const m = new THREE.Mesh(g, disposable(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: rough || 0.9 }))); m.receiveShadow = true; scene.add(m);
+    ribbons.lay(rough ? 'lane' : 'strips', g, stripMat(rough || 0.9), st, { span: rough ? RIBBON_THIN : 1 });
   }
   for (const sg of [1, -1]) {
     strip(-1.1, 0, 0.07, 0.07, 4, sg, track.kerb[0], track.kerb[1]);                  // kerb stripes
@@ -352,7 +414,8 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
     strip(0.8, 0.8, 0.35, 1.25, 6, sg, track.kerb[0], 0xf6f1e4);                      // barrier wall
     yield TRACK_PHASES[2];
   }
-  bikeLane(scene, track, strip);
+  bikeLane(scene, track, strip, ribbons);
+  ribbons.flush(scene, N);
   yield TRACK_PHASES[2];
 
   // start line + gantry
@@ -370,7 +433,10 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
   const ground = { mesh: null };
   for (const _ of groundMesh(gt, gs.normalMap, ground)) yield TRACK_PHASES[2];
   scene.add(ground.mesh);
-  embankment(scene, samples, track.ground, RS);   // after the ground: its foot stands on the lattice just shaped
+  // the plain's lowest point and its half-side: what the ribbons' far culling needs to know there is ground behind a chunk (race.js cullRibbons)
+  ground.mesh.geometry.computeBoundingBox(); scene.userData.ground = { y: ground.mesh.geometry.boundingBox.min.y, half: GROUND_SIZE / 2 };
+  embankment(ribbons, samples, track.ground, RS);   // after the ground: its foot stands on the lattice just shaped
+  ribbons.flush(scene, N);
   yield TRACK_PHASES[2];
 
   // item boxes: rows of 4 glass urnes across the road (ballotbox.js, four instanced draws), four rows unless the track lists more;
@@ -464,8 +530,8 @@ export const roadKindOf = track => (track.gravel ? 'gravel' : track.cobble ? 'co
 /** The road's surface texture (its colour map; surface(roadKindOf(track)) has the relief). */
 export function roadTexOf(track) { return TEX[roadKindOf(track)]; }
 
-/** The embankment: from the pavement's edge, at the road's height, down (or up) to the terrain EMBANK metres out, both sides in one mesh. */
-function embankment(scene, samples, color, stride = 1) {
+/** The embankment: from the pavement's edge, at the road's height, down (or up) to the terrain EMBANK metres out, both sides laid as one ribbon kind (ribbonChunks). */
+function embankment(ribbons, samples, color, stride = 1) {
   const N = samples.length, p = [], ix = [];
   for (const sg of [1, -1]) {
     const base = p.length / 3;
@@ -473,7 +539,8 @@ function embankment(scene, samples, color, stride = 1) {
     for (let i = 0; i < N / stride; i++) { const a = base + i * 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide })); m.receiveShadow = true; scene.add(m);
+  const material = new THREE.MeshStandardMaterial({ color, roughness: 1, side: THREE.DoubleSide }), quads = N / stride;
+  for (const side of [0, 1]) ribbons.lay('embankment', g, material, stride, { first: side * quads, quads });
 }
 
 /**
