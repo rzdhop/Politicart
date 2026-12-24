@@ -390,6 +390,46 @@ describe('settleRace', () => {
     expect(next.after.stats.soloCoins).toBeLessThan(200);
   });
 
+  it('multiplies the race’s experience and politicoins by the admin’s settings, not the fixed bonuses', async () => {
+    const race = { rank: 0, field: 6, finished: true, pickups: 10, goals: 1 };
+    const plain = (await (async () => { const { s, u } = await fresh(); return settleRace(s, u, race, { now: DAY }); })()).gain;
+    expect(plain).toMatchObject({ xp: 70 + GOAL_XP, xpMult: 1, coinMult: 1 });
+    const base = plain.coins - plain.levelUpCoins;                        // what the race itself paid
+    const { s, u } = await fresh({ daily: true });
+    const { gain, after } = await settleRace(s, u, race, { now: DAY, game: { xpMult: 2, coinMult: 1.5 } });
+    expect(gain).toMatchObject({ xp: (70 + GOAL_XP) * 2, xpMult: 2, coinMult: 1.5, daily: true, capped: false });
+    expect(gain.coins).toBe(Math.round(base * 1.5) + DAILY_COINS + gain.levelUpCoins);   // the day's bonus and a level's are not multiplied
+    expect(after.xp).toBe(gain.xp);
+    expect(after.coins).toBe(gain.coins);
+    // halved, rounded to the nearest unit
+    const half = await (async () => { const f = await fresh(); return settleRace(f.s, f.u, { rank: 5, field: 6, finished: true }, { now: DAY, game: { xpMult: 0.5, coinMult: 0.5 } }); })();
+    expect(half.gain).toMatchObject({ xp: 10, coins: 6 });                // 20 xp and 12 coins for a last place
+  });
+
+  it('counts a multiplier out of range, or not a number, as 1', async () => {
+    for (const game of [undefined, null, {}, { xpMult: 0, coinMult: -3 }, { xpMult: 50, coinMult: 5.01 }, { xpMult: '2', coinMult: NaN }, { xpMult: Infinity, coinMult: true }]) {
+      const { s, u } = await fresh();
+      const { gain } = await settleRace(s, u, { rank: 5, field: 6, finished: true }, { now: DAY, game });
+      expect(gain, JSON.stringify(game)).toMatchObject({ xp: 20, coins: 12, xpMult: 1, coinMult: 1 });
+    }
+  });
+
+  it('holds a multiplied solo race to the day’s allowance all the same', async () => {
+    const { s, u } = await fresh();
+    const win = { rank: 0, field: 6, finished: true, pickups: 60, goals: 3, solo: true };
+    await s.setStats(u.id, { lastDaily: utcDay(DAY), soloDay: utcDay(DAY), soloCoins: SOLO_DAILY_COINS - 100 });
+    const last = await settleRace(s, u, win, { now: DAY, game: { coinMult: 5, xpMult: 5 } });
+    expect(last.gain).toMatchObject({ coins: 100 + last.gain.levelUpCoins, capped: true, xp: (70 + 3 * GOAL_XP) * 5 });
+    expect(last.after.stats.soloCoins).toBe(SOLO_DAILY_COINS);
+    const over = await settleRace(s, u, win, { now: DAY, game: { coinMult: 5 } });
+    expect(over.gain.coins).toBe(over.gain.levelUpCoins);                 // nothing left today, whatever the multiplier
+    expect(over.after.stats.soloCoins).toBe(SOLO_DAILY_COINS);
+    // a fresh day at x5: a single race can reach the allowance but never pass it
+    const next = await settleRace(s, u, win, { now: DAY + 86_400_000, game: { coinMult: 5 } });
+    expect(next.after.stats.soloCoins).toBeLessThanOrEqual(SOLO_DAILY_COINS);
+    expect(next.gain.coins - next.gain.levelUpCoins - DAILY_COINS).toBeLessThanOrEqual(SOLO_DAILY_COINS);
+  });
+
   it('pays politicoins by place, a DNF and a team win', async () => {
     for (let rank = 0; rank < 8; rank++) {
       const { s, u } = await fresh();

@@ -172,6 +172,9 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 .screen{justify-content:flex-start;}
 .screen>:first-child{margin-top:auto;}
 .screen>:last-child{margin-bottom:auto;}
+/* The Workshop stays anchored at the top: its height changes with every tab, search and unfolded card,
+   and a centred screen would jump under the pointer. */
+#s-admin>:first-child{margin-top:0;}
 #s-select>:first-child{margin-top:0;}
 /* Upright phones: the circuit cards stack, so their previews stay short. */
 @media (max-width:600px){

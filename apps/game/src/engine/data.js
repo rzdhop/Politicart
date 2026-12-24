@@ -78,7 +78,14 @@ export const CHARACTERS = [
 ];
 
 /** The defaults, snapshotted before the workshop can touch CHARACTERS. */
-export const BASE = CHARACTERS.map(c => ({ name: c.name, title: c.title, quote: c.quote, suit: c.look.suit, kart: c.kart }));
+export const BASE = CHARACTERS.map(c => ({ name: c.name, title: c.title, quote: c.quote, suit: c.look.suit, kart: c.kart, stats: { ...c.stats } }));
+
+/**
+ * How long character `def`'s power takes to recharge, in seconds: its own
+ * `power.cd` or `fallback` (CFG.powerCooldown), times the multiplier the admin
+ * set (`def.cdMult`, custom.js; 1 when there is none).
+ */
+export const powerCooldown = (def, fallback) => (def.power.cd || fallback) * (def.cdMult || 1);
 
 // ---------- Items ----------
 export const ITEMS = {

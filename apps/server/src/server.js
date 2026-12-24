@@ -177,7 +177,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
 
   // A change of balance or inventory outside a race (a solo report, a purchase, a box, an admin grant): no gain to show.
   const tellProfile = user => { updateProfile(user).catch(e => console.error('profile not pushed:', e)); };
-  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: () => recordSolo(store).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy });
+  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: () => recordSolo(store).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy, game: () => cast.game() });   // the admin's reward multipliers (roster.js), read at each race
   const economy = economyApi(store, { profile: api.profile, onProfile: tellProfile, isAdmin: api.isAdmin, rng, now });
   const cast = rosterApi(store, { requireAdmin: api.requireAdmin });
   // The dashboard's window on the live server: sockets and rooms, and the levers on them.
@@ -300,7 +300,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       const settled = await settleRace(store, c.user, {
         rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !!first && first.points > 0 && first.team === r.team,
         trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: false, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
-      }, { now: now() });
+      }, { now: now(), game: cast.game() });
       if (settled) await updateProfile(settled.after, settled.gain);
     }
   }

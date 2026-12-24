@@ -14,7 +14,7 @@ import { useSyncExternalStore } from 'react';
 
 import * as account from '../engine/account.js';
 import { initAudio, isMuted, toggleMute as toggleAudioMute } from '../engine/audio.js';
-import { beginDraft, clearDraft, getDraft, setRoster } from '../engine/custom.js';
+import { beginDraft, clearDraft, getDraft, importDraft, setRoster } from '../engine/custom.js';
 import { emptyOwned } from '../engine/catalog.js';
 import { clearTryOn, garageSeen, getGarage, getTryOn, markGarageSeen, resetGarage, setGarage, setOwned, setTryOn } from '../engine/garage.js';
 import { loadBox, playOpening, skipOpening as skipBoxOpening, stopOpening } from '../engine/boxgate.js';
@@ -693,6 +693,20 @@ export const actions = {
   /** Back to the default cast, in the form only: nothing changes for anyone until it is saved. */
   resetAdmin() {
     clearDraft();
+    set({ formVersion: snapshot.formVersion + 1, adsVersion: snapshot.adsVersion + 1, adminError: null });
+  },
+  /**
+   * "Importer": the text of a file "Exporter" wrote becomes the draft, cleaned
+   * like any untrusted roster (custom.js normaliseRoster), and the form is
+   * read again. Nothing changes for anyone until it is saved; a file that is
+   * not a roster is refused with a sentence and the draft kept.
+   */
+  importAdmin(text: string) {
+    let roster: unknown = null;
+    try { roster = JSON.parse(text); } catch { /* not JSON: refused below */ }
+    const known = !!roster && typeof roster === 'object' && !Array.isArray(roster) && ['chars', 'ads', 'game'].some(k => k in (roster as object));
+    if (!known) { set({ adminError: 'Fichier illisible : choisissez un fichier exporté depuis l’Atelier.' }); return; }
+    importDraft(roster);
     set({ formVersion: snapshot.formVersion + 1, adsVersion: snapshot.adsVersion + 1, adminError: null });
   },
   adsChanged() {

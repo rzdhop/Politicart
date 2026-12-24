@@ -67,3 +67,130 @@
   border-radius:6px;
   border:1px solid var(--line);
 }
+
+/* Slider: a caption and its value over a native range. ---------------------- */
+
+.admin .slider-head {
+  display:flex;
+  justify-content:space-between;
+  align-items:baseline;
+  gap:8px;
+}
+
+.admin .slider-value {
+  text-transform:none;
+  font-size:13px;
+  font-weight:700;
+  letter-spacing:0;
+  color:var(--fg);
+  font-variant-numeric:tabular-nums;
+}
+
+.admin .slider.edited .slider-value { color:var(--gold); }
+
+.admin input[type=range] {
+  width:100%;
+  height:24px;
+  margin:0;
+  accent-color:var(--gold);
+  cursor:pointer;
+}
+
+.admin input[type=range]:focus-visible {
+  outline:3px solid #fff;
+  outline-offset:2px;
+  border-radius:6px;
+}
+
+/* A thumb needs room to be caught. */
+@media (pointer:coarse) {
+  .admin input[type=range] { height:36px; }
+}
+
+/* CardToggle: the head of a card that folds. -------------------------------- */
+
+.admin .card-toggle {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  width:100%;
+  min-height:44px;
+  padding:0;
+  border:0;
+  background:none;
+  color:var(--fg);
+  font:inherit;
+  text-align:left;
+  cursor:pointer;
+}
+
+.admin .card-toggle:focus-visible {
+  outline:3px solid #fff;
+  outline-offset:4px;
+  border-radius:6px;
+}
+
+.admin .card-toggle-text {
+  flex:1;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+
+.admin .card-toggle-sub {
+  font-size:12px;
+  color:var(--muted);
+}
+
+.admin .card-toggle-mark {
+  flex:none;
+  font-size:11px;
+  font-weight:700;
+  text-transform:uppercase;
+  letter-spacing:.06em;
+  color:var(--gold);
+}
+
+.admin .card-toggle-chevron {
+  flex:none;
+  width:9px;
+  height:9px;
+  margin:0 4px 4px;
+  border-right:2px solid var(--muted);
+  border-bottom:2px solid var(--muted);
+  transform:rotate(45deg);
+  transition:transform .12s;
+}
+
+.admin .card-toggle[aria-expanded=true] .card-toggle-chevron {
+  margin:4px 4px 0;
+  transform:rotate(-135deg);
+}
+
+.admin .card-toggle:hover .card-toggle-chevron { border-color:var(--gold); }
+
+@media (prefers-reduced-motion:reduce) {
+  .admin .card-toggle-chevron { transition:none; }
+}
+
+/* A card's folded body, and the workshop's wider text controls. An open card
+   must not stretch its folded neighbours to its height. */
+
+.admin { align-items:start; }
+
+.admin .card-body {
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+.admin .card-body[hidden] { display:none; }
+
+.admin .card[hidden] { display:none; }
+
+.admin input[type=text] {
+  width:100%;
+  min-width:0;
+  box-sizing:border-box;
+}

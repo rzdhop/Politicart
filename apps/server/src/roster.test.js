@@ -10,9 +10,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import { WebSocket } from 'ws';
 
 import { BASE, CHARACTERS } from '../../game/src/engine/data.js';
+import { DAILY_COINS, RACE_COINS } from '../../game/src/engine/catalog.js';
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
-import { AD_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, emptyRoster, LIVERY_MAX, validateRoster } from './roster.js';
+import { AD_MAX, ANNOUNCE_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, defaultGame, emptyRoster, gameOf, LIVERY_MAX, tuningOf, validateRoster } from './roster.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
 
@@ -74,7 +75,7 @@ describe('validateRoster', () => {
     ko({ chars: { nobody: { name: 'X' } } }, 'chars.nobody');
     ko({ chars: { Victor: { name: 'X' } } }, 'chars.Victor');
     ko({ chars: { victor: { power: 'x' } } }, 'chars.victor.power');
-    ko({ chars: { victor: { stats: { speed: 9 } } } }, 'chars.victor.stats');
+    ko({ chars: { victor: { look: {} } } }, 'chars.victor.look');
     ko({ extra: 1 }, 'extra');
     ko(JSON.parse('{"chars":{"__proto__":{"name":"X"}}}'), 'chars.__proto__');
     ko(JSON.parse('{"__proto__":{"chars":{}}}'), '__proto__');
@@ -178,7 +179,82 @@ describe('validateRoster', () => {
   });
 });
 
+describe('validateRoster: driving stats and cooldown', () => {
+  it('keeps stats within 0.6..1.6 to two decimals, only the ones set', () => {
+    const r = ok({ chars: { victor: { stats: { speed: 1.234, accel: 0.6, handling: 1.6, weight: null } }, gege: { stats: {} }, lulu: { stats: { weight: '' } } } });
+    expect(r.chars.victor).toEqual({ stats: { speed: 1.23, accel: 0.6, handling: 1.6 } });
+    expect(r.chars.gege).toBeUndefined();                 // nothing set: the entry is dropped
+    expect(r.chars.lulu).toBeUndefined();
+    expect(ok({ chars: { victor: { stats: null } } }).chars).toEqual({});
+  });
+
+  it('refuses a stat out of range, not a number, or unknown, naming it', () => {
+    for (const bad of [0.59, 1.61, 9, -1, '1.2', true, NaN, Infinity, [], {}]) ko({ chars: { victor: { stats: { speed: bad } } } }, 'chars.victor.stats.speed');
+    ko({ chars: { victor: { stats: { grip: 1 } } } }, 'chars.victor.stats.grip');
+    ko({ chars: { victor: { stats: [1, 1, 1, 1] } } }, 'chars.victor.stats');
+    ko({ chars: { victor: { stats: 1.2 } } }, 'chars.victor.stats');
+    ko(JSON.parse('{"chars":{"victor":{"stats":{"__proto__":{"speed":1.2}}}}}'), 'chars.victor.stats.__proto__');
+  });
+
+  it('keeps a cooldown multiplier within 0.5..2, and leaves 1 out', () => {
+    expect(ok({ chars: { lucie: { cdMult: 0.5 }, victor: { cdMult: 1.755 }, gege: { cdMult: 2 } } }).chars).toEqual({ lucie: { cdMult: 0.5 }, victor: { cdMult: 1.76 }, gege: { cdMult: 2 } });
+    expect(ok({ chars: { lucie: { cdMult: 1 }, victor: { cdMult: null } } }).chars).toEqual({});
+    for (const bad of [0.49, 2.01, 0, '2', false, NaN]) ko({ chars: { lucie: { cdMult: bad } } }, 'chars.lucie.cdMult');
+  });
+});
+
+describe('validateRoster: the game settings', () => {
+  it('leaves `game` out of a roster that sets nothing, so an old document reads the same', () => {
+    for (const game of [undefined, null, {}, { announce: '', xpMult: 1, coinMult: 1 }, { announce: '   ', xpMult: null }]) expect(ok({ game })).toEqual({ chars: {}, ads: [] });
+    expect(ok({ chars: { victor: { name: 'Manu' } }, ads: [] })).toEqual({ chars: { victor: { name: 'Manu' } }, ads: [] });
+  });
+
+  it('cleans the announcement like the other texts and keeps the multipliers to two decimals', () => {
+    const r = ok({ game: { announce: '  <b>Week-end\u202e double</b>\n XP ! ', xpMult: 2, coinMult: 1.499 } });
+    expect(r.game).toEqual({ announce: 'bWeek-end double/b XP !', xpMult: 2, coinMult: 1.5 });
+    expect(ok({ game: { announce: 'a'.repeat(ANNOUNCE_MAX) } }).game.announce).toHaveLength(ANNOUNCE_MAX);
+    expect(ok({ game: { xpMult: 0.5, coinMult: 5 } }).game).toEqual({ xpMult: 0.5, coinMult: 5 });
+  });
+
+  it('refuses a long announcement, a multiplier out of range and an unknown setting', () => {
+    ko({ game: { announce: 'a'.repeat(ANNOUNCE_MAX + 1) } }, 'game.announce');
+    ko({ game: { announce: 42 } }, 'game.announce');
+    for (const bad of [0.49, 5.01, 0, -2, '2', true, NaN, Infinity]) { ko({ game: { xpMult: bad } }, 'game.xpMult'); ko({ game: { coinMult: bad } }, 'game.coinMult'); }
+    ko({ game: { gravity: 2 } }, 'game.gravity');
+    ko({ game: [] }, 'game');
+    ko({ game: 'x' }, 'game');
+    ko(JSON.parse('{"game":{"__proto__":{"xpMult":5}}}'), 'game.__proto__');
+  });
+
+  it('reads the settings of a roster with every field present', () => {
+    expect(gameOf(emptyRoster())).toEqual(defaultGame());
+    expect(defaultGame()).toEqual({ announce: '', xpMult: 1, coinMult: 1 });
+    expect(gameOf({ game: { announce: 'Salut', coinMult: 3 } })).toEqual({ announce: 'Salut', xpMult: 1, coinMult: 3 });
+    for (const odd of [undefined, null, { game: [] }, { game: { xpMult: 99, coinMult: 'x', announce: 4 } }]) expect(gameOf(odd)).toEqual(defaultGame());
+  });
+});
+
 describe('applyRoster', () => {
+  it('lays the stats and the cooldown over the cast, and puts the built-in ones back', () => {
+    const chars = CHARACTERS.map(c => ({ ...c }));
+    const before = chars[0].stats;
+    applyRoster({ chars: { victor: { stats: { speed: 1.5, weight: 0.7 }, cdMult: 0.5 }, gege: { cdMult: 2 } } }, chars, BASE);
+    expect(chars[0].stats).toEqual({ ...BASE[0].stats, speed: 1.5, weight: 0.7 });
+    expect(chars[0].cdMult).toBe(0.5);
+    expect(chars[1].stats).toEqual(BASE[1].stats);
+    expect(chars[1].cdMult).toBe(2);
+    expect(chars[2].cdMult).toBe(1);
+    expect(before).toEqual(BASE[0].stats);                 // a kart built earlier keeps the object it took: never written in place
+    expect(BASE[0].stats.speed).toBe(1);                   // nor are the originals
+    applyRoster(emptyRoster(), chars, BASE);
+    expect(chars[0].stats).toEqual(BASE[0].stats);
+    expect(chars[0].cdMult).toBe(1);
+    // a base from before the stats were kept: the cast keeps its own
+    const old = BASE.map(({ stats: _stats, ...b }) => b);
+    applyRoster({ chars: { victor: { stats: { speed: 1.5 } } } }, chars, old);
+    expect(chars[0].stats).toEqual(BASE[0].stats);
+  });
+
   it('renames the server’s characters, and falls back to the defaults', () => {
     const chars = CHARACTERS.map(c => ({ ...c }));
     applyRoster({ chars: { victor: { name: 'Manu', quote: '« Hop. »' }, thierry: { title: 'Le girouette' } }, ads: [] }, chars, BASE);
@@ -199,13 +275,48 @@ describe('the cast handed to a race worker', () => {
     applyRoster({ chars: { gaspard: { name: 'Bruno Le Gras' } } }, edited, BASE);
     const cast = castOf(edited);
     expect(cast).toHaveLength(16);
-    expect(cast[11]).toEqual({ id: 'gaspard', name: 'Bruno Le Gras', title: BASE[11].title, quote: BASE[11].quote });
-    expect(Object.keys(cast[0]).sort()).toEqual(['id', 'name', 'quote', 'title']);
+    expect(cast[11]).toEqual({ id: 'gaspard', name: 'Bruno Le Gras', title: BASE[11].title, quote: BASE[11].quote, stats: BASE[11].stats, cdMult: 1 });
+    expect(Object.keys(cast[0]).sort()).toEqual(['cdMult', 'id', 'name', 'quote', 'stats', 'title']);
 
     const worker = CHARACTERS.map(c => ({ ...c }));          // a worker's own copy, at the defaults
     applyCast(structuredClone(cast), worker);
     expect(worker[11].name).toBe('Bruno Le Gras');
     expect(worker[0].name).toBe(BASE[0].name);
+  });
+
+  it('carries the stats and the cooldown to the worker, and the figures alone to the players', () => {
+    const edited = CHARACTERS.map(c => ({ ...c }));
+    applyRoster({ chars: { lulu: { stats: { speed: 1.6, handling: 0.6 }, cdMult: 0.75 } } }, edited, BASE);
+    const cast = castOf(edited);
+    expect(cast[5]).toMatchObject({ id: 'lulu', stats: { ...BASE[5].stats, speed: 1.6, handling: 0.6 }, cdMult: 0.75 });
+    expect(cast[5].stats).not.toBe(edited[5].stats);          // a copy: the message owns it
+    expect(() => structuredClone(cast)).not.toThrow();
+
+    const worker = CHARACTERS.map(c => ({ ...c }));           // a worker's own copy, at the defaults
+    applyCast(structuredClone(cast), worker);
+    expect(worker[5].stats).toEqual({ ...BASE[5].stats, speed: 1.6, handling: 0.6 });
+    expect(worker[5].cdMult).toBe(0.75);
+    expect(worker[0].stats).toEqual(BASE[0].stats);
+    expect(worker[0].cdMult).toBe(1);
+    expect(CHARACTERS[5].stats).toEqual(BASE[5].stats);       // the shared cast is untouched
+
+    const tune = tuningOf(cast);
+    expect(tune).toHaveLength(16);
+    expect(tune[5]).toEqual({ id: 'lulu', stats: cast[5].stats, cdMult: 0.75 });
+    expect(Object.keys(tune[0]).sort()).toEqual(['cdMult', 'id', 'stats']);
+  });
+
+  it('ignores figures out of range or of the wrong type in a cast', () => {
+    const worker = CHARACTERS.map(c => ({ ...c }));
+    applyCast([
+      { id: 'victor', stats: { speed: 99, accel: '1.2', handling: NaN, weight: 1.3 }, cdMult: 40 },
+      { id: 'gege', stats: 'fast', cdMult: '2' },
+      { id: 'maurice', stats: null },
+    ], worker);
+    expect(worker[0].stats).toEqual({ ...BASE[0].stats, weight: 1.3 });
+    expect(worker[0].cdMult ?? 1).toBe(1);
+    expect(worker[1].stats).toEqual(BASE[1].stats);
+    expect(worker[2].stats).toEqual(BASE[2].stats);
   });
 
   it('ignores unknown ids, non-text values and a missing cast', () => {
@@ -433,6 +544,37 @@ describe('the roster across a restart', () => {
         expect(JSON.parse(readFileSync(join(dir, 'politikart-docs', 'roster.json'), 'utf8'))).toEqual(named('Neuf'));
       } finally { await s.srv.close(); await s.store.close(); vi.restoreAllMocks(); }
     }
+  });
+
+  it('stores the stats, the cooldown and the game settings, races with them and pays with the multipliers', async () => {
+    const s = await serve();
+    try {
+      const roster = { chars: { victor: { stats: { speed: 1.4 }, cdMult: 0.5 } }, ads: [], game: { announce: 'Week-end double', xpMult: 2, coinMult: 3 } };
+      const r = await s.put(roster, s.adminToken);
+      expect(r.status).toBe(200);
+      expect(await r.json()).toEqual(roster);
+      expect(await (await s.get()).json()).toEqual(roster);
+      expect(await s.store.getDoc('roster')).toEqual(roster);
+      // the server's cast, which races are built from (race.js castOf)
+      expect(CHARACTERS[0].stats).toEqual({ ...BASE[0].stats, speed: 1.4 });
+      expect(CHARACTERS[0].cdMult).toBe(0.5);
+      expect(castOf(CHARACTERS)[0]).toMatchObject({ stats: { speed: 1.4 }, cdMult: 0.5 });
+      // a solo race is paid with the multipliers: 70 xp and 60 coins for a win, doubled and tripled
+      const token = await s.register('Coureuse');
+      const paid = await (await fetch(s.url('/api/progress'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ rank: 0, field: 6, finished: true, time: 140 }) })).json();
+      expect(paid.gained).toBe(140);
+      expect(paid.coins - (paid.bonus.daily ? DAILY_COINS : 0) - paid.bonus.levelUpCoins).toBe(RACE_COINS[0] * 3);
+      // an invalid setting is refused whole, and the settings in force stay
+      const bad = await s.put({ game: { xpMult: 50 } }, s.adminToken);
+      expect(bad.status).toBe(400);
+      expect((await bad.json()).field).toBe('game.xpMult');
+      expect(await (await s.get()).json()).toEqual(roster);
+      // back to the defaults: the built-in stats, and no `game` in the document
+      expect((await s.put({ chars: {}, ads: [] }, s.adminToken)).status).toBe(200);
+      expect(await (await s.get()).json()).toEqual({ chars: {}, ads: [] });
+      expect(CHARACTERS[0].stats).toEqual(BASE[0].stats);
+      expect(CHARACTERS[0].cdMult).toBe(1);
+    } finally { await s.srv.close(); }
   });
 
   it('keeps nothing on disk for a memory store', async () => {

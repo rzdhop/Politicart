@@ -18,7 +18,7 @@
 // below one already received is dropped (reordered or repeated).
 //
 // workerData: { trackIdx, roster: [{ charId, team, isAI, name, god? }], cast, fast, hold, seed }
-//   cast: [{ id, name, title, quote }], the cast as the main thread has it
+//   cast: [{ id, name, title, quote, stats, cdMult }], the cast as the main thread has it
 //   (the admin's edits, roster.js); this thread's CHARACTERS start at the defaults.
 //   fast: step as fast as possible instead of in real time (tests only).
 //   hold: how long the clock may wait for the drivers to load, in ms (default 10 s).

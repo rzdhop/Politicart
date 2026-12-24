@@ -41,8 +41,22 @@ describe('runRace', () => {
     expect(Number.isInteger(workerData.seed)).toBe(true);
     expect(sent.find(m => m.t === 'race').seed).toBe(workerData.seed);
     expect(workerData.cast).toHaveLength(16);
-    expect(workerData.cast[0]).toEqual({ id: 'victor', name: 'Manu', title: 'Le président', quote: '« Hop. »' });
-    expect(workerData.cast[1]).toEqual({ id: 'gege', name: BASE[1].name, title: BASE[1].title, quote: BASE[1].quote });
+    expect(workerData.cast[0]).toEqual({ id: 'victor', name: 'Manu', title: 'Le président', quote: '« Hop. »', stats: BASE[0].stats, cdMult: 1 });
+    expect(workerData.cast[1]).toEqual({ id: 'gege', name: BASE[1].name, title: BASE[1].title, quote: BASE[1].quote, stats: BASE[1].stats, cdMult: 1 });
     expect(() => structuredClone(workerData)).not.toThrow();      // it must cross the thread boundary
+  });
+
+  it('hands the admin’s stats and cooldowns to the worker and to every player with the start', () => {
+    applyRoster({ chars: { victor: { stats: { speed: 1.5, weight: 0.8 }, cdMult: 0.5 } } }, CHARACTERS, BASE);
+    const room = new Room('TUNE'); room.join('alice', 'Alice');
+    const sent = [];
+    runRace(room, room.roster(), { send: (id, m) => sent.push(m), broadcast() {}, done() {} });
+    const { workerData } = started.at(-1);
+    expect(workerData.cast[0]).toMatchObject({ id: 'victor', stats: { ...BASE[0].stats, speed: 1.5, weight: 0.8 }, cdMult: 0.5 });
+    const start = sent.find(m => m.t === 'race');
+    expect(start.tune).toHaveLength(16);
+    expect(start.tune[0]).toEqual({ id: 'victor', stats: { ...BASE[0].stats, speed: 1.5, weight: 0.8 }, cdMult: 0.5 });
+    expect(start.tune[1]).toEqual({ id: 'gege', stats: BASE[1].stats, cdMult: 1 });
+    expect(start.tune[0].name).toBeUndefined();                   // the figures alone: the texts come with the roster
   });
 });

@@ -152,9 +152,11 @@ function readJson(req, limit = 4096) {
  * Bearer session of the admin, else null; `handle.isAdmin(user)` says whether
  * a user record is the admin's. `onSoloRace(user, race)` is told of every
  * solo race rewarded, for the dashboard's counters. `now` is the clock of
- * solo rewards (the daily bonus, the gap between two rewards).
+ * solo rewards (the daily bonus, the gap between two rewards). `game()` gives
+ * the admin's game settings at the time of a race (roster.js gameOf), whose
+ * multipliers settleRace applies; none by default.
  */
-export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY } = {}) {
+export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY, game = () => undefined } = {}) {
   const adminCfg = adminConfig(admin);
   const isAdmin = user => isAdminUser(adminCfg, user);
   /** What an account owns: the admin everything, a pre-economy account seeded once. */
@@ -277,7 +279,7 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
         pickups: b.pickups, goals: b.goals,   // the run's own (DEC-064): settleRace caps both
       };
       await owned(user);             // a pre-economy account is seeded with the level it had before this race
-      const settled = await settleRace(store, user, race, { now });
+      const settled = await settleRace(store, user, race, { now, game: game() });
       if (!settled) return reply(res, 401, { error: 'Session expirée.' });
       const { after, gain } = settled;
       onProfile(after);
