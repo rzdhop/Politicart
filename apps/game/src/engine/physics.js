@@ -18,7 +18,7 @@
 // the top of its step and never runs out of items.
 //
 // **The step order inside frame() -- updateKart for every kart, then
-// kartCollisions, pickupItems, updateProjectiles, updateRanks -- is a
+// kartCollisions, pickupItems, updateProjectiles, updateRanks, recoverStuck -- is a
 // contract.** Each function assumes what the previous one left in G.
 import { sfxFor } from './audio.js';
 import { aiInput } from './ai.js';
@@ -29,9 +29,10 @@ import { landItem, stunKart } from './items.js';
 import { COIN_SPEED } from './coins.js';
 import { checkGoals, tally } from './goals.js';
 import { updateSection } from './sections.js';
-import { G } from './state.js';
+import { G, hazardRoad } from './state.js';
 import { isFoe } from './teams.js';
 import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle } from './util.js';
+import { spawnVfx } from './vfx.js';
 
 // ---------- Progress & ranking ----------
 export function updateProgress(k) {
@@ -86,6 +87,7 @@ export function updateKart(k, dt) {
   if (k.stun > 0) inp = { throttle: 0, brake: 0, steer: 0, drift: false };
   else if (k.isAI || k.finished) inp = aiInput(k, dt, lateral);
   else { const i = k.ctrl ? k.ctrl() : readInput(); inp = { throttle: i.throttle ? 1 : 0, brake: i.brake ? 1 : 0, steer: (i.right ? 1 : 0) - (i.left ? 1 : 0), drift: i.drift }; }
+  k.driving = inp.throttle > 0 || inp.brake > 0;                                     // is the driver asking the kart to move? (recoverStuck)
   if (G.state === 'countdown') { inp.throttle = 0; inp.brake = 0; inp.drift = false; }
   if (k.fly > 0) inp.throttle = 1;
   if (k.confused > 0 && !k.isAI) inp.steer = -inp.steer;                           // éléments de langage: inverted controls
@@ -164,7 +166,7 @@ export function updateKart(k, dt) {
   k.slowed = Math.max(0, k.slowed - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
   k.bump = Math.max(0, (k.bump || 0) - dt); k.bumpCd = Math.max(0, (k.bumpCd || 0) - dt);
   k.shield = Math.max(0, (k.shield || 0) - dt); k.rabot = Math.max(0, (k.rabot || 0) - dt); k.capped = Math.max(0, (k.capped || 0) - dt);
-  k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt);
+  k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt); k.solidCd = Math.max(0, (k.solidCd || 0) - dt);
   if (spun && k.stun <= 0) recover(k);
   if (k.relance > 0) { k.relanceTimer -= dt; if (k.relanceTimer <= 0) { k.relance--; k.relanceTimer = 1.1; k.boost = 0.7; k.boostPower = 1.45; sfxFor(k, 'boost'); } }
   if (!G.replaying && k.god && !k.item && k.itemRolling <= 0 && !k.pendingItem) { k.pendingItem = rollItem(k.rank); k.itemRolling = GOD_ITEM_DELAY; }   // creative mode: the next item is always on its way
@@ -239,6 +241,57 @@ export function catchUp(rank, field = 6) {
 function recover(k) {
   k.boost = Math.max(k.boost, RECOVER_BOOST); k.boostPower = Math.max(k.boostPower || 1.4, RECOVER_POWER); k.hitGrace = HIT_GRACE;
   sfxFor(k, 'boost');
+}
+
+// ---------- Stuck karts ----------
+/** A kart that has moved less than STUCK_DIST metres along the road in STUCK_TIME seconds, while its driver asks it to move, is put back on the road. */
+export const STUCK_TIME = 2.5, STUCK_DIST = 4;
+/** The speed a kart put back on the road leaves with (m/s), and how long nothing can touch it (s). */
+export const UNSTUCK_SPEED = 14, UNSTUCK_GRACE = 1.5;
+
+/**
+ * The rescue of a kart that is going nowhere: pinned against an obstacle, a
+ * wall or another kart, or turned the wrong way in a corner. Every kart is
+ * watched, the opponents and the humans alike; a human who simply is not
+ * driving (no throttle, no brake) is left alone, and so is the time a kart
+ * spends stunned or on the grid. The kart goes back on the road where it is,
+ * on the line of that width that is clearest of the hazards around, facing
+ * down the road at UNSTUCK_SPEED, and blinks untouchable for UNSTUCK_GRACE.
+ * Part of the step's contract, after updateRanks (race.js simStep): the
+ * server's word, like every contact with an obstacle, never a predicted one.
+ */
+export function recoverStuck(dt) {
+  if (G.state !== 'race') return;
+  const ds = G.trackLength / G.N || 3;
+  for (const k of G.karts) {
+    if (k.finished || k.god || k.stun > 0 || k.fly > 0 || k.air) continue;        // not counted, not forgotten either
+    if (!k.isAI && !k.driving) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
+    if (k.stuckAt === undefined || Math.abs(k.progress - k.stuckAt) * G.N * ds > STUCK_DIST) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
+    k.stuckT = (k.stuckT || 0) + dt;
+    if (k.stuckT >= STUCK_TIME) { unstick(k); k.stuckT = 0; k.stuckAt = k.progress; }
+  }
+}
+
+/** Put kart k back on the road at its sample, on the clearest line across the width, facing down the road. */
+function unstick(k) {
+  const N = G.N, s = G.samples[k.idx], hw = s.hw ?? G.hw, ds = G.trackLength / N || 3;
+  // the hazards around, in the road's frame; the line that keeps farthest from all of them, the middle first on a tie
+  const near = [];
+  for (const h of G.hazards) { hazardRoad(h); const rel = (h.ri - k.idx + N) % N; const along = (rel > N / 2 ? rel - N : rel) * ds; if (along > -12 && along < 30) near.push(h); }
+  let lat = 0, best = -Infinity;
+  for (const f of [0, -0.3, 0.3, -0.55, 0.55, -0.75, 0.75]) {
+    const l = f * (hw - 2); let room = Infinity;
+    for (const h of near) room = Math.min(room, Math.abs(h.rl - l) - (h.r || 2));
+    room = Math.min(room, 6);                                                         // clear is clear: past six metres the middle wins
+    if (room > best + 1e-9) { best = room; lat = l; }
+  }
+  k.pos.x = s.x + s.sx * lat; k.pos.z = s.z + s.sz * lat; k.y = s.y + lat * s.bank; k.vy = 0; k.air = false; k.trick = false;
+  k.heading = Math.atan2(s.tx, s.tz); k.speed = UNSTUCK_SPEED; k.steer = 0; k.kx = 0; k.kz = 0;
+  k.drift.active = false; k.drift.charge = 0; k.slip = 0; k.confused = 0;
+  k.phantom = UNSTUCK_GRACE; k.hitGrace = UNSTUCK_GRACE; k.hazardGrace = UNSTUCK_GRACE; k.pitGrace = Math.max(k.pitGrace, UNSTUCK_GRACE);
+  k.tp = (k.tp || 0) + 1;                                                            // a networked client snaps the kart there (netstate.js)
+  if (k.isAI) { k.lane = lat; k.laneTimer = Math.max(k.laneTimer, 1.5); }
+  spawnVfx('puff', { kart: k }); sfxFor(k, 'teleport'); say(k, 'REMIS EN PISTE');
 }
 
 // ---------- Relief (DEC-050) ----------

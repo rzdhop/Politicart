@@ -196,11 +196,14 @@ function buildFeatures(scene, layout, rng) {
     } else if (f.t === 'chicane') {
       // two blocks per gate, so each gate still closes two thirds of the road whatever its width; the first gate's side is the seed's
       const first = f.side ?? rng.pick([1, -1]);
-      for (let j = 0; j < (f.n || 3); j++) for (const off of [0.27, 0.67]) { const s = G.samples[(i0 + j * 9) % N]; const lat = (j % 2 ? -first : first) * (s.hw - s.hw * off); const x = s.x + s.sx * lat, z = s.z + s.sz * lat; const yaw = Math.atan2(s.tx, s.tz); const g = new THREE.Group(); g.position.set(x, s.y + lat * s.bank, z); g.rotation.y = yaw;
+      // The two blocks of a gate are one wall: each knows its mate, and the contact treats the pair as a single
+      // capsule (items.js obstacleCore), so there is no notch between two overlapping circles for a kart to wedge in.
+      for (let j = 0; j < (f.n || 3); j++) { const gate = []; for (const off of [0.27, 0.67]) { const s = G.samples[(i0 + j * 9) % N]; const lat = (j % 2 ? -first : first) * (s.hw - s.hw * off); const x = s.x + s.sx * lat, z = s.z + s.sz * lat; const yaw = Math.atan2(s.tx, s.tz); const g = new THREE.Group(); g.position.set(x, s.y + lat * s.bank, z); g.rotation.y = yaw;
         if (f.kind === 'hedge') { g.add(box(7, 2.6, 2.4, 0x2f6b3a, 0, 1.3, 0)); g.add(box(7.2, 0.3, 2.6, 0x3a7f45, 0, 2.7, 0)); g.add(cone(1.0, 2.2, 0x2f6b3a, 0, 3.9, 0, 12)); }
         else { vaubanPanel(g); [-3, 3].forEach(b => g.add(cone(0.4, 0.9, 0xff6a00, b, 0.45, 1.6, 8))); const gd = figure(0x1f2a5e, pick(SKINS), null); gd.position.set(3.2, 0, -1.2); g.add(gd); }
-        scene.add(g); G.hazards.push({ id: nextEntityId(), type: 'obstacle', kind: f.kind === 'hedge' ? 'hedge' : 'vauban', x, z, y: g.position.y, mesh: g, life: 1e9, r: f.kind === 'hedge' ? 4.3 : 4.2, stun: 0, owner: null, team: null });
-      }
+        const h = { id: nextEntityId(), type: 'obstacle', kind: f.kind === 'hedge' ? 'hedge' : 'vauban', x, z, y: g.position.y, mesh: g, life: 1e9, r: f.kind === 'hedge' ? 4.3 : 4.2, stun: 0, owner: null, team: null };
+        scene.add(g); G.hazards.push(h); gate.push(h);
+      } gate[0].mate = gate[1]; gate[1].mate = gate[0]; }
     } else if (f.t === 'obstacle') {
       const kind = OBSTACLE_KINDS.includes(f.kind) ? f.kind : rng.pick(OBSTACLE_KINDS);
       const lat = f.lat ?? 0, x = a.x + a.sx * lat, z = a.z + a.sz * lat, y = a.y + lat * a.bank;

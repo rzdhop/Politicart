@@ -76,6 +76,22 @@ export function roadYAt(x, z) {
 }
 
 /**
+ * Where hazard `h` stands on the road, worked out once and kept on it: `ri`
+ * the nearest sample's index, `rl` its lateral offset there (right is +).
+ * Hazards never move, so the answer holds for their whole life. The opponents
+ * steer round them in the road's own frame (ai.js) and a kart put back on
+ * the road is given a clear line (physics.js recoverStuck).
+ */
+export function hazardRoad(h) {
+  if (h.ri === undefined) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < G.N; i++) { const s = G.samples[i]; const d = (s.x - h.x) ** 2 + (s.z - h.z) ** 2; if (d < bd) { bd = d; best = i; } }
+    const s = G.samples[best]; h.ri = best; h.rl = s ? (h.x - s.x) * s.sx + (h.z - s.z) * s.sz : 0;
+  }
+  return h;
+}
+
+/**
  * Register a texture or a material the race allocated for this scene only,
  * so race.js disposeScene frees it with the scene's geometries instead of
  * leaking it race after race. Returns it. Never register what a cache owns

@@ -34,7 +34,7 @@ import { defaultStyle } from './kartstyle.js';
 import { transition } from './machine.js';
 import { buildMinimapBase, drawMinimap } from './minimap.js';
 import { framePayload } from './payload.js';
-import { kartCollisions, updateKart, updateRanks } from './physics.js';
+import { kartCollisions, recoverStuck, updateKart, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
@@ -271,7 +271,7 @@ export function simStep(dt) {
   } else G.time += dt;
 
   for (const k of G.karts) updateKart(k, dt);
-  kartCollisions(); pickupItems(); pickupCoins(dt); updateProjectiles(dt); updateRanks(); updateEvents(dt);
+  kartCollisions(); pickupItems(); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
   for (const f of [...G.animated]) f(dt);
   for (const c of G.crossings) { c.t += dt; placeCrossing(c);
     for (const k of G.karts) { if (k.hazardGrace > 0 || k.fly > 0 || k.y - c.s.y > 1.2) continue; const d = (k.pos.x - c.mesh.position.x) ** 2 + (k.pos.z - c.mesh.position.z) ** 2; if (d < 10) { k.hazardGrace = 1.5; k.speed *= 0.3; if (stunKart(k, 1.3)) say(k, line('hazard.cortege.hit')); } } }
