@@ -38,10 +38,10 @@ import {
 } from '@politikart/ui';
 
 import { attachMinimap } from '../engine/minimap.js';
-import { useUi } from './store';
+import { isAdmin, useUi } from './store';
 import { TouchControls } from './TouchControls';
 
-// The god console ships with the admin's screens (vite.config.js screens-admin): fetched the first time a live race shows it.
+// The god console ships with the admin's screens (vite.config.js screens-admin): fetched the first time a live race of the admin's shows it.
 const GodPanel = lazy(() => import('./GodConsole').then(m => ({ default: m.GodPanel })));
 
 /**
@@ -140,8 +140,9 @@ export function Hud() {
     <HudLayer id="hud" hidden={!live}>
       <Readouts />
       <TouchControls live={live} paused={ui.state === 'paused'} />
-      {/* The admin's absolute power over the race (DEC-031); nobody else gets it. */}
-      {live && <Suspense fallback={null}><GodPanel ui={ui} /></Suspense>}
+      {/* The admin's absolute power over the race (DEC-031); nobody else gets it, nor downloads its chunk:
+          rendering the lazy component is what fetches it, so the test is here and not only inside the panel. */}
+      {live && isAdmin(ui) && <Suspense fallback={null}><GodPanel ui={ui} /></Suspense>}
     </HudLayer>
   );
 }
