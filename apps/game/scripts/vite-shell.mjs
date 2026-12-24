@@ -6,6 +6,9 @@
 //   - preloads the fonts the title sets (`fonts`), so they are fetched with
 //     the stylesheet instead of after it has been parsed and a first layout
 //     has asked for them;
+//   - preloads the chunks the title always needs but reaches through a
+//     dynamic import (`modules`: the select stage, its 3D backdrop), which
+//     the browser would otherwise discover only once the entry has run;
 //   - moves the stylesheet's <link> from the head to the STYLESHEET marker,
 //     which index.html places right after the splash. A stylesheet in the
 //     head blocks the first paint of the whole page; one in the body blocks
@@ -61,12 +64,13 @@ export function finishShell(html, splashFile) {
 }
 
 /**
- * @param {{ fonts?: RegExp[], splashFont?: RegExp }} options
+ * @param {{ fonts?: RegExp[], splashFont?: RegExp, modules?: RegExp[] }} options
  *   `fonts`: one pattern per font file to preload, matched against the
  *   bundle's file names (assets/<name>-<hash>.woff2); `splashFont`: the file
- *   the splash's title is set in (one of `fonts`, so it is fetched once).
+ *   the splash's title is set in (one of `fonts`, so it is fetched once);
+ *   `modules`: one pattern per lazy chunk to modulepreload.
  */
-export function shellPlugin({ fonts = [], splashFont } = {}) {
+export function shellPlugin({ fonts = [], splashFont, modules = [] } = {}) {
   return {
     name: 'politikart-shell',
     apply: 'build',
@@ -79,6 +83,10 @@ export function shellPlugin({ fonts = [], splashFont } = {}) {
         for (const pattern of fonts) {
           // `crossorigin` is required: a font is always fetched in CORS mode, and a preload without it is fetched twice.
           tags.push({ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: true, href: './' + find(names, pattern, 'font') }, injectTo: 'head-prepend' });
+        }
+        // After Vite's own modulepreloads (the entry's static chunks), which the title cannot mount without.
+        for (const pattern of modules) {
+          tags.push({ tag: 'link', attrs: { rel: 'modulepreload', crossorigin: true, href: './' + find(names, pattern, 'chunk') }, injectTo: 'head' });
         }
         return { html: finishShell(html, splashFont ? './' + find(names, splashFont, 'font') : null), tags };
       },

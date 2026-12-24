@@ -665,10 +665,10 @@ describe('the title screen (DEC-070)', () => {
 });
 
 describe('the Workshop gate', () => {
-  it('is absent from the static build, which plays the default cast without asking for a roster', async () => {
+  it('is absent from the static build, which plays the default cast: the roster asked for beside the probe is dropped', async () => {
     const { container, server } = await renderServed({ server: false });
     for (const id of ['b-admin', 's-admin']) expect($(container, id), '#' + id).toBeNull();
-    expect(server.calls.map(c => c.url)).toEqual(['./api/kr']);
+    expect(server.calls.map(c => c.url).sort()).toEqual(['./api/kr', './api/roster']);
     expect(CHARACTERS[0]!.name).toBe(BASE[0]!.name);
   });
 

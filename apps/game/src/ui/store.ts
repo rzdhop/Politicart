@@ -880,14 +880,20 @@ export const actions = {
     // The probe has no time limit on purpose: a sleeping host takes a minute to wake, and the cards must still come.
     // The title shows their places meanwhile, and until a saved session has answered, so they never flash a guest's.
     set({ netProbing: true });
+    // The cast and the saved session are asked for at the same time as the probe, not after it: one round trip
+    // less before the roster is final and the cards show who is signed in. Their answers count only once the
+    // probe has said a game server is there (the static build's 404s are dropped unread).
+    const saved = loadToken();
+    const roster: Promise<RosterReply> = account.fetchRoster({ base: remoteServer });
+    const me: Promise<AuthReply> | null = saved ? account.me(saved, { base: remoteServer }) : null;
     const ok: boolean = await net.probeServer(globalThis.fetch, remoteServer);
-    const token = ok ? loadToken() : null;
+    const token = ok ? saved : null;
     set({ netAvailable: ok, netProbing: !!token });
     if (!ok) { applyOwned(null); return; }                       // the static build: the default cast, no accounts, no economy
     if (!snapshot.account) applyOwned(emptyOwned());             // a guest until a saved session says otherwise
     await Promise.all([
-      refreshRoster(),
-      token && account.me(token, { base: remoteServer }).then((r: AuthReply) => {
+      roster.then(r => { if (r.ok) applyRoster(r.roster); }),
+      token && me && me.then((r: AuthReply) => {
         if (r.ok && r.profile) signedIn(token, r.profile);
         else if (r.status === 401) saveToken(null);               // expired; a network failure keeps it for next time
       }).finally(() => set({ netProbing: false })),

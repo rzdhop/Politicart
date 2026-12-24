@@ -72,6 +72,8 @@ export default defineConfig({
     shellPlugin({
       fonts: [/[\\/]lilita-one-core-[^.\\/]+\.woff2$/, /[\\/]nunito-core-[^.\\/]+\.woff2$/],
       splashFont: /[\\/]lilita-one-core-[^.\\/]+\.woff2$/,
+      // The title's 3D backdrop is the select stage (DEC-070): every visit needs the chunk.
+      modules: [/[\\/]engine-stage-[^.\\/]+\.js$/],
     }),
   ],
   resolve: { alias: [{ find: /^@politikart\/ui\/styles\.css$/, replacement: uiStyles }] },
