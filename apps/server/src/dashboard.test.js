@@ -79,7 +79,8 @@ async function hello(token) {
 describe('who may use the dashboard', () => {
   it('answers 401 to everyone but the admin, on every route', async () => {
     const player = await account();
-    for (const [method, path] of [['GET', '/api/admin/stats'], ['GET', '/api/admin/users'], ['GET', '/api/admin/live'], ['POST', '/api/admin/users/ban'], ['POST', '/api/admin/rooms/close']]) {
+    for (const [method, path] of [['GET', '/api/admin/stats'], ['GET', '/api/admin/users'], ['GET', '/api/admin/live'], ['POST', '/api/admin/users/ban'], ['POST', '/api/admin/rooms/close'],
+      ['GET', '/api/admin/user?id=x'], ['GET', '/api/admin/race?id=x'], ['POST', '/api/admin/grant'], ['POST', '/api/admin/revoke'], ['POST', '/api/admin/xp'], ['POST', '/api/admin/coins']]) {
       for (const token of [undefined, player.token, 'forged']) {
         const r = await fetch(url(path), { method, headers: headers(token), body: method === 'POST' ? '{}' : undefined });
         expect(r.status, method + ' ' + path).toBe(401);
@@ -180,7 +181,28 @@ describe('rooms, connections and races', () => {
     const doc = await s.getDoc('stats');
     expect(doc).toMatchObject({ races: 2, finished: 1, solo: 1, byTrack: { 2: 2 } });
     expect(doc.recent[1]).toMatchObject({ code: 'ABCD', trackIdx: 2, humans: 1, gods: 1, winner: 'A', teams: [{ team: 'bleu', points: 10 }] });
-    expect(emptyStats()).toEqual({ races: 0, finished: 0, solo: 0, byTrack: {}, recent: [] });
+    expect(emptyStats()).toEqual({ races: 0, finished: 0, solo: 0, byTrack: {}, recent: [], days: {} });
+  });
+
+  it('remembers a race with its ranking, its drivers and its day, and counts two races that end together', async () => {
+    const s = openFileStore(null);
+    const room = { code: 'WXYZ', trackIdx: 1 };
+    const roster = [{ isAI: false, name: 'A' }, { isAI: true, name: 'Bot' }];
+    const results = { ranking: [{ rank: 0, slot: 0, name: 'A', charId: 'victor', team: 'bleu', isAI: false, finished: true, time: 91.23456, bestLap: 91.2 }, { rank: 1, slot: 1, name: 'Bot', charId: 'gege', team: 'rouge', isAI: true, finished: false, time: null }], teams: [] };
+    const now = Date.UTC(2026, 11, 24, 12);
+    await Promise.all([
+      recordRace(s, { room, roster, results, drivers: ['u1', null], startedAt: now - 95_000, now }),
+      recordRace(s, { room, roster, results, drivers: ['u2', null], startedAt: now - 60_000, now }),
+      recordSolo(s, { user: { id: 'u1' }, now }),
+    ]);
+    const doc = await s.getDoc('stats');
+    expect(doc.races).toBe(2);
+    expect(doc.days['2026-12-24']).toEqual({ races: 2, solo: 1, users: ['u1', 'u2'] });
+    const first = doc.recent[1];
+    expect(first).toMatchObject({ code: 'WXYZ', duration: 95, humans: 1 });
+    expect(first.id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.ranking[0]).toMatchObject({ rank: 0, name: 'A', charId: 'victor', userId: 'u1', finished: true, time: 91.235, bestLap: 91.2 });
+    expect(first.ranking[1]).toMatchObject({ isAI: true, userId: null, time: null });
   });
 
   it('counts a race the server ran, once it reports its results', async () => {
@@ -327,5 +349,124 @@ describe('the god seat over the WebSocket (DEC-030)', () => {
     expect((await (await get('/api/me', host.token)).json()).profile).toMatchObject({ xp: expect.any(Number), coins: 45 + 20 + 50, stats: { races: 1, team: 1, teamWins: 1 } });   // second place, the winning team, the first race of the day
     expect((await (await get('/api/me', host.token)).json()).profile.xp).toBeGreaterThan(0);
     h.close(); m.close(); g.close();
+  });
+});
+
+describe('one account and one race in full, and the admin’s gifts', () => {
+  it('filters and sorts the accounts, and says how many match', async () => {
+    const token = await adminToken();
+    const a = await account('Filt'), b = await account('Filt');
+    await store.addCoins(b.profile.id, 777);
+    const online = await hello(a.token);
+    const by = async qs => (await (await get('/api/admin/users?' + qs, token)).json());
+    const on = await by('q=filt&filter=online');
+    expect(on.users.map(u => u.name)).toEqual([a.name]);
+    expect(on.total).toBe(1);
+    expect((await by('q=filt&sort=coins')).users[0].name).toBe(b.name);
+    expect((await by('q=filt&filter=banned')).users).toEqual([]);
+    expect((await by('q=filt&filter=new')).total).toBe(2);
+    online.close();
+  });
+
+  it('opens an account with its inventory, its stats and its races, and a race with its ranking', async () => {
+    const token = await adminToken(); const u = await account('Full');
+    await recordRace(store, { room: { code: 'FULL', trackIdx: 0 }, roster: [{ isAI: false, name: u.name }], drivers: [u.profile.id],
+      results: { ranking: [{ rank: 0, slot: 0, name: u.name, charId: 'victor', isAI: false, finished: true, time: 80 }], teams: [] } });
+    const r = await get('/api/admin/user?id=' + u.profile.id, token);
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.user).toMatchObject({ id: u.profile.id, name: u.name, level: 1, coins: 0 });
+    expect(j.user.hash).toBeUndefined();
+    expect(j.owned).toEqual({ chars: [], parts: [], trails: [] });
+    expect(j.stats.races).toBe(0);
+    expect(j.races[0]).toMatchObject({ code: 'FULL', mine: { rank: 0, time: 80 } });
+    expect(j.races[0].ranking).toBeUndefined();
+    const race = await (await get('/api/admin/race?id=' + j.races[0].id, token)).json();
+    expect(race.race.ranking[0]).toMatchObject({ name: u.name, userId: u.profile.id });
+    const listed = (await (await get('/api/admin/stats', token)).json()).races.recent.find(x => x.id === j.races[0].id);
+    expect(listed).toMatchObject({ players: [u.name], userIds: [u.profile.id] });
+    expect(listed.ranking).toBeUndefined();
+    expect((await get('/api/admin/user?id=nobody', token)).status).toBe(404);
+    expect((await get('/api/admin/race?id=nothing', token)).status).toBe(404);
+  });
+
+  it('gives a candidate, a part and a trail, tells the player, and takes them back', async () => {
+    const token = await adminToken(); const u = await account('Gift');
+    const c = await hello(u.token);
+    const give = (kind, item, path = '/api/admin/grant') => post(path, { id: u.profile.id, kind, item }, token);
+    const r = await give('char', 'lulu');
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ changed: true, owned: { chars: ['lulu'] } });
+    expect((await c.next(m => m.t === 'notice')).msg).toContain('Jean-Luc Mélèche');
+    expect((await c.next(m => m.t === 'profile')).profile.owned.chars).toEqual(['lulu']);
+    expect((await (await give('char', 'lulu')).json()).changed).toBe(false);      // idempotent
+    await give('part', 'wheels:gold'); await give('trail', 'laser');
+    expect((await store.user(u.profile.id)).owned).toEqual({ chars: ['lulu'], parts: ['wheels:gold'], trails: ['laser'] });
+    // only what an inventory holds: a starter, a common, an unknown id or kind are refused
+    for (const [kind, item] of [['char', 'victor'], ['char', 'nobody'], ['part', 'wheels:classic'], ['part', 'wheels'], ['trail', 'none'], ['coins', '5'], ['char', 5]]) {
+      expect((await give(kind, item)).status, kind + '/' + item).toBe(400);
+    }
+    expect((await post('/api/admin/grant', { id: 'nobody', kind: 'char', item: 'lulu' }, token)).status).toBe(404);
+    const back = await (await give('char', 'lulu', '/api/admin/revoke')).json();
+    expect(back).toMatchObject({ changed: true, owned: { chars: [], parts: ['wheels:gold'], trails: ['laser'] } });
+    expect((await (await give('char', 'lulu', '/api/admin/revoke')).json()).changed).toBe(false);
+    // a player's own token never gives anything
+    expect((await post('/api/admin/grant', { id: u.profile.id, kind: 'char', item: 'lulu' }, u.token)).status).toBe(401);
+    c.close();
+  });
+
+  it('seeds a pre-economy account before a gift, so it keeps what its level had earned', async () => {
+    const token = await adminToken(); const u = await account('Old');
+    await store.addXp(u.profile.id, 100_000); await store.setOwned(u.profile.id, null);
+    const r = await (await post('/api/admin/grant', { id: u.profile.id, kind: 'trail', item: 'laser' }, token)).json();
+    expect(r.owned.trails).toEqual(['laser']);
+    expect(r.owned.chars.length).toBeGreaterThan(3);
+  });
+
+  it('takes politicoins back, never below zero, and gives experience', async () => {
+    const token = await adminToken(); const u = await account('Coin');
+    const coins = async amount => (await (await post('/api/admin/coins', { id: u.profile.id, amount }, token)).json()).user?.coins;
+    expect(await coins(300)).toBe(300);
+    expect(await coins(-100)).toBe(200);
+    expect(await coins(-5000)).toBe(0);
+    for (const amount of [-1, 100_001, 1.5, 'x']) expect((await post('/api/admin/xp', { id: u.profile.id, amount }, token)).status).toBe(400);
+    const xp = await (await post('/api/admin/xp', { id: u.profile.id, amount: 5000 }, token)).json();
+    expect(xp.user.xp).toBe(5000);
+    expect(xp.user.level).toBeGreaterThan(1);
+  });
+});
+
+describe('the owner’s gifts (gifts.js)', () => {
+  it('hands Sacha Jean-Luc Mélèche on the first profile, once, and says so on the socket', async () => {
+    const j = await (await post('/api/register', { name: 'Sacha', password: 'secret1' })).json();
+    expect(j.profile.owned.chars).toContain('lulu');
+    const c = await hello(j.token);
+    expect((await c.next(m => m.t === 'notice')).msg).toContain('Jean-Luc Mélèche');
+    expect((await store.user(j.profile.id)).owned.chars.filter(x => x === 'lulu')).toHaveLength(1);
+    c.close();
+    const again = await hello(j.token);
+    await expect(again.next(m => m.t === 'notice', 300)).rejects.toThrow();
+    again.close();
+    // nobody else gets it
+    expect((await account('Sachaa')).profile.owned.chars).not.toContain('lulu');
+  });
+});
+
+describe('nothing a client sends takes the server down', () => {
+  it('answers 400 to a target no URL can be made of, and survives a frame over the limit', async () => {
+    const { request } = await import('node:http');
+    const status = await new Promise((ok, ko) => { const r = request({ host: '127.0.0.1', port: srv.port, path: '//' }, res => { res.resume(); ok(res.statusCode); }); r.on('error', ko); r.end(); });
+    expect(status).toBe(400);
+    const c = client(srv.port); await c.open;
+    c.ws.send('x'.repeat(64 * 1024));
+    await c.closed;
+    expect((await get('/api/kr')).status).toBe(200);
+  });
+
+  it('echoes only numbers in a pong', async () => {
+    const c = client(srv.port); await c.open;
+    c.send({ t: 'ping', n: 'x'.repeat(5000), at: { big: 1 } });
+    expect(await c.next(m => m.t === 'pong')).toEqual({ t: 'pong', n: 0, at: 0 });
+    c.close();
   });
 });

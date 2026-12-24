@@ -339,9 +339,9 @@ describe('the admin’s coin grant', () => {
     expect((await store.user(u.id)).coins).toBe(0);
   });
 
-  it('takes a whole number from 0 to 100 000, for an account that exists', async () => {
+  it('takes a whole number up to 100 000 either way, for an account that exists', async () => {
     const token = await adminToken(); const u = await account();
-    for (const amount of [100_001, -1, 'x', 1.5, null, '10']) expect((await post('/api/admin/coins', { id: u.id, amount }, token)).status, String(amount)).toBe(400);
+    for (const amount of [100_001, -100_001, 'x', 1.5, null, '10']) expect((await post('/api/admin/coins', { id: u.id, amount }, token)).status, String(amount)).toBe(400);
     expect((await post('/api/admin/coins', { amount: 5 }, token)).status).toBe(400);
     expect((await post('/api/admin/coins', { id: 'nobody', amount: 5 }, token)).status).toBe(404);
     expect((await post('/api/admin/coins', { id: u.id, amount: 0 }, token)).status).toBe(200);

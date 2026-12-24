@@ -162,15 +162,33 @@ export interface DashKart { slot: number; name: string; charId: string; isAI: bo
 export interface DashRoom extends RoomView { since: number | null; race: DashKart[] | null }
 /** A god command (engine/godcmd.js, or a lobby command run by the server): `{ cmd, target?, ... }`. */
 export type GodCmd = { cmd: string } & Record<string, unknown>;
-export interface DashRecent { at: number; code: string; trackIdx: number; humans: number; gods: number; winner: string | null; teams: { team: TeamId; points: number }[] }
+/** A kart of a remembered race (dashboard.js recordRace). */
+export interface DashRanked { rank: number; slot: number; name: string; charId: string; team: TeamId | null; isAI: boolean; god: boolean; finished: boolean; time: number | null; bestLap: number | null; pickups: number; userId: string | null }
+/** A remembered race as the lists show it; `id` and the rest are missing on races from before they were kept in detail. */
+export interface DashRecent { id?: string; at: number; code: string; trackIdx: number; duration?: number | null; humans: number; gods: number; winner: string | null; teams: { team: TeamId; points: number }[]; players?: string[]; userIds?: string[]; error?: boolean }
+export interface DashRace extends DashRecent { ranking: DashRanked[] }
+export interface DashDay { day: string; races: number; solo: number; players: number }
 export interface DashStats {
-  accounts: { total: number; banned: number; new7d: number; online: number };
-  live: { connections: number; guests: number; rooms: number; races: number };
-  races: { races: number; finished: number; solo: number; byTrack: Record<string, number>; recent: DashRecent[] };
+  accounts: { total: number; banned: number; new7d: number; new24h?: number; online: number; active24h?: number; active7d?: number; active30d?: number; coins?: number };
+  live: { connections: number; guests: number; rooms: number; races: number; racing?: number };
+  races: { races: number; finished: number; solo: number; byTrack: Record<string, number>; recent: DashRecent[]; days?: DashDay[] };
   top: { id: string; name: string; xp: number; level: number }[];
+  rich?: { id: string; name: string; coins: number }[];
+  server?: { startedAt: number; uptime: number; rss: number; heap: number; store: string; node: string };
 }
+/** One account in full, as the admin opens it. */
+export interface DashDetail { user: DashUser & { admin?: true }; owned: Owned; stats: Partial<Stats>; races: (DashRecent & { mine?: DashRanked })[] }
+export type DashFilter = '' | 'online' | 'room' | 'banned' | 'new';
+export type DashSort = '' | 'seen' | 'xp' | 'coins';
+export type DashItemKind = 'char' | 'part' | 'trail';
 /** What the dashboard screen shows: the last answers, the user search, and what is going on. */
-export interface DashboardView { stats: DashStats | null; users: DashUser[]; connections: DashConn[]; rooms: DashRoom[]; query: string; busy: boolean; error: string | null; notice: string | null; updatedAt: number | null }
+export interface DashboardView {
+  stats: DashStats | null; users: DashUser[]; total: number; connections: DashConn[]; rooms: DashRoom[];
+  query: string; filter: DashFilter; sort: DashSort;
+  /** The account opened in full, and the race opened in full. */
+  detail: DashDetail | null; race: DashRace | null;
+  busy: boolean; error: string | null; notice: string | null; updatedAt: number | null;
+}
 type DashReply = { ok: boolean; status: number; error?: string } & Record<string, unknown>;
 
 export interface UiSnapshot {
@@ -345,7 +363,7 @@ let snapshot: UiSnapshot = {
   raceLayout: null,
   pauseNet: null,
   trackThumbs: {},
-  dashboard: { stats: null, users: [], connections: [], rooms: [], query: '', busy: false, error: null, notice: null, updatedAt: null },
+  dashboard: { stats: null, users: [], total: 0, connections: [], rooms: [], query: '', filter: '', sort: '', detail: null, race: null, busy: false, error: null, notice: null, updatedAt: null },
   godConsole: false,
   godReply: null,
   shop: { from: 'title', tab: 'box', busy: false, error: null, notice: null, drop: null, drops: [], index: 0, phase: 'idle' },
@@ -718,21 +736,49 @@ export const actions = {
     const q = snapshot.dashboard.query;
     const [stats, users, live] = await Promise.all([
       dashCall(t => account.dashboard.stats(t, { base: remoteServer })),
-      dashCall(t => account.dashboard.users(t, q, { base: remoteServer })),
+      dashCall(t => account.dashboard.users(t, q, { base: remoteServer, filter: snapshot.dashboard.filter, sort: snapshot.dashboard.sort })),
       dashCall(t => account.dashboard.live(t, { base: remoteServer })),
     ]);
     const patch: Partial<DashboardView> = { busy: false };
     if (stats) { const { ok: _ok, status: _st, error: _e, ...body } = stats; patch.stats = body as unknown as DashStats; }
-    if (users) patch.users = (users.users as DashUser[]) ?? [];
+    if (users) { patch.users = (users.users as DashUser[]) ?? []; patch.total = typeof users.total === 'number' ? users.total : patch.users.length; }
     if (live) { patch.connections = (live.connections as DashConn[]) ?? []; patch.rooms = (live.rooms as DashRoom[]) ?? []; }
     if (stats && users && live) { patch.error = null; patch.updatedAt = Date.now(); }
     dash(patch);
   },
-  /** Filter the user list by a part of a name, then reload it. */
-  async searchUsers(q: string) {
-    dash({ query: q.trim() });
-    const r = await dashCall(t => account.dashboard.users(t, snapshot.dashboard.query, { base: remoteServer }));
-    if (r) dash({ users: (r.users as DashUser[]) ?? [], error: null });
+  /** Filter the user list by a part of a name, a state and an order, then reload it. */
+  async searchUsers(q: string, filter: DashFilter = snapshot.dashboard.filter, sort: DashSort = snapshot.dashboard.sort) {
+    dash({ query: q.trim(), filter, sort });
+    const r = await dashCall(t => account.dashboard.users(t, snapshot.dashboard.query, { base: remoteServer, filter, sort }));
+    if (r) { const users = (r.users as DashUser[]) ?? []; dash({ users, total: typeof r.total === 'number' ? r.total : users.length, error: null }); }
+  },
+  /** Open one account in full: its inventory, its stats, its races. */
+  async openUser(id: string) {
+    const r = await dashCall(t => account.dashboard.user(t, id, { base: remoteServer }));
+    if (r) { const { ok: _ok, status: _st, error: _e, ...body } = r; dash({ detail: body as unknown as DashDetail, error: null }); }
+  },
+  closeUser() { dash({ detail: null }); },
+  /** Open one remembered race with its ranking. */
+  async openRace(id: string) {
+    const r = await dashCall(t => account.dashboard.race(t, id, { base: remoteServer }));
+    if (r) dash({ race: r.race as DashRace, error: null });
+  },
+  closeRace() { dash({ race: null }); },
+  /** Give account `id` a candidate, a part or a trail, or take it back; the open account then shows its new inventory. */
+  async giveItem(id: string, kind: DashItemKind, item: string, give = true) {
+    const r = await dashCall(t => (give ? account.dashboard.grantItem : account.dashboard.revokeItem)(t, id, kind, item, { base: remoteServer }));
+    if (!r) return;
+    dash({ notice: r.changed === false ? (give ? 'Ce compte l’avait déjà.' : 'Ce compte ne l’avait pas.') : give ? 'Offert : le joueur est prévenu s’il est en ligne.' : 'Repris.', error: null });
+    if (snapshot.dashboard.detail?.user.id === id) await actions.openUser(id);
+  },
+  /** Give account `id` `amount` experience. */
+  async grantXp(id: string, amount: number) {
+    if (!Number.isSafeInteger(amount) || amount < 0) { dash({ error: 'Un nombre entier de points d’expérience.', notice: null }); return; }
+    const r = await dashCall(t => account.dashboard.grantXp(t, id, amount, { base: remoteServer }));
+    if (!r) return;
+    dash({ notice: amount.toLocaleString('fr-FR') + ' XP donnés.', error: null });
+    if (snapshot.dashboard.detail?.user.id === id) await actions.openUser(id);
+    await actions.refreshDashboard();
   },
   async banUser(id: string, reason: string) {
     const r = await dashCall(t => account.dashboard.ban(t, id, reason.trim(), { base: remoteServer }));
@@ -757,11 +803,12 @@ export const actions = {
   },
   /** Give account `id` `amount` politicoins (the server caps it at 100 000); the list then shows the new balance. */
   async grantCoins(id: string, amount: number) {
-    if (!Number.isSafeInteger(amount) || amount < 0) { dash({ error: 'Un nombre entier de politicoins.', notice: null }); return; }
+    if (!Number.isSafeInteger(amount) || amount === 0) { dash({ error: 'Un nombre entier de politicoins (négatif pour en reprendre).', notice: null }); return; }
     const r = await dashCall(t => account.dashboard.grantCoins(t, id, amount, { base: remoteServer }));
     if (!r) return;
     const u = r.user as { name?: string; coins?: number } | undefined;
-    dash({ notice: amount.toLocaleString('fr-FR') + ' politicoins crédités' + (u?.name ? ' à ' + u.name : '') + (typeof u?.coins === 'number' ? ' (solde ' + u.coins.toLocaleString('fr-FR') + ').' : '.'), error: null });
+    dash({ notice: Math.abs(amount).toLocaleString('fr-FR') + (amount < 0 ? ' politicoins repris' : ' politicoins crédités') + (u?.name ? ' à ' + u.name : '') + (typeof u?.coins === 'number' ? ' (solde ' + u.coins.toLocaleString('fr-FR') + ').' : '.'), error: null });
+    if (snapshot.dashboard.detail?.user.id === id) await actions.openUser(id);
     await actions.refreshDashboard();
   },
   /**

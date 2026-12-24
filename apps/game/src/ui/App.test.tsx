@@ -209,6 +209,8 @@ function fakeServer(o: FakeOptions = {}) {
       if (url === './api/admin/stats') return answer(200, DASH.stats);
       if (url.startsWith('./api/admin/users?') || url === './api/admin/users') return answer(200, DASH.users);
       if (url === './api/admin/live') return answer(200, DASH.live);
+      if (url.startsWith('./api/admin/user?')) return answer(200, { user: DASH.users.users[0], owned: { chars: ['lucie'], parts: [], trails: [] }, stats: { races: 9, wins: 2 }, races: [] });
+      if (url === './api/admin/grant' || url === './api/admin/revoke') return answer(200, { changed: true });
       if (url === './api/admin/coins') {
         const b = body as { id: string; amount: number };
         if (!Number.isSafeInteger(b.amount) || b.amount < 0 || b.amount > 100_000) return answer(400, { error: 'Un nombre entier de 0 à 100 000 politicoins.' });
@@ -877,7 +879,7 @@ describe('the admin dashboard (DEC-030)', () => {
     await settle();
     expect($(container, 's-dashboard')!.hidden).toBe(false);
     expect($(container, 'dash-fig-accounts')!.textContent).toContain('42');
-    expect($(container, 'dash-fig-races')!.textContent).toContain('12 courses solo');
+    expect($(container, 'dash-fig-races')!.textContent).toContain('12 solo');
     expect(container.querySelectorAll('#dash-users tr')).toHaveLength(2);
     expect($(container, 'dash-users')!.textContent).toContain('triche');
     expect(container.querySelectorAll('#dash-rooms tr')).toHaveLength(2);
@@ -1411,6 +1413,29 @@ describe('Compte stats (stage 6c)', () => {
   });
 });
 
+describe('one account in full on the dashboard', () => {
+  it('opens on a click on the pseudo, lists what the account owns, and offers a candidate it lacks', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'admin' });
+    fireEvent.click($(container, 'b-dashboard')!);
+    await settle();
+    const id = (getSnapshot().dashboard.users[0]!).id;
+    fireEvent.click($(container, 'b-dash-open-' + id)!);
+    await settle();
+    expect($(container, 'dash-user')).not.toBeNull();
+    expect($(container, 'dash-user-chars')!.textContent).toContain('Nathalie Artichaut');
+    expect($(container, 'dash-user-races')!.textContent).toContain('9');
+    fireEvent.change($(container, 'dash-give-item')!, { target: { value: 'lulu' } });
+    fireEvent.click($(container, 'b-dash-give')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/admin/grant')).toMatchObject({ method: 'POST', body: { id, kind: 'char', item: 'lulu' }, auth: 'Bearer tok-admin' });
+    fireEvent.click($(container, 'b-dash-take-char-lucie')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/admin/revoke')).toMatchObject({ body: { id, kind: 'char', item: 'lucie' } });
+    fireEvent.click($(container, 'b-dash-user-close')!);
+    expect($(container, 'dash-user')).toBeNull();
+  });
+});
+
 describe('the dashboard grant (stage 6c)', () => {
   it('credits the typed amount to an account with the token, and says so', async () => {
     const { container, server } = await renderServed({ server: true, who: 'admin' });
@@ -1423,11 +1448,11 @@ describe('the dashboard grant (stage 6c)', () => {
     expect(server.calls.find(c => c.url === './api/admin/coins')).toMatchObject({ method: 'POST', body: { id: 'u-z', amount: 250 }, auth: 'Bearer tok-admin' });
     expect($(container, 'dash-status')?.textContent).toBe('250 politicoins crédités à Zoé (solde ' + (1500).toLocaleString('fr-FR') + ').');
 
-    fireEvent.change($(container, 'dash-grant-amount')!, { target: { value: '-5' } });
+    fireEvent.change($(container, 'dash-grant-amount')!, { target: { value: '1.5' } });
     fireEvent.click($(container, 'b-grant-u-z')!);
     await settle();
     expect(server.calls.filter(c => c.url === './api/admin/coins')).toHaveLength(1);
-    expect($(container, 'dash-status')?.textContent).toBe('Un nombre entier de politicoins.');
+    expect($(container, 'dash-status')?.textContent).toBe('Un nombre entier de politicoins (négatif pour en reprendre).');
   });
 });
 

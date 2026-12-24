@@ -36,6 +36,7 @@ import { CHARACTERS, TRACKS } from '../../game/src/engine/data.js';
 import { profileOf } from '../../game/src/engine/progress.js';
 import { adminConfig, isAdminUser, isReservedName } from './admin.js';
 import { bonusOf, ownedOf, seconds, settleRace } from './economy.js';
+import { giftHook } from './gifts.js';
 import { nameKey } from './store.js';
 
 const scrypt = promisify(scryptCb);
@@ -154,13 +155,18 @@ function readJson(req, limit = 4096) {
  * solo race rewarded, for the dashboard's counters. `now` is the clock of
  * solo rewards (the daily bonus, the gap between two rewards).
  */
-export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY } = {}) {
+export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY, gifts: giftList } = {}) {
   const adminCfg = adminConfig(admin);
   const isAdmin = user => isAdminUser(adminCfg, user);
   /** What an account owns: the admin everything, a pre-economy account seeded once. */
   const owned = user => ownedOf(store, user, { admin: isAdmin(user) });
+  const gifts = giftHook(store, { gifts: giftList, seed: user => ownedOf(store, user) });
   /** The client's view of an account: `admin: true` for the admin only, no key otherwise. */
-  const profile = async user => profileOf(user, { admin: isAdmin(user), owned: await owned(user) });
+  const profile = async user => {
+    // a gift due to this account (gifts.js) is in the inventory before the profile is built
+    if (!isAdmin(user)) user = await gifts.deliver(user);
+    return profileOf(user, { admin: isAdmin(user), owned: await owned(user) });
+  };
   /** The admin's user record when the request carries a live session of the admin, else null. */
   const requireAdmin = async req => {
     if (!adminCfg.enabled) return null;
@@ -300,5 +306,6 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
   handle.ownedOf = owned;
   handle.requireAdmin = requireAdmin;
   handle.isAdmin = isAdmin;
+  handle.giftNotice = userId => gifts.takeNotice(userId);
   return handle;
 }

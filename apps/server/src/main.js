@@ -27,6 +27,10 @@ import { runRace } from './race.js';
 import { startServer } from './server.js';
 import { openStore } from './store.js';
 
+// A promise nobody awaited that fails (a store write behind a socket message, say) is logged, not fatal: one
+// player's failed request must not end every race on the server.
+process.on('unhandledRejection', e => console.error('unhandled rejection:', e));
+
 const port = Number(process.env.PORT) || 8080;
 const host = process.env.HOST || '0.0.0.0';
 const staticDir = process.env.POLITIKART_STATIC || fileURLToPath(new URL('../../game/dist', import.meta.url));

@@ -42,5 +42,10 @@ services:
       # own connection in the reply of /api/admin/live (the raw header). If
       # your address is N entries from its right end, counting from 0, set N+1
       # here: the entry the nearest N+1 proxies wrote cannot be forged.
+      # A race is a thread stepping at 60 Hz. Measured on a 0.1-CPU, 512 MB instance like this plan's: one race runs
+      # well, two saturate the CPU, three run slow with stalls, and memory ends the process past eight. So two at
+      # once here; the next room is told the server is full instead of slowing every race. Raise it on a paid plan.
+      - key: POLITIKART_MAX_RACES
+        value: "2"
       - key: TRUST_PROXY
         value: first
