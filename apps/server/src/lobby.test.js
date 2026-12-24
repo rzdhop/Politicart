@@ -121,11 +121,16 @@ describe('a room', () => {
   it('gives guests the four starters only, and accounts the starters plus what they own (DEC-034)', () => {
     const r = new Room('ABCD');
     for (let i = 0; i < 4; i++) expect(typeof r.join('g' + i, 'G' + i)).toBe('object');
-    expect(r.join('g5', 'G5')).toMatch(/Plus aucun candidat/);
     expect(new Set(r.players.map(p => p.charId))).toEqual(new Set(['victor', 'gege', 'maurice', 'capucine']));
-    expect(r.join('x', 'X', { userId: 'ux', level: 13 })).toMatch(/Plus aucun candidat/);    // a level owns nothing by itself
     const a = r.join('a', 'A', { userId: 'ua', level: 3, owned: { chars: ['lucie', 'patrick'], parts: [], trails: [] } });
     expect(a.charId).toBe('lucie');
+    // the starters are all taken: a fifth newcomer is lent a free candidate for this room, and may keep only that one
+    const lent = r.join('g5', 'G5');
+    expect(typeof lent).toBe('object');
+    expect(r.players.filter(p => p.charId === lent.charId)).toHaveLength(1);
+    expect(['victor', 'gege', 'maurice', 'capucine', 'lucie']).not.toContain(lent.charId);
+    expect(lent.allowed).toEqual(['victor', 'gege', 'maurice', 'capucine', lent.charId]);
+    r.leave('g5');
     expect(r.set('a', { charId: 'patrick' })).toBeNull();
     expect(r.set('a', { charId: 'bernadette' })).toMatch(/débloqué/);
     r.setProfile('a', { level: 3, owned: { chars: ['lucie', 'patrick', 'thierry'], parts: [], trails: [] } });   // bought mid-lobby, below its level

@@ -555,6 +555,9 @@ function leaveWorkshopUnlessAdmin() {
   set({ adminStatus: 'idle', adminBusy: false, adminError: null });
 }
 
+/** Whether the error on the dashboard is a failed refresh's: the next refresh that works clears that one, and only that one. */
+let dashLoadFailed = false;
+
 /** Change the dashboard's view. */
 function dash(patch: Partial<DashboardView>) { set({ dashboard: { ...snapshot.dashboard, ...patch } }); }
 
@@ -743,7 +746,9 @@ export const actions = {
     if (stats) { const { ok: _ok, status: _st, error: _e, ...body } = stats; patch.stats = body as unknown as DashStats; }
     if (users) { patch.users = (users.users as DashUser[]) ?? []; patch.total = typeof users.total === 'number' ? users.total : patch.users.length; }
     if (live) { patch.connections = (live.connections as DashConn[]) ?? []; patch.rooms = (live.rooms as DashRoom[]) ?? []; }
-    if (stats && users && live) { patch.error = null; patch.updatedAt = Date.now(); }
+    // an action's error stays on screen until the next action: the periodic refresh only stamps the time
+    if (stats && users && live) { patch.updatedAt = Date.now(); if (dashLoadFailed) { patch.error = null; dashLoadFailed = false; } }
+    else dashLoadFailed = true;
     dash(patch);
   },
   /** Filter the user list by a part of a name, a state and an order, then reload it. */

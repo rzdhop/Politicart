@@ -486,7 +486,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
 
   wss.on('connection', (ws, req) => {
     if (conns.size >= maxConns) { ws.close(1013, 'server full'); return; }
-    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, user: null, queue: Promise.resolve(), addr: clientAddress(req, trustProxy), forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
+    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: clientAddress(req, trustProxy), forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
     conns.set(c.id, c);
     /** Count one message against a window of `ms`; false once the connection has sent more than `max` in it. */
     const within = (w, max, ms) => { const t = Date.now(); if (t - w.at > ms) { w.at = t; w.n = 0; } return ++w.n <= max; };
@@ -507,7 +507,10 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   });
 
   // Hosts behind proxies drop idle sockets; a ping every 15 s also reaps dead clients.
-  const beat = setInterval(() => { for (const c of conns.values()) { if (!c.alive) { c.ws.terminate(); continue; } c.alive = false; c.ws.ping(); } }, 15_000);
+  // A client building a circuit can leave its socket unread for a while (a slow phone, half a minute): it is given
+  // BEATS_MISSED pings in a row before it is counted dead, so a race does not open on players already dropped.
+  const BEATS_MISSED = 4;
+  const beat = setInterval(() => { for (const c of conns.values()) { if (!c.alive && ++c.missed >= BEATS_MISSED) { c.ws.terminate(); continue; } if (c.alive) c.missed = 0; c.alive = false; c.ws.ping(); } }, 15_000);
   beat.unref();
 
   return cast.load().then(() => new Promise((ok, ko) => {

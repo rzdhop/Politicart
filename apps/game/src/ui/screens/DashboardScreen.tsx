@@ -38,6 +38,8 @@ const CHIPS = { display: 'flex', gap: 6, flexWrap: 'wrap', width: '100%' } as co
 const CHIP = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '3px 4px 3px 10px', borderRadius: 999, background: 'rgba(255,255,255,.08)', fontSize: 13 } as const;
 const REFRESH_MS = 5000;
 const fr = (n: number) => n.toLocaleString('fr-FR');
+/** Ask before an action nobody can undo for the player it hits. Where the page cannot ask (no dialog), it goes ahead. */
+const sure = (question: string) => (typeof window.confirm === 'function' ? window.confirm(question) !== false : true);
 
 const CHARS = CHARACTERS as unknown as Character[];
 const TRACK_LIST = TRACKS as unknown as Track[];
@@ -231,7 +233,7 @@ function UserDetail({ detail, rooms }: { detail: DashDetail; rooms: DashRoom[] }
           </Field>
           {u.banned
             ? <Button id="b-dash-user-unban" onClick={() => { void actions.unbanUser(u.id).then(() => actions.openUser(u.id)); }}>Débannir</Button>
-            : <Button id="b-dash-user-ban" variant="ghost" onClick={() => { void actions.banUser(u.id, reason).then(() => actions.openUser(u.id)); }}>Bannir</Button>}
+            : <Button id="b-dash-user-ban" variant="ghost" onClick={() => { if (sure('Bannir ' + u.name + ' ? Le compte est déconnecté sur-le-champ.')) void actions.banUser(u.id, reason).then(() => actions.openUser(u.id)); }}>Bannir</Button>}
           <Button id="b-dash-user-logout" variant="ghost" onClick={() => { void actions.logoutUser(u.id); }}>Déconnecter</Button>
         </Row>
       )}
@@ -286,7 +288,7 @@ function Users({ ui }: { ui: UiSnapshot }) {
         <Button id={'b-grant-' + u.id} variant="ghost" onClick={() => grant(u.id)}>Créditer</Button>
         {u.banned
           ? <Button id={'b-dash-unban-' + u.id} variant="ghost" onClick={() => { void actions.unbanUser(u.id); }}>Débannir</Button>
-          : <Button id={'b-dash-ban-' + u.id} variant="ghost" onClick={() => { void actions.banUser(u.id, reason); }}>Bannir</Button>}
+          : <Button id={'b-dash-ban-' + u.id} variant="ghost" onClick={() => { if (sure('Bannir ' + u.name + ' ? Le compte est déconnecté sur-le-champ.')) void actions.banUser(u.id, reason); }}>Bannir</Button>}
         <Button id={'b-dash-logout-' + u.id} variant="ghost" onClick={() => { void actions.logoutUser(u.id); }}>Déconnecter</Button>
       </span>
     ),
@@ -294,7 +296,8 @@ function Users({ ui }: { ui: UiSnapshot }) {
   return (
     <Panel style={{ ...COLUMN, gap: 8, ...WIDE }}>
       <Heading level={3} style={{ fontSize: 20 }}>Comptes</Heading>
-      <form onSubmit={search} style={{ width: '100%' }}>
+      {/* noValidate: an amount out of range must not silently block a search for a pseudo */}
+      <form onSubmit={search} noValidate style={{ width: '100%' }}>
         <Row style={{ alignItems: 'flex-end' }}>
           <AdminGrid style={{ width: 'min(560px, 100%)' }}>
             <Field label="Chercher un pseudo">
@@ -386,7 +389,7 @@ function Rooms({ rooms: all, reply }: { rooms: DashRoom[]; reply: string | null 
       <span style={ACTIONS}>
         <Button id={'b-dash-god-' + r.code} onClick={() => actions.godJoin(r.code)}>{r.phase === 'race' ? 'Entrer dans la course' : 'Entrer en dieu'}</Button>
         <Button id={'b-dash-manage-' + r.code} variant={managed === r.code ? 'primary' : 'ghost'} aria-pressed={managed === r.code} onClick={() => setManaged(managed === r.code ? null : r.code)}>Contrôler</Button>
-        <Button id={'b-dash-close-' + r.code} variant="ghost" onClick={() => { void actions.closeRoom(r.code); }}>Fermer</Button>
+        <Button id={'b-dash-close-' + r.code} variant="ghost" onClick={() => { if (sure('Fermer la salle ' + r.code + ' ? ' + (r.phase === 'race' ? 'La course en cours est perdue pour ses joueurs.' : 'Ses joueurs sont renvoyés au menu.'))) void actions.closeRoom(r.code); }}>Fermer</Button>
       </span>
     ),
   }));
