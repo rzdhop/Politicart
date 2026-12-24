@@ -230,7 +230,8 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 #s-shop .shop-shelves{text-align:left;display:flex;flex-direction:column;gap:14px;box-sizing:border-box;width:100%;}
 #s-shop .showcase{position:sticky;top:0;min-height:min(78vh,720px);}
 #s-shop .showcase-stage{min-height:max(220px,42vh);}
-#s-shop .fitting{display:flex;flex-direction:column;gap:8px;width:100%;}
+/* the showcase it sits in lets the pointer through to the 3D stage; the fitting room's buttons take it back */
+#s-shop .fitting{display:flex;flex-direction:column;gap:8px;width:100%;pointer-events:auto;}
 #s-shop .fitting-head{display:flex;align-items:center;gap:8px;}
 #s-shop .fitting-label{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);}
 #s-shop .fitting-name{font-family:var(--font-display);font-size:24px;line-height:1.05;}
@@ -356,3 +357,6 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 .race-loading .rl-item{bottom:max(18px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));width:96px;height:96px;}
 .race-loading .rl-speed{bottom:max(18px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));width:120px;height:44px;}
 .race-loading .rl-label{position:absolute;inset:0;margin:auto;height:1.4em;text-align:center;font-family:var(--font-display);font-size:clamp(20px,3.4vw,34px);color:var(--fg);}
+
+/* The pause menu on a phone held sideways: the kart card is dropped and the panel scrolls, so « Reprendre » is always on screen. */
+@media (max-height:480px){#s-pause #pause-kart{display:none;}#s-pause .panel{max-height:calc(100dvh - 16px);overflow-y:auto;padding-top:12px;padding-bottom:12px;}}
