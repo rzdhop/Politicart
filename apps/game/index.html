@@ -27,14 +27,20 @@
      (the canvas and the select screen's layout override) are in src/game.css. -->
 
 <!-- The splash: the tricolore and the title, in CSS alone, painted by the
-     browser before any script has downloaded (DEC-055). The UI removes it
-     when it mounts (ui/App.tsx). The few tokens it needs are copied inline
-     from @politikart/ui (tokens.css, brand.css): the stylesheet arrives
-     with the entry chunk, after this has to show. The element's id keeps
-     packages/ui's parity suite retired: a style element without one would
-     read as the game's old inline stylesheet. -->
+     browser before any script or stylesheet has downloaded (DEC-055). The UI
+     removes it when it mounts (ui/App.tsx). The few tokens it needs are
+     copied inline from @politikart/ui (tokens.css, brand.css). The element's
+     id keeps packages/ui's parity suite retired: a style element without one
+     would read as the game's old inline stylesheet.
+
+     The build finishes it (scripts/vite-shell.mjs): it declares the title's
+     display font just before this style ("Politikart Splash", the same
+     hashed file the stylesheet's "Lilita One" names), and the HTML comment
+     after the splash becomes the stylesheet's link, which
+     Vite would otherwise put in the head, where it holds back the first paint
+     of the whole page: placed there it only holds back what follows it. -->
 <style id="splash-style">
-  #splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0c1230;color:#f6f1e4;font-family:"Lilita One","Arial Black",Impact,sans-serif;pointer-events:none;}
+  #splash{position:fixed;inset:0;z-index:50;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#0c1230;color:#f6f1e4;font-family:"Politikart Splash","Lilita One","Arial Black",Impact,sans-serif;pointer-events:none;}
   #splash .tricolore{display:flex;height:6px;width:min(420px,80vw);border-radius:3px;overflow:hidden;}
   #splash .tricolore span{flex:1;}
   #splash .tricolore span:nth-child(1){background:#1f3a93;}
@@ -44,6 +50,7 @@
   #splash p{margin:0;font-size:14px;opacity:.75;font-family:system-ui,sans-serif;}
 </style>
 <div id="splash" aria-hidden="true"><div class="tricolore"><span></span><span></span><span></span></div><h1>POLITIKART</h1><p>Chargement…</p></div>
+<!--politikart:stylesheet-->
 
 <canvas id="c"></canvas>
 

@@ -69,7 +69,10 @@ export default defineConfig({
   plugins: [
     react(),
     // The two faces the title sets: the game's own cut of each font (src/fonts.css, scripts/subset-fonts.py).
-    shellPlugin({ fonts: [/[\\/]lilita-one-core-[^.\\/]+\.woff2$/, /[\\/]nunito-core-[^.\\/]+\.woff2$/] }),
+    shellPlugin({
+      fonts: [/[\\/]lilita-one-core-[^.\\/]+\.woff2$/, /[\\/]nunito-core-[^.\\/]+\.woff2$/],
+      splashFont: /[\\/]lilita-one-core-[^.\\/]+\.woff2$/,
+    }),
   ],
   resolve: { alias: [{ find: /^@politikart\/ui\/styles\.css$/, replacement: uiStyles }] },
   // Relative asset paths, so the same build works both from the preview server
