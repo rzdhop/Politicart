@@ -1,5 +1,20 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
+
+import { shellPlugin } from './scripts/vite-shell.mjs';
+
+// The design system's stylesheet, from its sources rather than from its build.
+// packages/ui is built in Vite's library mode, which inlines every `url()` of
+// the CSS: its dist/styles.css carries the four web fonts as base64 (right for
+// a library, whose stylesheet cannot know the consumer's base path; see
+// packages/ui/src/styles/fonts.css). An app does know its base path, so the
+// game compiles the same sources itself and the fonts come out as hashed
+// .woff2 files under assets/: cached for a year on their own, fetched in
+// parallel with the stylesheet, and only the `unicode-range` subsets a page
+// actually sets (latin-ext is fetched the day a player's name needs it).
+// The library's own build, and what the design-sync tool reads, are unchanged.
+const uiStyles = fileURLToPath(new URL('../../packages/ui/src/styles.css', import.meta.url));
 
 // The game, as a Vite app.
 //
@@ -51,7 +66,12 @@ const codeSplitting = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    // The two faces the title sets. The patterns end at the hash: `nunito-latin-` must not match `nunito-latin-ext-`.
+    shellPlugin({ fonts: [/[\\/]lilita-one-latin-[^.\\/]{8}\.woff2$/, /[\\/]nunito-latin-[^.\\/]{8}\.woff2$/] }),
+  ],
+  resolve: { alias: [{ find: /^@politikart\/ui\/styles\.css$/, replacement: uiStyles }] },
   // Relative asset paths, so the same build works both from the preview server
   // at / and from GitHub Pages under /Politicart/.
   base: './',
@@ -64,6 +84,15 @@ export default defineConfig({
     // Three.js r128 is a large single dependency; the default 500 kB warning
     // would fire on every build and teach us to ignore it.
     chunkSizeWarningLimit: 1200,
+    // The same CSS baseline as the library's own build (packages/ui/vite.config.ts).
+    // Left to its default, the minifier rewrites `@media (max-width:600px)` as
+    // `(width<=600px)`, which Safari before 16.4 ignores: the phone layout
+    // would silently not apply there.
+    cssTarget: ['chrome100', 'edge100', 'firefox100', 'safari15'],
+    // A font is never inlined, however small (the default inlines assets under
+    // 4 kB as base64, which would put the 1.4 kB Lilita One latin-ext subset
+    // back into the stylesheet for every visitor, used or not).
+    assetsInlineLimit: file => (/\.woff2$/.test(file) ? false : undefined),
     rolldownOptions: { output: { codeSplitting } },
   },
   // Both servers are pinned to 127.0.0.1 with strictPort. Vite otherwise binds
