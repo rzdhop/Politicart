@@ -15,6 +15,10 @@
 // Three.js is pinned to 0.128.0 to match the r128 build the CDN served (see
 // .claude/DECISIONS.md DEC-007).
 import '@politikart/ui/styles.css';
+// After the design system's sheet, on purpose: for one family the last @font-face whose unicode-range
+// holds a character is asked first, so the game's small cut of each font (scripts/subset-fonts.py)
+// answers for its copy and the library's full files are fetched only for what the cut lacks.
+import './fonts.css';
 import './game.css';
 
 import { updateEngine } from './engine/audio.js';
