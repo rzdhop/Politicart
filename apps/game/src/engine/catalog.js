@@ -46,6 +46,9 @@ export const DAILY_COINS = 50;
  * experience is never capped, and a team race, which the server simulates, pays in full.
  */
 export const SOLO_DAILY_COINS = 1500;
+/** The experience solo races give in one UTC day at most. A solo result is the client's word, and every level reached
+ * pays politicoins: without this ceiling, repeated reports would climb levels without limit and defeat SOLO_DAILY_COINS. */
+export const SOLO_DAILY_XP = 3000;
 // The run's own rewards (DEC-064), paid by the server's settleRace beside the place:
 /** Experience and politicoins for each of the run's goals reached (goals.js). */
 export const GOAL_XP = 15, GOAL_COINS = 25;
