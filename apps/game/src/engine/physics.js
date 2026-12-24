@@ -104,7 +104,12 @@ export function updateKart(k, dt) {
   const sfA = clamp(Math.abs(k.speed) / baseMax, 0, 1);
   const accel = 26 * S.accel * (1.45 - 0.6 * sfA);   // punchy launch, tapering near top speed
   if (inp.throttle > 0) { if (k.speed < maxSpeed) k.speed = Math.min(maxSpeed, k.speed + accel * dt); }
-  else if (inp.brake > 0) { if (k.speed > 0) k.speed = Math.max(0, k.speed - 45 * dt); else k.speed = Math.max(k.speed - 14 * dt, -baseMax * 0.35); }
+  else if (inp.brake > 0) {
+    // Braking runs straight on into reverse: what is left of the step once the kart has stopped is spent backing up. Stopping
+    // dead at 0 used to leave a descent's pull to put a hair of forward speed back every step, so the kart never reversed downhill.
+    if (k.speed > 0) { const v = k.speed - BRAKE * dt; k.speed = v >= 0 ? v : Math.max(v * (REVERSE / BRAKE), -baseMax * 0.35); }
+    else k.speed = Math.max(k.speed - REVERSE * dt, -baseMax * 0.35);
+  }
   else k.speed *= Math.exp(-dt * 0.9);
   if (!k.air && k.fly <= 0) k.speed -= s.slope * SLOPE_PULL * dt;                        // a climb drags, a descent gives
   if (k.speed > maxSpeed) k.speed = lerp(k.speed, maxSpeed, 1 - Math.exp(-dt * 2.5));
@@ -251,6 +256,10 @@ function recover(k) {
   k.boost = Math.max(k.boost, RECOVER_BOOST); k.boostPower = Math.max(k.boostPower || 1.4, RECOVER_POWER); k.hitGrace = HIT_GRACE;
   sfxFor(k, 'boost');
 }
+
+// ---------- Braking ----------
+/** How hard the brake slows a kart going forward, and how hard it backs up once stopped (m/s²). Reverse tops out at 35 % of the kart's top speed. */
+export const BRAKE = 45, REVERSE = 14;
 
 // ---------- Walls ----------
 /** The share of its speed a kart loses hitting a wall head-on; a contact at an angle costs that times the sine of the angle (10 degrees: 11 %, 45: 46 %). */
