@@ -108,6 +108,8 @@ export interface Bonus {
   pickups?: number; goals?: number; goalXp?: number; goalCoins?: number; streak?: number; streakCoins?: number;
   /** Whether the day's solo allowance (catalog.js SOLO_DAILY_COINS) cut this race's politicoins. */
   capped?: boolean;
+  /** What the solo level multiplied the place's pay by (data.js DIFFICULTY.gain); absent from a server older than the levels. */
+  level?: number;
 }
 /** What the account API answers (engine/account.js). */
 type AuthReply = { ok: boolean; status: number; error?: string; token?: string; profile?: Profile; gained?: number; coins?: number; bonus?: Bonus };
@@ -119,6 +121,8 @@ export interface Gain {
   pickups: number; goals: number; goalXp: number; goalCoins: number; streak: number; streakCoins: number;
   /** Whether the day's solo allowance cut this race's politicoins: the results say so. */
   capped: boolean;
+  /** What the solo level multiplied the place's pay by: 1 when it changed nothing. */
+  mult: number;
 }
 
 /** The kart this screen drives in the race on screen (or the last one): its candidate and the full style it was built with. */
@@ -192,6 +196,8 @@ export interface UiSnapshot {
   state: GameState;
   charIdx: number;
   trackIdx: number;
+  /** The solo level picked on the circuits screen. */
+  difficulty: Difficulty;
   /**
    * Roster portraits by character id (data URLs): a placeholder at once (the
    * kart's colour and the initials), then the engine's portrait as it lands
@@ -291,6 +297,10 @@ function stored(key: string): string | null {
   } catch { return null; }
 }
 
+/** The solo level a returning player last picked (data.js DIFFICULTY), 'normal' for a new one. */
+export type Difficulty = 'easy' | 'normal' | 'hard';
+function loadDifficulty(): Difficulty { const v = stored('politikart-difficulty'); return v === 'easy' || v === 'hard' ? v : 'normal'; }
+function saveDifficulty(d: Difficulty) { try { localStorage.setItem('politikart-difficulty', d); } catch { /* blocked: the level is just not remembered */ } }
 // The lobby name lives under its own key, so resetting the workshop keeps it.
 function loadName(): string { try { return JSON.parse(stored('politikart-net') || '{}').name || ''; } catch { return ''; } }
 function saveName(name: string) { try { localStorage.setItem('politikart-net', JSON.stringify({ name })); } catch { /* storage full or blocked: the name is just not remembered */ } }
@@ -335,6 +345,7 @@ let snapshot: UiSnapshot = {
   state: getState() as GameState,
   charIdx: G.charIdx,
   trackIdx: G.trackIdx,
+  difficulty: ((G as { pickedDifficulty?: Difficulty }).pickedDifficulty = loadDifficulty()),
   thumbs: {},
   thumbsReady: {},
   poly: getPoly() as 'high' | 'low',
@@ -458,7 +469,7 @@ function takeProfile(profile: Profile, gained = 0, coins = 0, bonus: Bonus | nul
     const had = new Set(before?.unlocked ?? []);
     patch.lastGain = {
       gained, coins, daily: !!bonus?.daily, levelUpCoins: bonus?.levelUpCoins ?? 0,
-      pickups: bonus?.pickups ?? 0, goals: bonus?.goals ?? 0, goalXp: bonus?.goalXp ?? 0, goalCoins: bonus?.goalCoins ?? 0, streak: bonus?.streak ?? 0, streakCoins: bonus?.streakCoins ?? 0, capped: !!bonus?.capped,
+      pickups: bonus?.pickups ?? 0, goals: bonus?.goals ?? 0, goalXp: bonus?.goalXp ?? 0, goalCoins: bonus?.goalCoins ?? 0, streak: bonus?.streak ?? 0, streakCoins: bonus?.streakCoins ?? 0, capped: !!bonus?.capped, mult: bonus?.level ?? 1,
       level: profile.level, levelUp: !!before && profile.level > before.level, unlockedNow: profile.unlocked.filter(id => !had.has(id)),
     };
   }
@@ -484,6 +495,7 @@ function reportSoloRace() {
     time: k.finished && Number.isFinite(k.finishTime) ? k.finishTime : null,
     bestLap: Number.isFinite(k.bestLap) ? k.bestLap : null,
     pickups: k.pickups ?? 0, goals: goalsCount(k),   // the run's own (DEC-064)
+    difficulty: (G as { difficulty?: string }).difficulty ?? 'normal',
   };
   account.reportRace(acc.token, race, { base: remoteServer })
     .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); });
@@ -689,6 +701,11 @@ export const actions = {
       if (i === G.charIdx) return;                      // all the way round: nothing else to drive this way
       if (allowed.includes(ids[i]!)) { actions.selectChar(i); return; }
     }
+  },
+  /** Pick the solo level: it applies from the next race and is remembered. */
+  setDifficulty(d: Difficulty) {
+    (G as { pickedDifficulty?: Difficulty }).pickedDifficulty = d; saveDifficulty(d);
+    set({ difficulty: d });
   },
   selectTrack(i: number) {
     G.trackIdx = i;

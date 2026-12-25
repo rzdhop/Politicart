@@ -391,6 +391,16 @@ describe('accounts', () => {
     expect((await post('/api/register', { name: 'Hélène_2', password: 'secret1' })).status).toBe(200);                    // accents and digits are not another alphabet
   });
 
+  it('pays a solo race by its level: 1.3 times the place on hard, 0.8 on easy, and says which', async () => {
+    const race = { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5 };
+    const hard = await (await post('/api/progress', { ...race, difficulty: 'hard' }, (await account()).token)).json();
+    expect(hard).toMatchObject({ gained: 78, coins: 59 + 50, bonus: { level: 1.3 } });
+    const easy = await (await post('/api/progress', { ...race, difficulty: 'easy' }, (await account()).token)).json();
+    expect(easy).toMatchObject({ gained: 48, coins: 36 + 50, bonus: { level: 0.8 } });
+    const odd = await (await post('/api/progress', { ...race, difficulty: { gain: 50 } }, (await account()).token)).json();
+    expect(odd).toMatchObject({ gained: 60, coins: 45 + 50, bonus: { level: 1 } });
+  });
+
   it('stops paying politicoins for solo races once the day\'s allowance is spent, and says so', async () => {
     const store = openFileStore(null), user = await store.createUser({ name: 'Marathon', hash: 'x' }), token = await store.createSession(user.id);
     let t = Date.UTC(2026, 0, 5, 0, 0, 0), coins = 0, capped = 0;
@@ -435,7 +445,7 @@ describe('accounts', () => {
     expect(p.gained).toBe(70 + 20);          // winner, and the winning team
     expect(p.profile.xp).toBe(90);
     expect(p.coins).toBe(60 + 20 + 50);      // first place, the winning team, the first race of the day
-    expect(p.bonus).toEqual({ daily: true, levelUp: false, levelUpCoins: 0, pickups: 0, goals: 0, goalXp: 0, goalCoins: 0, streak: 1, streakCoins: 0, capped: false });
+    expect(p.bonus).toEqual({ daily: true, levelUp: false, levelUpCoins: 0, pickups: 0, goals: 0, goalXp: 0, goalCoins: 0, streak: 1, streakCoins: 0, capped: false, level: 1 });   // a team race has no level: 1
     expect(p.profile.coins).toBe(130);
     expect(p.profile.stats).toMatchObject({ races: 1, wins: 1, podiums: 1, finished: 1, team: 1, teamWins: 1, solo: 0, bestLap: { elysee: 41.5 }, bestTime: { elysee: 130 } });
     expect(b.seen.some(m => m.t === 'profile')).toBe(false);

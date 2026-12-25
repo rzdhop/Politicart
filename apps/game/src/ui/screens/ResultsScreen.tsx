@@ -51,6 +51,7 @@ export function XpLine({ ui }: { ui: UiSnapshot }) {
   const notes = [
     ...(g.levelUp ? ['Niveau ' + g.level + ' atteint !'] : []), ...(names.length ? ['Débloqué : ' + names.join(', ')] : []),
     // the day's solo allowance is spent: said plainly, with what still pays, rather than a total that does not add up
+    ...(g.mult !== 1 ? ['Niveau ' + (g.mult > 1 ? 'Difficile' : 'Facile') + ' : la place paie ×' + g.mult.toLocaleString('fr-FR') + '.'] : []),
     ...(g.capped ? ['Plafond solo du jour atteint : l’expérience continue, et les courses en équipe paient toujours.'] : []),
   ];
   return <GainBreakdown id="r-xp" lines={lines} notes={notes} format={fr} />;

@@ -406,6 +406,25 @@ describe('settleRace', () => {
     expect(half.gain).toMatchObject({ xp: 10, coins: 6 });                // 20 xp and 12 coins for a last place
   });
 
+  it('multiplies what the place pays by the solo level, not the run’s own lines, and never in a team race', async () => {
+    const race = { rank: 1, field: 6, finished: true, pickups: 10, goals: 1, solo: true };
+    const pay = async extra => { const { s, u } = await fresh(); return (await settleRace(s, u, { ...race, ...extra }, { now: DAY })).gain; };
+    const normal = await pay({ difficulty: 'normal' }), easy = await pay({ difficulty: 'easy' }), hard = await pay({ difficulty: 'hard' });
+    // second of six: 60 xp and 45 politicoins for the place; the goal's 15 xp and 25 coins and the 10 picked up are not multiplied
+    expect(normal).toMatchObject({ xp: 60 + GOAL_XP, level: 1 });
+    expect(easy).toMatchObject({ xp: 48 + GOAL_XP, level: 0.8 });
+    expect(hard).toMatchObject({ xp: 78 + GOAL_XP, level: 1.3 });
+    const raceCoins = g => g.coins - g.levelUpCoins;
+    expect(raceCoins(normal)).toBe(45 + 10 + 25);
+    expect(raceCoins(easy)).toBe(36 + 10 + 25);
+    expect(raceCoins(hard)).toBe(Math.round(45 * 1.3) + 10 + 25);
+    // no level, or one that does not exist: normal
+    for (const difficulty of [undefined, 'insane', 3, '__proto__']) expect(await pay({ difficulty })).toMatchObject({ xp: normal.xp, level: 1 });
+    // a team race has no level, whatever it claims
+    const team = await pay({ solo: false, difficulty: 'hard' });
+    expect(team).toMatchObject({ xp: normal.xp, level: 1 });
+  });
+
   it('counts a multiplier out of range, or not a number, as 1', async () => {
     for (const game of [undefined, null, {}, { xpMult: 0, coinMult: -3 }, { xpMult: 50, coinMult: 5.01 }, { xpMult: '2', coinMult: NaN }, { xpMult: Infinity, coinMult: true }]) {
       const { s, u } = await fresh();

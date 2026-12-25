@@ -19,7 +19,7 @@ import * as THREE from './three.js';
 import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
 import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone } from './climate.js';
-import { CHARACTERS, TRACKS } from './data.js';
+import { CHARACTERS, TRACKS, difficultyOf } from './data.js';
 import { updateCyclists } from './cyclists.js';
 import { hintFor, say, setHint } from './events.js';
 import { line } from './lines.js';
@@ -36,7 +36,7 @@ import { defaultStyle } from './kartstyle.js';
 import { transition } from './machine.js';
 import { buildMinimapBase, drawMinimap } from './minimap.js';
 import { framePayload } from './payload.js';
-import { kartCollisions, recoverStuck, updateKart, updateKartVisual, updateRanks } from './physics.js';
+import { kartCollisions, launch, recoverStuck, updateDraft, updateKart, updateKartVisual, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
@@ -66,7 +66,7 @@ function makeKart(def, isAI, style) {
   // from the start (util.js doubles): a kart that gains a key or changes a field's kind mid-race costs a recompilation.
   const kart = {
     def, style, stats: def.stats, isAI, mesh, pos: doubles({ x: 0, z: 0 }), heading: 0, speed: 0,
-    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, slowMul: 0.55, spared: 0, fly: 0, relance: 0, relanceTimer: 0,
+    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, slowMul: 0.55, spared: 0, draft: 0, drafted: false, revAt: 0, fly: 0, relance: 0, relanceTimer: 0,
     item: null, itemRolling: 0, pendingItem: null, itemTimer: 0, powerCd: 8 + rand(0, 6), powerUses: 0,
     y: 0, vy: 0, air: false, trick: false, rampPrev: null, slip: 0, confused: 0, pitGrace: 0, padGrace: 0, steer: 0, phantom: 0,
     kx: 0, kz: 0, bump: 0, bumpCd: 0, bumpPower: 1, bumpSide: 1, shield: 0, rabot: 0, capped: 0,
@@ -85,9 +85,13 @@ function makeKart(def, isAI, style) {
  * race's seed here (DEC-049), or takes the one the pre-build drew for this
  * circuit (prebuild.js, DEC-055); tests pass one.
  */
-export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed() } = {}) {
+export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed(), difficulty = G.pickedDifficulty } = {}) {
   const others = CHARACTERS.filter((c, i) => i !== G.charIdx).sort(() => Math.random() - 0.5).slice(0, CFG.numAI);
-  startField([...others.map(def => ({ def, isAI: true })), { def: CHARACTERS[G.charIdx], isAI: false, local: true, style: myStyle(CHARACTERS[G.charIdx]) }], { seed });
+  const slots = others.map(def => ({ def, isAI: true }));
+  // The grid's last slot is its front row (startField): the player used to start there, with nobody to pass.
+  // The level says where they start now (data.js DIFFICULTY.grid, 1 the front row).
+  slots.splice(Math.max(0, slots.length + 1 - difficultyOf(difficulty).grid), 0, { def: CHARACTERS[G.charIdx], isAI: false, local: true, style: myStyle(CHARACTERS[G.charIdx]) });
+  startField(slots, { seed, difficulty });
 }
 
 /**
@@ -102,10 +106,12 @@ export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed() } = {})
  * also part of the key a circuit built ahead must match (prebuild.js,
  * DEC-055): solo play takes the pre-build's own seed (startRace).
  * `decor: false` builds the circuit without what is only ever seen (the game
- * server). In the browser (STREAM.on) the race starts once the circuit is
+ * server). `difficulty` is the solo level (data.js DIFFICULTY); a team race
+ * leaves it at 'normal'. In the browser (STREAM.on) the race starts once the circuit is
  * playable and the rest of the decor is built in its frames.
  */
-export function startField(slots, { seed = 0, decor = true } = {}) {
+export function startField(slots, { seed = 0, decor = true, difficulty = 'normal' } = {}) {
+  G.difficulty = difficultyOf(difficulty).id;
   if (G.scene) {
     // the karts of the race before: their trails' materials and their pilots' own (the geometries go with the scene)
     for (const k of G.karts) { k.mesh.userData.trail?.dispose(); const d = k.mesh.userData.driver; if (d && d.userData.lod) disposePilot(d); }
@@ -343,12 +349,12 @@ export function animateCrowd() {
 export function simStep(dt) {
   if (G.state === 'countdown') {
     const before = Math.ceil(G.countdown); G.countdown -= dt; const after = Math.ceil(G.countdown);
-    if (G.countdown <= 0) { transition('race'); sfx('go'); G.karts.forEach(k => { k.lapStart = 0; }); }
+    if (G.countdown <= 0) { transition('race'); sfx('go'); G.karts.forEach(k => { k.lapStart = 0; launch(k); }); }
     else if (before !== after) sfx('count');
   } else G.time += dt;
 
   for (const k of G.karts) updateKart(k, dt);
-  kartCollisions(); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
+  kartCollisions(); updateDraft(dt); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
   for (const f of [...G.animated]) f(dt);
   for (const c of G.crossings) { c.t += dt; placeCrossing(c);
     for (const k of G.karts) { if (k.hazardGrace > 0 || k.fly > 0 || k.y - c.s.y > 1.2) continue; const d = (k.pos.x - c.mesh.position.x) ** 2 + (k.pos.z - c.mesh.position.z) ** 2; if (d < 10) { k.hazardGrace = 1.5; k.speed *= 0.3; if (stunKart(k, 1.3)) say(k, line('hazard.cortege.hit')); } } }

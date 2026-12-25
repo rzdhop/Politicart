@@ -88,6 +88,29 @@ export const BASE = CHARACTERS.map(c => ({ name: c.name, title: c.title, quote: 
 export const powerCooldown = (def, fallback) => (def.power.cd || fallback) * (def.cdMult || 1);
 
 // ---------- Items ----------
+/**
+ * The three levels of a solo race (owner decision D9). `gain` multiplies what
+ * the race's place pays (coins and experience); `ai` is added to every AI
+ * kart's speed; `band` is how slow and how fast the rubber band may make an
+ * AI kart; `grid` is the player's place on the grid, 1 the front row;
+ * `rocket` is each AI kart's chance of a rocket start. A team race is
+ * always 'normal'.
+ * Measured over 50 races a level, same opponents at each, with a driver who
+ * holds the throttle, follows the road without drifting and uses what it
+ * picks up: on easy it wins 30 races and is off the podium 3 times (mean
+ * place 1.6); on normal it wins 8 and is on the podium 36 times (2.9); on
+ * hard it never wins and is on the podium 12 times (4.3). A player who
+ * drifts and aims does better; one who meets the walls does worse.
+ */
+export const DIFFICULTY = Object.freeze({
+  easy: Object.freeze({ id: 'easy', label: 'Facile', gain: 0.8, ai: -0.10, band: Object.freeze([0.80, 1.08]), grid: 3, rocket: 0.1 }),
+  normal: Object.freeze({ id: 'normal', label: 'Normal', gain: 1, ai: -0.05, band: Object.freeze([0.84, 1.14]), grid: 4, rocket: 0.35 }),
+  hard: Object.freeze({ id: 'hard', label: 'Difficile', gain: 1.3, ai: 0.015, band: Object.freeze([0.90, 1.18]), grid: 6, rocket: 0.7 }),
+});
+export const DIFFICULTIES = Object.freeze(Object.keys(DIFFICULTY));
+/** The level named `id`, 'normal' for anything else. */
+export const difficultyOf = id => (typeof id === 'string' && Object.hasOwn(DIFFICULTY, id) ? DIFFICULTY[id] : DIFFICULTY.normal);
+
 export const ITEMS = {
   turbo:       { name: '49.3 Turbo',               icon: '⚡',  hint: 'Passage en force : boost immédiat.' },
   greve:       { name: 'Grève surprise',           icon: '🚧', hint: 'Dépose une barricade derrière vous.' },

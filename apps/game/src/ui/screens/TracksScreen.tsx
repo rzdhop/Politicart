@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { Button, CardGrid, Heading, Row, Screen, TrackCard, TrackMeta, type TrackClimate, type TrackMetaItem } from '@politikart/ui';
+import { Button, CardGrid, ChoiceGroup, Heading, Row, Screen, TrackCard, TrackMeta, type TrackClimate, type TrackMetaItem } from '@politikart/ui';
 
 import { CLIMATES } from '../../engine/climate.js';
-import { TRACKS } from '../../engine/data.js';
+import { DIFFICULTY, TRACKS } from '../../engine/data.js';
 import { THUMB_H, THUMB_W, thumbFrame, trackMeta } from '../../engine/thumbs.js';
 import { fmtTime } from '../../engine/util.js';
-import { actions, statsOf, type TrackThumb, type UiSnapshot } from '../store';
+import { actions, statsOf, type Difficulty, type TrackThumb, type UiSnapshot } from '../store';
 import type { Track } from '../types';
 
 /** One glyph per climate (climate.js CLIMATES), named after the preset. */
@@ -53,6 +53,18 @@ function figures(track: Track & { id: string }, best: number | undefined): { ite
   return { items, climates, layouts: m.layouts };
 }
 
+/** The three solo levels as chips: the name, and what the place pays at that level. */
+const LEVELS = (Object.values(DIFFICULTY) as { id: Difficulty; label: string; gain: number }[]).map(d => ({
+  value: d.id, id: 'b-level-' + d.id, label: d.label,
+  badge: <span className="level-gain">{'gains ×' + d.gain.toLocaleString('fr-FR')}</span>,
+}));
+/** What each level changes, in one line under the chips. */
+const LEVEL_NOTE: Record<Difficulty, string> = {
+  easy: 'Adversaires plus lents, départ en 3ᵉ position.',
+  normal: 'Adversaires à votre mesure, départ en 4ᵉ position.',
+  hard: 'Adversaires rapides, départ en dernière position.',
+};
+
 /**
  * The five circuits as cards; the chosen one carries the gold ring. Each
  * shows its thumbnail (outline first), its description and its figures.
@@ -85,6 +97,8 @@ export function TracksScreen({ ui }: { ui: UiSnapshot }) {
           );
         })}
       </CardGrid>
+      <ChoiceGroup id="levels" label="Niveau" options={LEVELS} value={ui.difficulty} onChange={actions.setDifficulty} />
+      <p id="level-note" className="level-note">{LEVEL_NOTE[ui.difficulty]}</p>
       <Row>
         <Button id="b-back2" variant="ghost" onClick={actions.toSelect}>Retour</Button>
         <Button id="b-start" onClick={actions.start}>Lancer la course !</Button>

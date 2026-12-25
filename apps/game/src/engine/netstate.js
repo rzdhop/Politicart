@@ -67,7 +67,7 @@ export function encodeKartPrivate(k, ramps = Game.ramps) {
   put(o, 'ml', k.maxLap || 0); if (k.item) o.it = k.item; put(o, 'ir', ms(k.itemRolling)); put(o, 'ft', ms(k.finishTime));
   if (Number.isFinite(k.bestLap)) o.bl = ms(k.bestLap);
   put(o, 'pg', ms(k.pitGrace)); put(o, 'dg', ms(k.padGrace)); put(o, 'hg', ms(k.hazardGrace)); put(o, 'kx', mm(k.kx)); put(o, 'kz', mm(k.kz));
-  put(o, 'sl', ms(k.slowed)); if (k.slowed > 0) put(o, 'sm', k.slowMul, SLOW); put(o, 'co', ms(k.confused)); put(o, 'sp', ms(k.slip)); put(o, 'ra', ms(k.rabot)); put(o, 'ca', ms(k.capped));
+  put(o, 'df', r4(k.draft)); put(o, 'sl', ms(k.slowed)); if (k.slowed > 0) put(o, 'sm', k.slowMul, SLOW); put(o, 'co', ms(k.confused)); put(o, 'sp', ms(k.slip)); put(o, 'ra', ms(k.rabot)); put(o, 'ca', ms(k.capped));
   put(o, 'rl', k.relance || 0); put(o, 'rt', ms(k.relanceTimer)); put(o, 'bo', cm(k.boostPower ?? 1.4), 1.4);
   const ramp = k.rampPrev ? ramps.indexOf(k.rampPrev) : -1; if (ramp >= 0) o.rp = ramp;
   // the run's own (DEC-063..065): the item's uses left, the grace after a spin, the coins carried and picked, the goals and the tallies, the section
@@ -88,7 +88,7 @@ export function applyKartMotion(k, s) {
 /** Write kart k's private block (encodeKartPrivate) into the client's own kart: what its replay needs beyond the public motion. */
 export function applyKartPrivate(k, me, ramps = Game.ramps) {
   k.powerCd = me.pc ?? 0; k.pitGrace = me.pg ?? 0; k.padGrace = me.dg ?? 0; k.hazardGrace = me.hg ?? 0; k.kx = me.kx ?? 0; k.kz = me.kz ?? 0;
-  k.slowed = me.sl ?? 0; k.slowMul = me.sm ?? SLOW; k.confused = me.co ?? 0; k.slip = me.sp ?? 0; k.rabot = me.ra ?? 0; k.capped = me.ca ?? 0;
+  k.draft = me.df ?? 0; k.slowed = me.sl ?? 0; k.slowMul = me.sm ?? SLOW; k.confused = me.co ?? 0; k.slip = me.sp ?? 0; k.rabot = me.ra ?? 0; k.capped = me.ca ?? 0;
   k.relance = me.rl ?? 0; k.relanceTimer = me.rt ?? 0; k.boostPower = me.bo ?? 1.4; k.rampPrev = me.rp === undefined ? null : ramps[me.rp] ?? null;
   k.lap = me.lap; k.maxLap = me.ml ?? 0;
   k.hitGrace = me.hgr ?? 0; k.coins = me.cc ?? 0; k.wallT = me.wt ?? 0;

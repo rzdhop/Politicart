@@ -24,7 +24,7 @@
 //
 // Per-account stats are read-modify-write (A-034): one race or purchase at a
 // time per account is what the game does; only the coins are atomic.
-import { CHARACTERS, TRACKS } from '../../game/src/engine/data.js';
+import { CHARACTERS, TRACKS, difficultyOf } from '../../game/src/engine/data.js';
 import {
   BOX_BUNDLE, BOX_PRICE, canBuyChar, canBuyPart, cleanOwned, coinsForRace, collection, DAILY_COINS, EVERYTHING, GOAL_COINS, GOAL_XP, GOALS_PER_RUN, GRADES, levelUpCoins, partKey,
   PICKUP_CAP, priceOf, rollBox, SOLO_DAILY_COINS, SOLO_DAILY_XP, streakCoins,
@@ -113,7 +113,7 @@ export function bonusOf(gain) {
   return {
     daily: !!gain?.daily, levelUp: !!gain?.levelUp, levelUpCoins: gain?.levelUpCoins ?? 0,
     pickups: gain?.pickups ?? 0, goals: gain?.goals ?? 0, goalXp: gain?.goalXp ?? 0, goalCoins: gain?.goalCoins ?? 0, streak: gain?.streak ?? 0, streakCoins: gain?.streakCoins ?? 0,
-    capped: !!gain?.capped,
+    capped: !!gain?.capped, level: gain?.level ?? 1,
   };
 }
 
@@ -178,7 +178,9 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   const today = utcDay(now);
   // Solo, the experience is the client's word too: held to what is left of the day's allowance, read from the stored
   // stats, so that repeated reports cannot climb levels (and collect each level's politicoins) without limit.
-  let xp = Math.round((xpForRace(outcome) + goals * GOAL_XP) * xpMult), soloXpBefore = 0;
+  // The solo level (owner decision D9) multiplies what the place pays, coins and experience; a team race has none.
+  const level = outcome.solo ? difficultyOf(outcome.difficulty).gain : 1;
+  let xp = Math.round((xpForRace(outcome) * level + goals * GOAL_XP) * xpMult), soloXpBefore = 0;
   if (outcome.solo) {
     const fresh = await store.user(user.id);
     const st = normaliseStats((fresh ?? user).stats);
@@ -195,7 +197,7 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   // the podium streak: one more for a finished race in the top three, back to zero otherwise
   const podium = outcome.finished === true && Math.floor(Number(outcome.rank) || 0) <= 2;
   const streak = podium ? before.podiumStreak + 1 : 0;
-  const place = coinsForRace(outcome), streakBonus = streakCoins(place, streak);
+  const place = Math.round(coinsForRace(outcome) * level), streakBonus = streakCoins(place, streak);
   // What the race itself paid. Solo, it is the client's word: held to what is left of the day's allowance (the last race
   // is paid up to it, never refused), while the day's bonus and a new level's come on top; the experience has its own allowance above.
   const earned = Math.round((place + pickups + goals * GOAL_COINS + streakBonus) * coinMult);
@@ -222,7 +224,7 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   if (outcome.solo) { s.soloDay = today; s.soloCoins = soloBefore + raceCoins; s.soloXp = soloXpBefore + xp; }
   s.lastRaceAt = now;
   const after = (await store.setStats(user.id, s)) ?? withCoins;
-  return { after, gain: { xp, coins, daily, levelUp: levelAfter > levelBefore, levelUpCoins: bonus, pickups, goals, goalXp: goals * GOAL_XP, goalCoins: goals * GOAL_COINS, streak, streakCoins: streakBonus, capped: raceCoins < earned, xpMult, coinMult } };
+  return { after, gain: { xp, coins, daily, levelUp: levelAfter > levelBefore, levelUpCoins: bonus, pickups, goals, goalXp: goals * GOAL_XP, goalCoins: goals * GOAL_COINS, streak, streakCoins: streakBonus, capped: raceCoins < earned, xpMult, coinMult, level } };
 }
 
 /** What the shop says to each refusal of catalog.js canBuyChar / canBuyPart. */

@@ -22,7 +22,7 @@
 // contract.** Each function assumes what the previous one left in G.
 import { sfxFor } from './audio.js';
 import { aiInput } from './ai.js';
-import { ITEMS, rollItem } from './data.js';
+import { ITEMS, rollItem, difficultyOf } from './data.js';
 import { hintFor, say } from './events.js';
 import { readInput } from './input.js';
 import { landItem, stunKart } from './items.js';
@@ -51,13 +51,18 @@ export function updateProgress(k) {
   } else if (prev < N * 0.2 && best > N * 0.8) k.lap--;
   k.progress = k.lap + best / N;
 }
+/** How much faster an AI kart drives per metre it trails the leading human (and slower per metre it leads): 10 % at 1 km. */
+export const BAND_PER_M = 1e-4;
 export function updateRanks() {
   const sorted = [...G.karts].sort((a, b) => (a.finished && b.finished) ? a.finishTime - b.finishTime : (a.finished ? -1 : b.finished ? 1 : b.progress - a.progress));
   sorted.forEach((k, i) => { k.rank = i; });
   // Rubber-banding is measured against the leading human: the only one in solo play.
   const lead = G.karts.reduce((m, o) => (o.isAI ? m : Math.max(m, o.progress)), -Infinity);
   // A kart the AI drives for a driver who went quiet (`away`) gets no help: it used to finish ahead of players who drove.
-  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : lead - k.progress; k.aiSpeedMul = clamp(1 + gap * 0.55, 0.84, k.away ? 1 : 1.14) + k.skill; }
+  // The gap is in metres of road (it was in laps: the same gap pulled harder on a short circuit), and the level
+  // sets how far the band stretches and how fast the AI is to begin with (data.js DIFFICULTY).
+  const D = difficultyOf(G.difficulty), length = G.trackLength || 0;
+  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : (lead - k.progress) * length; k.aiSpeedMul = clamp(1 + gap * BAND_PER_M, D.band[0], k.away ? 1 : D.band[1]) + k.skill + (k.away ? 0 : D.ai); }
 }
 
 // ---------- A human finishes ----------
@@ -85,6 +90,7 @@ export function updateKart(k, dt) {
   if (k.invincible > 0) maxSpeed *= 1.2;
   if (k.fly > 0) maxSpeed *= 1.5;
   if (k.slowed > 0) maxSpeed *= k.slowMul;
+  if (k.draft > 0) maxSpeed *= 1 + DRAFT.gain * k.draft;                              // in another kart's wake (updateDraft)
   if (k.rabot > 0) maxSpeed *= 0.85;                                                   // coup de rabot: -15 %
   if (k.isAI || k.finished) maxSpeed *= k.aiSpeedMul;
   maxSpeed *= 1 + COIN_SPEED * (k.coins || 0);                                     // every politicoin carried: +0.8 % top speed (coins.js)
@@ -102,7 +108,11 @@ export function updateKart(k, dt) {
   else if (k.isAI || k.finished) inp = aiInput(k, dt, lateral);
   else { const i = k.ctrl ? k.ctrl() : readInput(); inp = { throttle: i.throttle ? 1 : 0, brake: i.brake ? 1 : 0, steer: (i.right ? 1 : 0) - (i.left ? 1 : 0), drift: i.drift }; }
   k.driving = inp.throttle > 0 || inp.brake > 0;                                     // is the driver asking the kart to move? (recoverStuck)
-  if (G.state === 'countdown') { inp.throttle = 0; inp.brake = 0; inp.drift = false; }
+  if (G.state === 'countdown') {
+    // the rocket start (launch): when the throttle went down, as seconds left on the countdown; letting go forgets it
+    if (!k.isAI) k.revAt = inp.throttle > 0 ? (k.revAt > 0 ? k.revAt : Math.max(G.countdown, 1e-3)) : 0;
+    inp.throttle = 0; inp.brake = 0; inp.drift = false;
+  }
   if (k.fly > 0) inp.throttle = 1;
   if (k.confused > 0 && !k.isAI) inp.steer = -inp.steer;                           // éléments de langage: inverted controls
   // the ground: the road's height and camber under the kart (DEC-050), or the plank of a ramp; leaving a ramp's end launches the kart,
@@ -253,6 +263,49 @@ export function updateKartVisual(k, dt, sf) {
   // the parts that move on their own (kart.js), then the trail (trail.js), which lives in world space
   for (const f of u.anim) f(dt, G.time, k);
   if (u.trail) u.trail.update(k, dt);
+}
+
+// ---------- Slipstream and rocket start (owner decision D9) ----------
+/**
+ * The slipstream: a kart that stays `min` to `max` metres behind another,
+ * within `side` metres of its line and going the same way, fills its
+ * `draft` in `fill` seconds and gains up to `gain` of top speed; out of the
+ * wake it empties in `fade` seconds. A reason to race in a pack and to
+ * choose when to pull out.
+ */
+export const DRAFT = Object.freeze({ min: 3, max: 22, side: 2.4, fill: 0.9, fade: 0.5, gain: 0.07, speed: 18 });
+/** Fill or empty every kart's `draft` for this step. One pass over the pairs, after the contacts. */
+export function updateDraft(dt) {
+  for (const k of G.karts) {
+    let towed = false;
+    if (!k.finished && !k.god && !(k.stun > 0) && !k.air && !(k.fly > 0) && k.speed > DRAFT.speed) {
+      const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
+      for (const o of G.karts) {
+        if (o === k || o.speed < DRAFT.speed || o.fly > 0) continue;
+        const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z, ahead = dx * fx + dz * fz;
+        if (ahead < DRAFT.min || ahead > DRAFT.max || Math.abs(dx * fz - dz * fx) > DRAFT.side) continue;
+        if (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz < 0.8) continue;          // crossing, not leading
+        towed = true; break;
+      }
+    }
+    k.draft = towed ? Math.min(1, k.draft + dt / DRAFT.fill) : Math.max(0, k.draft - dt / DRAFT.fade);
+    if (k.draft >= 1 && !k.drafted) { k.drafted = true; sfxFor(k, 'swoosh'); say(k, 'ASPIRATION !'); }
+    else if (k.draft <= 0) k.drafted = false;
+  }
+}
+/**
+ * The rocket start: the throttle pressed during the countdown's « 1 » (its
+ * last `window` seconds) and held to the start is a boost. Held from
+ * earlier, as every beginner does, it is an ordinary start and the hint says
+ * how. An AI kart gets one by its level's odds (data.js DIFFICULTY.rocket).
+ */
+export const ROCKET = Object.freeze({ window: 1.0, boost: 1.0, power: 1.4 });
+/** The race just started: give kart k its rocket start if it earned one. */
+export function launch(k) {
+  const canon = k.isAI ? Math.random() < difficultyOf(G.difficulty).rocket : k.revAt > 0 && k.revAt <= ROCKET.window;
+  if (canon) { k.boost = Math.max(k.boost, ROCKET.boost); k.boostPower = ROCKET.power; sfxFor(k, 'boost'); say(k, 'DÉPART CANON !'); }
+  else if (!k.isAI && !k.god) hintFor(k, 'Départ canon : accélérez quand le « 1 » s’affiche, pas avant (au tactile : tenez le frein, lâchez-le au « 1 »).');
+  k.revAt = 0;
 }
 
 // ---------- Less frustration (DEC-063) ----------

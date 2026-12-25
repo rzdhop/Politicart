@@ -176,6 +176,10 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
    and a centred screen would jump under the pointer. */
 #s-admin>:first-child{margin-top:0;}
 #s-select>:first-child{margin-top:0;}
+/* The solo level, between the circuits and the start button: caption and chips on one line, what the level changes under them. */
+#levels{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;}
+#levels .level-gain{font-family:var(--font-body,inherit);font-size:12px;letter-spacing:0;opacity:.75;margin-left:6px;}
+.level-note{margin:-4px 0 0;font-size:13px;opacity:.8;text-align:center;}
 /* Upright phones: the circuit cards stack, so their previews stay short. */
 @media (max-width:600px){
   #s-tracks .card .track-thumb{max-height:24vh;}
@@ -190,6 +194,7 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
   #s-tracks .card .track-thumb canvas{object-fit:contain;}
   #s-tracks .card .desc{font-size:11px;line-height:1.25;}
   #s-tracks .card .track-layouts{display:none;}   /* the figures stay; the layouts' names are the countdown's to tell */
+  #s-tracks .level-note{display:none;}             /* the chips say the level; their one-line note has no room here */
   #s-tracks>h2,#s-results>h2,#s-lobby>h2,#s-admin>h2{font-size:22px!important;}
   #s-results .results-table{font-size:13px;}
   #s-results .results-table td,#s-results .results-table th{padding:3px 8px;}

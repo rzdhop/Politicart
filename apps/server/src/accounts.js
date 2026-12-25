@@ -32,7 +32,7 @@
 import { randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
-import { CHARACTERS, TRACKS } from '../../game/src/engine/data.js';
+import { CHARACTERS, TRACKS, difficultyOf } from '../../game/src/engine/data.js';
 import { profileOf } from '../../game/src/engine/progress.js';
 import { adminConfig, isAdminUser, isReservedName } from './admin.js';
 import { bonusOf, ownedOf, seconds, settleRace } from './economy.js';
@@ -333,6 +333,7 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
         trackId: TRACK_IDS.includes(b.trackId) ? b.trackId : null, charId: CHAR_IDS.includes(b.charId) ? b.charId : null,
         time: finished ? time : null, bestLap: seconds(b.bestLap), solo: true,
         pickups: b.pickups, goals: b.goals,   // the run's own (DEC-064): settleRace caps both
+        difficulty: difficultyOf(b.difficulty).id,   // the solo level (D9): anything else is 'normal'
       };
       await owned(user);             // a pre-economy account is seeded with the level it had before this race
       const settled = await settleRace(store, user, race, { now, game: game() });
