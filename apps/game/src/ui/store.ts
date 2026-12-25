@@ -228,6 +228,8 @@ export interface UiSnapshot {
   netProbing: boolean;
   /** The probe has gone unanswered long enough to say so: the host is waking (the title's cards tell the player the solo is playable). */
   netWaking: boolean;
+  /** With netWaking: the device itself says it has no network, so the wait is not the server's doing. */
+  netOffline: boolean;
   /** Whether "C'est parti" is building the circuit: a placeholder of the race covers the menu until the countdown. */
   raceLoading: boolean;
   /** Whether the 3D stage has drawn once: its bands show a placeholder until then. */
@@ -350,6 +352,7 @@ let snapshot: UiSnapshot = {
   netAvailable: false,
   netProbing: false,
   netWaking: false,
+  netOffline: false,
   raceLoading: false,
   stageReady: false,
   net: net.getNet() as NetView,
@@ -1007,7 +1010,7 @@ export const actions = {
       const saved = loadToken();
       let roster: Promise<RosterReply> = account.fetchRoster({ base: remoteServer });
       let me: Promise<AuthReply> | null = saved ? account.me(saved, { base: remoteServer }) : null;
-      const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true }) });
+      const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true, netOffline: typeof navigator !== 'undefined' && navigator.onLine === false }) });
       detecting = null;                                          // the probe is over; the cast and the session may still be on their way
       const ok = answer.status === 'up';
       if (ok) noteServerProtocol(answer.protocol, net.PROTOCOL);   // another protocol: this page is not the server's build (update.js)

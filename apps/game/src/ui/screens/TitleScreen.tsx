@@ -115,8 +115,9 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
       {/* A sleeping host takes a minute to wake: past a second and a half without an answer the three places say so, as one
           card of the same footprint, and that nothing stops a solo race. The cards replace it when the server answers. */}
       {ui.netProbing && ui.netWaking && (
-        <Skeleton id="server-waking" className="menu-card" label={WAKING} style={{ minHeight: 84, gridColumn: 'span 3', justifyContent: 'center', cursor: 'default' }}>
-          <span className="mc-label">Le serveur se réveille…</span>
+        <Skeleton id="server-waking" className="menu-card" label={ui.netOffline ? 'Hors ligne. Le solo est jouable.' : WAKING} style={{ minHeight: 84, gridColumn: 'span 3', justifyContent: 'center', cursor: 'default' }}>
+          {/* `navigator.onLine` is only trusted when it says no: then the wait is the device's, not the server's. */}
+          <span className="mc-label">{ui.netOffline ? 'Hors ligne' : 'Le serveur se réveille…'}</span>
           <span className="mc-sub" style={{ whiteSpace: 'normal' }}>Le solo est jouable</span>
         </Skeleton>
       )}
