@@ -312,8 +312,9 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     const trackId = TRACKS[trackIdx]?.id ?? null;
     for (const r of results.ranking ?? []) {
       const slot = roster[r.slot]; const c = slot?.playerId && conns.get(slot.playerId);
-      // a driver who left the room is not paid for what the AI then drove in their kart
-      if (!c || !c.user || c.code !== code || r.isAI || r.god || slot.god) continue;
+      // a driver who left the room, or who was away when their kart crossed the line (race-worker.js `afk`), is not
+      // paid for what the AI drove in their kart
+      if (!c || !c.user || c.code !== code || r.isAI || r.god || slot.god || r.afk) continue;
       const settled = await settleRace(store, c.user, {
         rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !!first && first.points > 0 && first.team === r.team,
         trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: false, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
