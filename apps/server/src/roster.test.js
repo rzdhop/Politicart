@@ -13,7 +13,7 @@ import { BASE, CHARACTERS } from '../../game/src/engine/data.js';
 import { DAILY_COINS, RACE_COINS } from '../../game/src/engine/catalog.js';
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
-import { AD_MAX, ANNOUNCE_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, defaultGame, emptyRoster, gameOf, LIVERY_MAX, tuningOf, validateRoster } from './roster.js';
+import { rosterApi, AD_MAX, ANNOUNCE_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, defaultGame, emptyRoster, gameOf, LIVERY_MAX, tuningOf, validateRoster } from './roster.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
 
@@ -373,11 +373,11 @@ describe('the roster over HTTP', () => {
   afterAll(() => s.srv.close());
   afterEach(() => vi.restoreAllMocks());
 
-  it('serves an empty roster publicly, to every origin, never cached', async () => {
+  it('serves an empty roster publicly, to every origin, always revalidated', async () => {
     const r = await fetch(s.url('/api/roster'), { headers: { origin: 'https://rzdhop.github.io' } });
     expect(r.status).toBe(200);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
-    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('cache-control')).toBe('no-cache');            // kept, and asked again each time: a 304 when it has not changed
     expect(r.headers.get('content-type')).toMatch(/application\/json/);
     expect(await r.json()).toEqual({ chars: {}, ads: [] });
   });
@@ -584,5 +584,25 @@ describe('the roster across a restart', () => {
       expect(s.store.kind).toBe('memory');
       expect(existsSync(join(process.cwd(), 'politikart-docs'))).toBe(false);
     } finally { await s.srv.close(); }
+  });
+});
+
+describe('the cast, served so that it is not downloaded twice', () => {
+  it('answers with an ETag, a 304 to whoever has it, and a compressed body to whoever takes one', async () => {
+    const store = openFileStore(null);
+    const api = rosterApi(store, { requireAdmin: async () => ({ id: 'admin' }), characters: structuredClone(CHARACTERS), base: structuredClone(BASE), log: { warn() {}, error() {} } });
+    await api.load();
+    const ask = headers => new Promise(done => {
+      const res = {
+        writeHead(status, head) { this.status = status; this.head = head; }, end(body) { done({ status: this.status, head: this.head, body }); },
+      };
+      api({ method: 'GET', headers }, res, '/api/roster');
+    });
+    const first = await ask({});
+    expect(first.status).toBe(200);
+    expect(first.head.etag).toMatch(/^".+"$/);
+    expect(first.head['cache-control']).toBe('no-cache');
+    expect((await ask({ 'if-none-match': first.head.etag })).status).toBe(304);
+    expect((await ask({ 'if-none-match': '"other"' })).status).toBe(200);
   });
 });
