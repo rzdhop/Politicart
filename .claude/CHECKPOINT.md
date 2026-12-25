@@ -2,6 +2,21 @@
 
 Current state only. History lives in git.
 
+## Where to pick up (written at the end of the second session, 2026-12-25)
+
+Everything is committed and pushed on `feature/optimistic-cerf-h8o0ju`
+(tip: "D14, the rest: shops on the Paris blocks, ..."), not merged, no PR.
+D14 (maps) is done but for the small items listed under point 3 below.
+**Next, in the order the owner agreed:** D12 d (live Workshop push), then
+the server-side reward quests ready for ads, then the server and interface
+leftovers (points 4 and 5 below), then the migration behind Cloudflare.
+The owner keeps the street walls as they stand (no stretch opened).
+
+To look at a race in a browser: `npm run build -w @politikart/game`, then
+`npx vite preview` in `apps/game` (port 4173); `?weathercapture=1` with
+`window.__weather = { keys: [{ t, climate }], t }` set before the race holds
+a chosen sky. Nothing of mine is left running outside the repository.
+
 ## Latest task -- 2026-12-25 (second session): owner's decisions, Three.js 0.188, shared-server work
 
 Branch `feature/optimistic-cerf-h8o0ju`, pushed, **not merged, no PR** (the
