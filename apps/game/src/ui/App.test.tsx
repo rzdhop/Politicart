@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The screens call the engine through the store. The engine's rendering
 // modules open a WebGL context at import, which jsdom cannot, so those are
@@ -52,6 +52,7 @@ import { App } from './App';
 import { hud } from './Hud';
 import { loadGarage, myStyle, resetGarage } from '../engine/garage.js';
 import { STREAM } from '../engine/prebuild.js';
+import { loadRace } from '../engine/racegate.js';
 import { startRace } from '../engine/race.js';
 import { actions, getSnapshot, ownedOf } from './store';
 import { setTouchMode } from '../touch';
@@ -209,6 +210,8 @@ function fakeServer(o: FakeOptions = {}) {
       if (url === './api/admin/stats') return answer(200, DASH.stats);
       if (url.startsWith('./api/admin/users?') || url === './api/admin/users') return answer(200, DASH.users);
       if (url === './api/admin/live') return answer(200, DASH.live);
+      if (url.startsWith('./api/admin/user?')) return answer(200, { user: DASH.users.users[0], owned: { chars: ['lucie'], parts: [], trails: [] }, stats: { races: 9, wins: 2 }, races: [] });
+      if (url === './api/admin/grant' || url === './api/admin/revoke') return answer(200, { changed: true });
       if (url === './api/admin/coins') {
         const b = body as { id: string; amount: number };
         if (!Number.isSafeInteger(b.amount) || b.amount < 0 || b.amount > 100_000) return answer(400, { error: 'Un nombre entier de 0 à 100 000 politicoins.' });
@@ -251,6 +254,10 @@ async function renderServed(o: FakeOptions) {
 const $ = (container: HTMLElement, id: string) => container.querySelector('#' + id) as HTMLInputElement | null;
 const pressed = (container: HTMLElement, id: string) => $(container, id)?.getAttribute('aria-pressed');
 const disabled = (container: HTMLElement, id: string) => ($(container, id) as HTMLButtonElement | null)?.disabled;
+
+// The race engine sits behind a gate the browser opens after the title (engine/racegate.js): opened here ahead, after the
+// mocks above, so "C'est parti" starts the race in the same call, as it does in the browser once the chunk is there.
+beforeAll(async () => { await loadRace(); });
 
 beforeEach(() => {
   // resetMachine clears listeners too; the store re-subscribes when imported,
@@ -665,10 +672,10 @@ describe('the title screen (DEC-070)', () => {
 });
 
 describe('the Workshop gate', () => {
-  it('is absent from the static build, which plays the default cast without asking for a roster', async () => {
+  it('is absent from the static build, which plays the default cast: the roster asked for beside the probe is dropped', async () => {
     const { container, server } = await renderServed({ server: false });
     for (const id of ['b-admin', 's-admin']) expect($(container, id), '#' + id).toBeNull();
-    expect(server.calls.map(c => c.url)).toEqual(['./api/kr']);
+    expect(server.calls.map(c => c.url).sort()).toEqual(['./api/kr', './api/roster']);
     expect(CHARACTERS[0]!.name).toBe(BASE[0]!.name);
   });
 
@@ -804,6 +811,190 @@ describe('the Workshop (admin profile)', () => {
     expect(server.state.roster).toEqual({ chars: {}, ads: [] });
     expect(CHARACTERS[0]!.name).toBe(BASE[0]!.name);
   });
+
+  it('shows three sections behind tabs, keeping all three mounted', async () => {
+    const { container } = await renderServed({ server: true, who: 'admin' });
+    fireEvent.click($(container, 'b-admin')!);
+    const shown = () => ['chars', 'game', 'ads'].filter(k => !($(container, 'adm-panel-' + k) as HTMLElement).hidden);
+    expect([...container.querySelectorAll('#s-admin [role=tab]')].map(t => t.textContent)).toEqual(['Candidat·es', 'Réglages du jeu', 'Affiches']);
+    expect(shown()).toEqual(['chars']);
+    fireEvent.click($(container, 'adm-tab-game')!);
+    expect(shown()).toEqual(['game']);
+    expect($(container, 'adm-tab-game')?.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click($(container, 'adm-tab-ads')!);
+    expect(shown()).toEqual(['ads']);
+    expect($(container, 'ad-files')).not.toBeNull();
+    for (const id of ['admin-chars', 'admin-game', 'ad-preview', 'b-admin-export', 'b-admin-import', 'adm-import-file']) expect($(container, id), '#' + id).not.toBeNull();
+  }, 20_000);
+
+  it('folds every candidate’s card, opens one on its head, and filters them by name', async () => {
+    const { container } = await renderServed({ server: true, who: 'admin', roster: { chars: { gege: { name: 'Philippe Daiquiri' } }, ads: [] } });
+    fireEvent.click($(container, 'b-admin')!);
+    const body = (id: string) => $(container, 'adm-body-' + id) as HTMLElement;
+    expect(CHARACTERS.every(c => body(c.id).hidden)).toBe(true);
+    const head = $(container, 'adm-open-victor')!;
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    expect(head.textContent).toContain(BASE[0]!.name);
+    expect(head.textContent).toContain(CHARACTERS[0]!.power.name);
+    expect(head.querySelector('.card-toggle-mark')).toBeNull();
+    expect($(container, 'adm-open-gege')!.querySelector('.card-toggle-mark')?.textContent).toBe('modifié');   // the roster holds an edit for it
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(body('victor').hidden).toBe(false);
+    expect(body('gege').hidden).toBe(true);
+    fireEvent.change($(container, 'adm-name-victor')!, { target: { value: 'Jean Plié' } });
+    expect(head.querySelector('.card-toggle-mark')?.textContent).toBe('modifié');
+    fireEvent.click(head);
+    expect(body('victor').hidden).toBe(true);
+    expect($(container, 'adm-name-victor')?.value).toBe('Jean Plié');      // folded, not forgotten
+
+    const cards = () => [...container.querySelectorAll('#admin-chars .card')] as HTMLElement[];
+    const visible = () => cards().filter(c => !c.hidden).map(c => c.querySelector('.card-toggle')!.id.replace('adm-open-', ''));
+    expect(visible()).toHaveLength(CHARACTERS.length);
+    fireEvent.change($(container, 'adm-search')!, { target: { value: '  MELECHE ' } });   // case and accents do not matter
+    expect(visible()).toEqual(['lulu']);
+    expect(cards()).toHaveLength(CHARACTERS.length);                        // hidden, still there
+    fireEvent.change($(container, 'adm-search')!, { target: { value: 'daiquiri' } });    // the edited name is searched too
+    expect(visible()).toEqual(['gege']);
+    fireEvent.change($(container, 'adm-search')!, { target: { value: 'mégaphone' } });   // and the power
+    expect(visible()).toEqual(['lulu']);
+    expect(($(container, 'adm-search-empty') as HTMLElement).hidden).toBe(true);
+    fireEvent.change($(container, 'adm-search')!, { target: { value: 'zzz' } });
+    expect(visible()).toEqual([]);
+    expect(($(container, 'adm-search-empty') as HTMLElement).hidden).toBe(false);
+    fireEvent.change($(container, 'adm-search')!, { target: { value: '' } });
+    expect(visible()).toHaveLength(CHARACTERS.length);
+  }, 20_000);
+
+  it('tunes a candidate’s stats and cooldown, saves only what differs, and drives with them', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'admin' });
+    fireEvent.click($(container, 'b-admin')!);
+    const speed = $(container, 'adm-stat-speed-victor') as HTMLInputElement;
+    expect([speed.type, speed.min, speed.max, speed.step]).toEqual(['range', '0.6', '1.6', '0.01']);
+    for (const key of ['speed', 'accel', 'handling', 'weight'] as const) expect(Number(($(container, 'adm-stat-' + key + '-victor') as HTMLInputElement).value)).toBe(BASE[0]!.stats[key]);
+    const reset = $(container, 'adm-tuning-reset-victor') as unknown as HTMLButtonElement;
+    expect(reset.textContent).toBe('Valeurs d’origine');
+    expect(reset.disabled).toBe(true);
+    fireEvent.change(speed, { target: { value: '1.4' } });
+    fireEvent.change($(container, 'adm-stat-weight-victor')!, { target: { value: '0.7' } });
+    fireEvent.change($(container, 'adm-stat-weight-victor')!, { target: { value: String(BASE[0]!.stats.weight) } });   // put back: dropped
+    fireEvent.change($(container, 'adm-cd-victor')!, { target: { value: '0.5' } });
+    expect(speed.closest('.slider')?.querySelector('.slider-value')?.textContent).toBe('1,40');
+    expect($(container, 'adm-cd-victor')!.closest('.slider')?.querySelector('.slider-value')?.textContent).toBe('×0,5 · 12 s');
+    expect(reset.disabled).toBe(false);
+    expect(CHARACTERS[0]!.stats.speed).toBe(BASE[0]!.stats.speed);         // nothing before the save
+
+    fireEvent.click($(container, 'b-admin-save')!);
+    await settle();
+    const put = server.calls.find(c => c.url === './api/admin/roster')!;
+    expect((put.body as { chars: Record<string, unknown> }).chars.victor).toEqual({ stats: { speed: 1.4 }, cdMult: 0.5 });
+    expect(CHARACTERS[0]!.stats).toEqual({ ...BASE[0]!.stats, speed: 1.4 });
+    expect((CHARACTERS[0] as { cdMult?: number }).cdMult).toBe(0.5);
+
+    // Reopened, the sliders show what was stored; "Valeurs d’origine" drops both.
+    fireEvent.click($(container, 'b-admin')!);
+    expect(($(container, 'adm-stat-speed-victor') as HTMLInputElement).value).toBe('1.4');
+    expect(($(container, 'adm-cd-victor') as HTMLInputElement).value).toBe('0.5');
+    fireEvent.click($(container, 'adm-tuning-reset-victor')!);
+    expect(($(container, 'adm-stat-speed-victor') as HTMLInputElement).value).toBe(String(BASE[0]!.stats.speed));
+    expect(($(container, 'adm-cd-victor') as HTMLInputElement).value).toBe('1');
+    fireEvent.click($(container, 'b-admin-save')!);
+    await settle();
+    expect(server.state.roster).toEqual({ chars: {}, ads: [] });
+    expect(CHARACTERS[0]!.stats).toEqual(BASE[0]!.stats);
+    expect((CHARACTERS[0] as { cdMult?: number }).cdMult).toBe(1);
+  }, 20_000);
+
+  it('sets the announcement and the multipliers with a live preview, and the title shows them to everyone', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'admin' });
+    expect($(container, 'title-announce')).toBeNull();                      // nothing to say by default
+    fireEvent.click($(container, 'b-admin')!);
+    fireEvent.click($(container, 'adm-tab-game')!);
+    const preview = () => $(container, 'adm-announce-preview')!.textContent;
+    expect(preview()).toBe('Aucune annonce : rien ne s’affiche.');
+    const field = $(container, 'adm-announce') as HTMLInputElement;
+    expect(field.maxLength).toBe(140);
+    fireEvent.change(field, { target: { value: 'Week-end <b>de</b> campagne' } });
+    expect(preview()).toBe('Week-end <b>de</b> campagne');
+    expect($(container, 'adm-announce-preview')!.querySelector('b')).toBeNull();   // text, never markup
+    fireEvent.click($(container, 'adm-xp-mult-2')!);
+    expect(pressed(container, 'adm-xp-mult-2')).toBe('true');
+    expect(($(container, 'adm-xp-mult') as HTMLInputElement).value).toBe('2');
+    fireEvent.change($(container, 'adm-coin-mult')!, { target: { value: '1.5' } });
+    expect(pressed(container, 'adm-coin-mult-1_5')).toBe('true');
+    expect(preview()).toBe('Week-end <b>de</b> campagne — XP ×2 · Politicoins ×1,5');
+    fireEvent.click($(container, 'adm-coin-mult-1')!);                       // back to the default: left out
+    expect(preview()).toBe('Week-end <b>de</b> campagne — XP ×2');
+
+    fireEvent.click($(container, 'b-admin-save')!);
+    await settle();
+    const put = server.calls.find(c => c.url === './api/admin/roster')!;
+    expect((put.body as { game?: unknown }).game).toEqual({ announce: 'Week-end <b>de</b> campagne', xpMult: 2 });
+    // the client cleans what it shows, as the server cleans what it stores
+    const banner = $(container, 'title-announce')!;
+    expect(banner.textContent).toBe('Week-end bde/b campagne — XP ×2');
+    expect(banner.querySelector('b')).toBeNull();
+    expect(banner.closest('.tl-brand')).not.toBeNull();
+
+    // Reopened, the settings show; "Réinitialiser" empties them and a save removes the banner.
+    fireEvent.click($(container, 'b-admin')!);
+    expect(($(container, 'adm-xp-mult') as HTMLInputElement).value).toBe('2');
+    fireEvent.click($(container, 'b-admin-reset')!);
+    expect(($(container, 'adm-announce') as HTMLInputElement).value).toBe('');
+    expect(($(container, 'adm-xp-mult') as HTMLInputElement).value).toBe('1');
+    fireEvent.click($(container, 'b-admin-save')!);
+    await settle();
+    expect(server.state.roster).toEqual({ chars: {}, ads: [] });
+    expect($(container, 'title-announce')).toBeNull();
+  }, 20_000);
+
+  it('announces a multiplier alone when the admin wrote nothing', async () => {
+    const { container } = await renderServed({ server: true, who: 'player', roster: { chars: {}, ads: [], game: { coinMult: 3 } } });
+    expect($(container, 'title-announce')?.textContent).toBe('Politicoins ×3');
+    expect($(container, 'title-announce')?.getAttribute('role')).toBe('status');
+  });
+
+  it('imports an exported draft into the form, cleaned, and refuses a file that is not one', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'admin', roster: { chars: { gege: { name: 'Avant' } }, ads: [] } });
+    fireEvent.click($(container, 'b-admin')!);
+    const before = server.calls.length;
+    act(() => actions.importAdmin(JSON.stringify({
+      chars: { victor: { name: 'Jean Importé', stats: { speed: 9, accel: 1.25 }, cdMult: 0.75, power: 'x' }, nobody: { name: 'X' } },
+      ads: [], game: { announce: 'Importée', xpMult: 99 },
+    })));
+    expect(($(container, 'admin-error') as HTMLElement).hidden).toBe(true);
+    expect($(container, 'adm-name-victor')?.value).toBe('Jean Importé');
+    expect(($(container, 'adm-stat-speed-victor') as HTMLInputElement).value).toBe('1.6');   // held to the range
+    expect(($(container, 'adm-stat-accel-victor') as HTMLInputElement).value).toBe('1.25');
+    expect(($(container, 'adm-cd-victor') as HTMLInputElement).value).toBe('0.75');
+    expect($(container, 'adm-name-gege')?.value).toBe(BASE[1]!.name);        // the draft is replaced, not merged
+    expect(($(container, 'adm-announce') as HTMLInputElement).value).toBe('Importée');
+    expect(($(container, 'adm-xp-mult') as HTMLInputElement).value).toBe('5');
+    expect(server.calls.length).toBe(before);                               // nothing sent before "Enregistrer"
+    expect(CHARACTERS[0]!.name).toBe(BASE[0]!.name);
+
+    for (const bad of ['{ not json', '[]', '42', 'null', '{"kr":"server"}']) {
+      act(() => actions.importAdmin(bad));
+      expect($(container, 'admin-error')?.textContent, bad).toBe('Fichier illisible : choisissez un fichier exporté depuis l’Atelier.');
+      expect($(container, 'adm-name-victor')?.value).toBe('Jean Importé');  // the draft is kept
+    }
+  }, 20_000);
+
+  it('exports the draft as a JSON file', async () => {
+    const { container } = await renderServed({ server: true, who: 'admin', roster: { chars: { victor: { name: 'Jean Export' } }, ads: [], game: { xpMult: 2 } } });
+    fireEvent.click($(container, 'b-admin')!);
+    const blobs: Blob[] = [];
+    const create = vi.fn((b: Blob) => { blobs.push(b); return 'blob:kr'; }), revoke = vi.fn();
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke }));
+    const clicked: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download); });
+    fireEvent.click($(container, 'b-admin-export')!);
+    expect(clicked).toEqual(['politikart-atelier.json']);
+    expect(revoke).toHaveBeenCalledWith('blob:kr');
+    expect(blobs[0]!.type).toBe('application/json');
+    expect(JSON.parse(await blobs[0]!.text())).toEqual({ chars: { victor: { name: 'Jean Export' } }, ads: [], game: { xpMult: 2 } });
+    click.mockRestore();
+  }, 20_000);
 });
 
 /** Every id the E2E suite addresses on the HUD, and where the contract puts it. */
@@ -877,7 +1068,7 @@ describe('the admin dashboard (DEC-030)', () => {
     await settle();
     expect($(container, 's-dashboard')!.hidden).toBe(false);
     expect($(container, 'dash-fig-accounts')!.textContent).toContain('42');
-    expect($(container, 'dash-fig-races')!.textContent).toContain('12 courses solo');
+    expect($(container, 'dash-fig-races')!.textContent).toContain('12 solo');
     expect(container.querySelectorAll('#dash-users tr')).toHaveLength(2);
     expect($(container, 'dash-users')!.textContent).toContain('triche');
     expect(container.querySelectorAll('#dash-rooms tr')).toHaveLength(2);
@@ -1411,6 +1602,29 @@ describe('Compte stats (stage 6c)', () => {
   });
 });
 
+describe('one account in full on the dashboard', () => {
+  it('opens on a click on the pseudo, lists what the account owns, and offers a candidate it lacks', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'admin' });
+    fireEvent.click($(container, 'b-dashboard')!);
+    await settle();
+    const id = (getSnapshot().dashboard.users[0]!).id;
+    fireEvent.click($(container, 'b-dash-open-' + id)!);
+    await settle();
+    expect($(container, 'dash-user')).not.toBeNull();
+    expect($(container, 'dash-user-chars')!.textContent).toContain('Nathalie Artichaut');
+    expect($(container, 'dash-user-races')!.textContent).toContain('9');
+    fireEvent.change($(container, 'dash-give-item')!, { target: { value: 'lulu' } });
+    fireEvent.click($(container, 'b-dash-give')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/admin/grant')).toMatchObject({ method: 'POST', body: { id, kind: 'char', item: 'lulu' }, auth: 'Bearer tok-admin' });
+    fireEvent.click($(container, 'b-dash-take-char-lucie')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/admin/revoke')).toMatchObject({ body: { id, kind: 'char', item: 'lucie' } });
+    fireEvent.click($(container, 'b-dash-user-close')!);
+    expect($(container, 'dash-user')).toBeNull();
+  });
+});
+
 describe('the dashboard grant (stage 6c)', () => {
   it('credits the typed amount to an account with the token, and says so', async () => {
     const { container, server } = await renderServed({ server: true, who: 'admin' });
@@ -1423,11 +1637,11 @@ describe('the dashboard grant (stage 6c)', () => {
     expect(server.calls.find(c => c.url === './api/admin/coins')).toMatchObject({ method: 'POST', body: { id: 'u-z', amount: 250 }, auth: 'Bearer tok-admin' });
     expect($(container, 'dash-status')?.textContent).toBe('250 politicoins crédités à Zoé (solde ' + (1500).toLocaleString('fr-FR') + ').');
 
-    fireEvent.change($(container, 'dash-grant-amount')!, { target: { value: '-5' } });
+    fireEvent.change($(container, 'dash-grant-amount')!, { target: { value: '1.5' } });
     fireEvent.click($(container, 'b-grant-u-z')!);
     await settle();
     expect(server.calls.filter(c => c.url === './api/admin/coins')).toHaveLength(1);
-    expect($(container, 'dash-status')?.textContent).toBe('Un nombre entier de politicoins.');
+    expect($(container, 'dash-status')?.textContent).toBe('Un nombre entier de politicoins (négatif pour en reprendre).');
   });
 });
 

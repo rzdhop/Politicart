@@ -320,6 +320,18 @@ describe('dispose', () => {
     expect(s.scene.children).toHaveLength(0);
   });
 
+  it('rests: frees the key light\'s shadow map and leaves a null for the renderer to fill again, the scene untouched', () => {
+    const s = build('high'), key = byName(s, 'key'), n = drawables(s).length;
+    expect(s.rest()).toBe(false);   // never drawn: no map yet
+    const map = key.shadow.map = new THREE.WebGLRenderTarget(4, 4), freed = vi.fn();
+    map.addEventListener('dispose', freed);
+    expect(s.rest()).toBe(true);
+    expect(freed).toHaveBeenCalledTimes(1); expect(key.shadow.map).toBe(null);
+    expect(key.castShadow).toBe(true); expect(key.shadow.mapSize.x).toBe(STAGE_TIERS.high.shadow); expect(drawables(s).length).toBe(n);
+    expect(s.rest()).toBe(false);
+    expect(build('low').rest()).toBe(false);
+  });
+
   it('is safe to call twice, and update() does nothing afterwards', () => {
     const s = buildStageScene('low');
     s.dispose();

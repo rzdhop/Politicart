@@ -21,7 +21,8 @@ import { box, plane } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';
 import { TEX, surface } from '../textures.js';
 import { pick, rand } from '../util.js';
-import { DS, K, clearAt, nOf, still } from './context.js';
+import { anchor } from './anchors.js';
+import { DS, K, atSea, clearAt, nOf, still } from './context.js';
 import { chateauIf, corniche, cornicheSea, frioul, sea, seaMaterial, waterSheet } from './marseille-corniche.js';
 import { boules, landmark, major, mooredBoat, mooringPost, mucem, ombriere, sardineStall } from './marseille-port.js';
 import { bonneMere, building, cafe, circling, crane, crowd, ferrisWheel, ferry, flock, fort, house, tram, treeAt } from './street.js';
@@ -44,6 +45,7 @@ export function* buildMarseille(scene, world) {
   // the quays' walls, one merged piece stretched with the harbour; the pontoons each on the water where it is
   const quays = new THREE.Group(); quays.add(box(520, 1.6, 2, 0xbfb398, -50, 0.8, -194)); quays.add(box(520, 1.6, 2, 0xbfb398, -50, 0.8, -230)); quays.add(box(2, 1.6, 36, 0xbfb398, 211, 0.8, -212));
   scene.add(landmark(quays, 'marseille:quays'));
+  for (let x = -300; x <= 200; x += 36) anchor('shore', x, -195.6, { y: 0.5, h: 4.5, r: 3 });   // the swell slapping the quai du Port's wall (ambient.js)
   for (let px = -200; px <= 160; px += 60) scene.add(still(box(2, 0.5, 30, 0xbfb398, px, 0.2, -210)));
   // the mouth's landmarks, in world units drawn for a scale-3 circuit and moved out by K with the road (context.js), stay within the
   // sky dome (climate.js SKY_RADIUS): Fort Saint-Jean on the north side of the mouth, its walls west and north
@@ -52,8 +54,8 @@ export function* buildMarseille(scene, world) {
   for (let x = -290; x <= 190; x += 34) building(scene, x, -252, 28, 16, rand(12, 18), 0, pick(OCHRES), pick([0xa0523d, 0xb0623f]));
   for (let x = -280; x <= 190; x += hi ? 15 : 30) treeAt(scene, x + rand(-2, 2), -236, 'palm');
   yield;
-  // out on the water and on the mouth's quays, in world units: the sea, the islands, the MuCEM and its footbridge to the fort, La Major
-  sea(world, waterMat); cornicheSea(world, seaMaterial(waterMat, 10, 14)); chateauIf(world, -960 * K, -150 * K); frioul(world, -920 * K, 250 * K);
+  // out on the water and on the mouth's quays, in world units: the sea in its flat sheets (the open sea and the one below the Corniche, one water), the islands, the MuCEM and its footbridge to the fort, La Major
+  const seaMat = seaMaterial(waterMat, 12, 45); sea(world, seaMat); cornicheSea(world, seaMat); chateauIf(world, -960 * K, -150 * K); frioul(world, -920 * K, 250 * K);
   mucem(world, -790 * K, -470 * K, { x: -860 * K, z: -490 * K }); major(world, -660 * K, -330 * K, 0);
   yield;
   // the fleet moored stern-to along the pontoons, rolling; the ferry-boat crossing to the other quay; the big wheel
@@ -75,6 +77,8 @@ export function* buildMarseille(scene, world) {
   [-40, 30, 160].forEach(x => flock(scene, x, -184, { n: nOf(10), radius: 1.4 }));
   for (const x of [-150, 0, 150]) circling(world, x * S, -212 * S, { world: true, y: 0, n: nOf(6), radius: 42, height: 22 });
   yield;
+  // the ring and the trees are drawn round the whole loop: west of the Corniche they would stand in the sea (context.js atSea), a block being some 60 m wide once spread, hence the margin
+  const dry = (x, z, margin = 30) => !atSea(x * S, z * S, margin);
   // Le Panier inside the loop: ochre and pink houses round a little square with its boules, olive trees and oleanders; the ochre ring round the outside
   scene.add(still(plane(50, 40, 0xcdbc8e, -70, 10)));
   [[-110, 40], [-110, -10], [-30, -10], [-70, 72], [-40, 50]].forEach(([x, z]) => { if (clearAt(x, z, 10)) house(scene, x, z, 14, 12, rand(9, 13), 0); });
@@ -82,12 +86,12 @@ export function* buildMarseille(scene, world) {
   boules(scene, -72, 14);
   for (let i = 0; i < nOf(16); i++) crowd(scene, rand(-90, -50), rand(-8, 28), { jacket: pick(SUMMER), amp: 0.05 });
   flock(scene, -60, 0, { n: nOf(8), radius: 1.2 });
-  for (let a = 0.05; a < Math.PI + 0.3; a += 0.16) { const r = 207; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (clearAt(x, z, 11)) house(scene, x, z, rand(12, 16), rand(9, 12), rand(8, 12), -a + Math.PI / 2); }
-  for (let a = 0.1; a < Math.PI - 0.1; a += 0.18) { const r = 246; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (clearAt(x, z, 18)) building(scene, x, z, rand(22, 30), rand(16, 22), rand(14, 22), -a + Math.PI / 2, pick([...OCHRES, 0xffffff]), pick([0xa0523d, 0x59606b])); }
+  for (let a = 0.05; a < Math.PI + 0.3; a += 0.16) { const r = 207; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (clearAt(x, z, 11) && dry(x, z)) house(scene, x, z, rand(12, 16), rand(9, 12), rand(8, 12), -a + Math.PI / 2); }
+  for (let a = 0.1; a < Math.PI - 0.1; a += 0.18) { const r = 246; const x = Math.cos(a) * r, z = Math.sin(a) * r; if (clearAt(x, z, 18) && dry(x, z)) building(scene, x, z, rand(22, 30), rand(16, 22), rand(14, 22), -a + Math.PI / 2, pick([...OCHRES, 0xffffff]), pick([0xa0523d, 0x59606b])); }
   yield;
   // the town's trees, and palms and oleanders along the road
-  for (let i = 0; i < nOf(70); i++) { const x = rand(-270, 270), z = rand(-150, 270); if (clearAt(x, z, 9)) treeAt(scene, x, z, pick(['palm', 'palm', 'round', 'pine', 'plane', 'olive'])); }
-  for (let i = 0; i < G.N; i += hi ? 36 : 72) { const s = G.samples[i]; const sg = (i / 36) % 2 ? 1 : -1, l = sg * (s.hw + 9), x = s.x + s.sx * l, z = s.z + s.sz * l; if (isClear(x, z, 7)) treeAt(world, x, z, (i / 36) % 4 === 3 ? 'oleander' : 'palm', { world: true, y: s.y + l * (s.bank || 0) }); }
+  for (let i = 0; i < nOf(70); i++) { const x = rand(-270, 270), z = rand(-150, 270); if (clearAt(x, z, 9) && dry(x, z, 0)) treeAt(scene, x, z, pick(['palm', 'palm', 'round', 'pine', 'plane', 'olive'])); }
+  for (let i = 0; i < G.N; i += hi ? 36 : 72) { const s = G.samples[i]; const sg = (i / 36) % 2 ? 1 : -1, l = sg * (s.hw + 9), x = s.x + s.sx * l, z = s.z + s.sz * l; if (isClear(x, z, 7) && !atSea(x, z)) treeAt(world, x, z, (i / 36) % 4 === 3 ? 'oleander' : 'palm', { world: true, y: s.y + l * (s.bank || 0) }); }
   yield;
   // the Corniche, over the sea
   yield* corniche(scene, world);

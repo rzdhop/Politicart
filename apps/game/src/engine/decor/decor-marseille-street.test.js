@@ -10,9 +10,12 @@ import { countMeshes, countTriangles } from '../geo.js';
 import { makeRng } from '../seed.js';
 import { G, getPoly, togglePoly } from '../state.js';
 import { buildTrack } from '../track.js';
+import { anchorsOf } from './anchors.js';
+import { EMBANK, SEA_LEVEL, atSea, coastline, terrainY, yAt } from './context.js';
 import { CROWD_KINDS, crowdCount } from './crowd.js';
 import { birdCount } from './flock.js';
 import { MOTION } from './life.js';
+import { slopeY } from './marseille-corniche.js';
 import { TREE_KINDS } from './trees.js';
 
 /**
@@ -77,7 +80,7 @@ describe('Marseille — Vieux-Port, dense', () => {
       box.setFromObject(scene.getObjectByName(name));
       for (const s of G.samples) expect(s.x > box.min.x - s.hw && s.x < box.max.x + s.hw && s.z > box.min.z - s.hw && s.z < box.max.z + s.hw, name).toBe(false);
     }
-    // the water sheets that follow the ground: every vertex off the road and its pavement
+    // the water sheets beside the road (the harbour's follows the ground, the Corniche's lies flat under its embankment): every vertex off the road and its pavement
     for (const name of ['marseille:harbour', 'marseille:shore']) { const pos = scene.getObjectByName(name).geometry.attributes.position; for (let i = 0; i < pos.count; i++) expect(nearest(pos.getX(i), pos.getZ(i)), name).toBeGreaterThan(6); }
   }, 60000);
 
@@ -90,6 +93,88 @@ describe('Marseille — Vieux-Port, dense', () => {
     const glow = scene.getObjectByName('lampGlow');
     expect(glow.geometry.index.count / 6).toBe(G.lamps.length * 2);   // two crossed quads per head, the instanced heads included
     for (const { head, rise } of G.lamps) { const y = new THREE.Vector3().setFromMatrixPosition(head.matrixWorld).y; expect(Number.isFinite(y)).toBe(true); expect(rise).toBeGreaterThan(5); }
+  }, 30000);
+});
+
+// The west shore (the Corniche, lap fractions 0.60 to 0.845, data.js `coast`). The sea used to be a sheet draped over
+// the terrain 45 m from the road, and the terrain there is the road's own relief spread 220 m round it: the "sea"
+// climbed to 18 m and lay across the hillside in strips, land showed through it and the ring's blocks stood in it.
+describe('Marseille — the Corniche\'s coast', () => {
+  /** Rows of constant z across the coast's cut stretch, `m` cells clear of its two ends (where the ground climbs back to the uncut land, under the sheet). */
+  const rowsOf = (c, level, m) => { const step = level === 'high' ? 31.25 : 62.5, rows = []; for (let z = c.z0 + step * m; z <= c.z1 - step * m; z += 9) rows.push(z); return rows; };
+  const shoreX = (c, z) => { const k = c.shore.findIndex(p => p[1] >= z), [x0, z0] = c.shore[k - 1], [x1, z1] = c.shore[k]; return x0 + (x1 - x0) * (z - z0) / (z1 - z0); };
+
+  it.each([['détaillés', 'high'], ['légers', 'low']])('lays the sea flat at its level on %s, from under the embankment out to the open sea', (_n, level) => {
+    const { scene } = build(MARSEILLE, level), c = coastline();
+    expect(c).toBeTruthy();
+    const shore = scene.getObjectByName('marseille:shore'), pos = shore.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) expect(pos.getY(i)).toBeCloseTo(SEA_LEVEL, 5);
+    for (const sheet of scene.getObjectByName('marseille:sea').children) expect(sheet.position.y).toBeCloseTo(SEA_LEVEL, 5);
+    // one water: the coast's sheet ends where the open sea's starts, and they share a material
+    const open = new THREE.Box3().setFromObject(scene.getObjectByName('marseille:sea').children[0]), box = new THREE.Box3().setFromObject(shore);
+    expect(box.min.x).toBeCloseTo(open.max.x, 3); expect(box.min.x).toBeCloseTo(c.edge, 3);
+    expect(shore.material).toBe(scene.getObjectByName('marseille:sea').children[0].material);
+    // faces up
+    const n = shore.geometry.attributes.normal; for (let i = 0; i < n.count; i++) expect(n.getY(i)).toBeGreaterThan(0.99);
+  }, 30000);
+
+  it.each([['détaillés', 'high'], ['légers', 'low']])('drops the land into the sea once on %s: a slope from the pavement to the waterline, then water all the way out', (_n, level) => {
+    build(MARSEILLE, level);
+    const c = coastline(), rows = rowsOf(c, level, 3);
+    expect(rows.length).toBeGreaterThan(50);
+    for (const z of rows) {
+      // west from the shore line (under the embankment's top) to the open sea, every 3 m: dry, then wet, never dry again
+      let wet = null;
+      for (let x = shoreX(c, z); x > c.edge - 60; x -= 3) {
+        const y = terrainY(x, z);
+        if (wet === null) { if (y < SEA_LEVEL) wet = x; } else expect(y, `land in the sea at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBeLessThan(SEA_LEVEL);
+      }
+      // the waterline is at the embankment's foot, give or take a cell of the lattice: a cliff, not a plain
+      expect(wet, `no sea at z = ${z.toFixed(0)}`).not.toBeNull();
+      expect(shoreX(c, z) - wet).toBeLessThan((EMBANK + 30) * 1.5);
+      expect(terrainY(shoreX(c, z) + 2, z)).toBeLessThan(yAt(shoreX(c, z) + 2, z) + 1e-6);   // the embankment over the ground at its top, as everywhere
+    }
+    // and the road stands well above it all along
+    for (let i = c.first; i < c.last; i += 20) expect(G.samples[i].y).toBeGreaterThan(5);
+  }, 30000);
+
+  it.each([['détaillés', 'high'], ['légers', 'low']])('stands nothing in the water on %s but the rocks, and breaks the surf at the waterline', (_n, level) => {
+    const { scene } = build(MARSEILLE, level);
+    const c = coastline(), m = new THREE.Matrix4(), p = new THREE.Vector3();
+    /** The drawn ground under a point of the coast: the slope of its nearest sample, at its distance along that sample's side normal. */
+    const ground = (x, z, shift = 0) => { let s = null, best = Infinity; for (let i = c.first; i < c.last; i++) { const q = G.samples[i], d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < best) { best = d; s = q; } } return slopeY(s, c.side, ((x - s.x) * s.sx + (z - s.z) * s.sz) * c.side + shift); };
+    let rocks = 0, dry = 0;
+    for (const mesh of instancedIn(scene)) {
+      const boulder = (mesh.geometry.index ? mesh.geometry.index.count : mesh.geometry.attributes.position.count) === 60;   // the Corniche's rocks: an icosahedron, the only prop of 20 triangles
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m);
+        if (!atSea(p.x, p.z)) continue;
+        if (boulder) { rocks++; continue; }
+        dry++; expect(ground(p.x, p.z), `a copy in the sea at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeGreaterThan(SEA_LEVEL);
+        expect(p.y, `a copy off the ground at ${p.x.toFixed(0)}, ${p.z.toFixed(0)}`).toBeLessThan(ground(p.x, p.z) + 1.5);
+      }
+    }
+    expect(rocks).toBeGreaterThan(level === 'high' ? 200 : 80);
+    expect(dry).toBeGreaterThan(10);   // the pines on the slope
+    // the surf (ambient.js sea spray): on the water, the land within 3 m of it
+    const surf = anchorsOf('shore').filter(a => atSea(a.x, a.z));
+    expect(surf.length).toBeGreaterThan(40);
+    for (const a of surf) {
+      expect(a.y).toBeCloseTo(SEA_LEVEL + 0.3, 5);
+      expect(ground(a.x, a.z), `surf on the land at ${a.x.toFixed(0)}, ${a.z.toFixed(0)}`).toBeLessThan(SEA_LEVEL);
+      expect(ground(a.x, a.z, -3), `surf off the shore at ${a.x.toFixed(0)}, ${a.z.toFixed(0)}`).toBeGreaterThanOrEqual(SEA_LEVEL);
+    }
+    // the cliff's foot: faceted stone over the slope, its last edge under the water, facing up
+    const cliff = scene.getObjectByName('marseille:cliff'), pos = cliff.geometry.attributes.position, nor = cliff.geometry.attributes.normal;
+    expect(cliff.geometry.index.count / 3).toBeGreaterThan(level === 'high' ? 800 : 300);
+    let under = 0; for (let i = 0; i < pos.count; i++) { expect(nor.getY(i)).toBeGreaterThan(0); expect(pos.getY(i)).toBeGreaterThan(Math.min(SEA_LEVEL, ground(pos.getX(i), pos.getZ(i))) - 1.3); if (pos.getY(i) < SEA_LEVEL) under++; }
+    expect(under).toBe(pos.count / 5);
+  }, 60000);
+
+  it('leaves the circuits without a coast as they were: no cut, nothing at sea', () => {
+    build(0, 'high');
+    expect(coastline()).toBeNull();
+    expect(atSea(-700, 0)).toBe(false);
   }, 30000);
 });
 

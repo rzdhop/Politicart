@@ -33,6 +33,33 @@ import { hex, rand } from './util.js';
 const SUN_RANGE = 246.6;
 
 /**
+ * The sun's shadow box: SHADOW_HALF metres either side of a point SHADOW_AHEAD metres in front of the race camera, on a
+ * map SHADOW_MAP texels a side. The box used to reach 110 m all round the followed kart on 2,048 texels, as far behind
+ * the camera as ahead of it. This one keeps the same texel on the ground (0.108 m, so the same soft edge) and reaches
+ * at least 145 m ahead, 35 m behind and 70 m to either side of the camera: two thirds of the area, of the casters in
+ * it and of the map to fill and to keep.
+ */
+export const SHADOW_HALF = 90, SHADOW_AHEAD = 55, SHADOW_MAP = 1664;
+
+const SX = new THREE.Vector3(), SY = new THREE.Vector3(), SZ = new THREE.Vector3(), ST = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
+/**
+ * Aim the sun's shadow box at (x, y, z), the light keeping its offset `off` from the point it looks at (so its
+ * direction never changes). The point is first moved onto the shadow map's own grid: to a whole number of texels
+ * along the light's right and up axes (the ones three's lookAt gives the shadow camera). The box then only ever
+ * moves by whole texels, every still caster falls on the same texels frame after frame, and the shadows' edges no
+ * longer crawl as the kart drives.
+ */
+export function aimSun(sun, off, x, y, z) {
+  const cam = sun.shadow.camera, texel = (cam.right - cam.left) / sun.shadow.mapSize.x;
+  SZ.set(off.x, off.y, off.z).normalize(); SX.crossVectors(UP, SZ);
+  if (SX.lengthSq() < 1e-8) SX.set(1, 0, 0); else SX.normalize();   // a sun straight overhead: any horizontal axis
+  SY.crossVectors(SZ, SX); ST.set(x, y, z);
+  const a = ST.dot(SX), b = ST.dot(SY);
+  ST.addScaledVector(SX, Math.round(a / texel) * texel - a).addScaledVector(SY, Math.round(b / texel) * texel - b);
+  sun.target.position.copy(ST); sun.position.set(ST.x + off.x, ST.y + off.y, ST.z + off.z); sun.target.updateMatrixWorld();
+}
+
+/**
  * The presets. `sky` is the dome's gradient, top to horizon (three stops);
  * `sun` its colour, intensity, elevation and azimuth in degrees (azimuth
  * from +z towards +x, as the legacy offset); `hemi` [sky, ground,
@@ -68,17 +95,20 @@ export function sunOffset(sun) {
  * (the sun with the race's shadow setup), the dome, the disc, the clouds,
  * at night the lamps' glow (from the heads the decor registered in G.lamps,
  * so call it after buildTrack), under an overcast sky the rain. Sets G.sun,
- * G.sunOffset (updateCamera keeps the sun that far from the kart) and
+ * G.sunOffset (updateCamera keeps the sun that far from the point its shadow box is aimed at, aimSun) and
  * G.climate. Returns { sun, id, preset }. An unknown id is noon.
  */
 export function applyClimate(scene, track, climateId = pickClimate(track)) {
   const id = CLIMATES[climateId] ? climateId : 'noon', c = CLIMATES[id];
   scene.background = new THREE.Color(c.fog.color); scene.fog = new THREE.Fog(c.fog.color, c.fog.near, c.fog.far);
-  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2]));
-  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1]));
-  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity), off = sunOffset(c.sun);
+  // A circuit of pale surfaces (Versailles' raked gravel and lawns) burns out under a preset tuned on asphalt:
+  // `track.dim[id]` scales the three lights of that climate there, and leaves the sky and the fog alone.
+  const dim = track?.dim?.[id] ?? 1;
+  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim));
+  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim));
+  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity * dim), off = sunOffset(c.sun);
   sun.position.set(off.x, off.y, off.z); scene.add(sun); scene.add(sun.target);
-  sun.castShadow = SHADOWS(); sun.shadow.mapSize.set(2048, 2048); const sc = sun.shadow.camera; sc.left = -110; sc.right = 110; sc.top = 110; sc.bottom = -110; sc.near = 10; sc.far = 500; sun.shadow.bias = -0.0006;
+  sun.castShadow = SHADOWS(); sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP); const sc = sun.shadow.camera; sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 10; sc.far = 500; sun.shadow.bias = -0.0006;
   G.sun = sun; G.sunOffset = off; G.climate = { id, ...c };
   skyDome(scene, c);
   if (c.disc) { const d = new THREE.Mesh(new THREE.SphereGeometry(c.disc.r, 16, 16), disposable(new THREE.MeshBasicMaterial({ color: c.disc.color, fog: false }))); d.position.set(off.x, off.y, off.z).multiplyScalar(700 / SUN_RANGE); d.name = 'disc'; scene.add(d); }
@@ -176,8 +206,18 @@ export function headlightCone() {
 }
 
 // ---------- Rain ----------
-/** Streaks on an open cylinder around the player, scrolling down: cosmetic, no physics. */
+/**
+ * The rain: cosmetic, no physics. Where GPU particles are drawn (ambient.js) it is streaks wrapped round the camera in
+ * the vertex shader, slanted by the wind, at no per-frame cost; headless, the streak cylinder that follows the player.
+ */
+/** Who makes the GPU rain: ambient.js registers its emitter here, so this module (which the title's stage loads too)
+ * does not import the race engine's particles. None registered, or none made (headless): the streak cylinder. */
+let rainMaker = null;
+export function setRainMaker(make) { rainMaker = make; }
+
 function rain(scene) {
+  const drops = rainMaker?.() ?? null;
+  if (drops) { scene.add(drops); return; }
   const t = disposable(canvasTexture(256, 256, (c, w, h) => { c.clearRect(0, 0, w, h); let s = 3; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; for (let i = 0; i < 90; i++) { const x = nx() * w, y = nx() * h, l = 20 + nx() * 40; c.fillStyle = 'rgba(220,230,240,' + (0.25 + nx() * 0.4).toFixed(2) + ')'; c.fillRect(x, y, 1, l); if (y + l > h) c.fillRect(x, 0, 1, y + l - h); } }));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 3);
   const g = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 40, 24, 1, true), disposable(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false })));

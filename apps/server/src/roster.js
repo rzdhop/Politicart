@@ -4,8 +4,17 @@
 // 'roster' document) and served to every client, so all players see the same
 // cast.
 //
-//   { chars: { <id>: { name?, title?, quote?, suit?, kart?, livery?, style? } },
-//     ads: [dataURL, ...] }
+//   { chars: { <id>: { name?, title?, quote?, suit?, kart?, livery?, style?,
+//                      stats?: { speed?, accel?, handling?, weight? }, cdMult? } },
+//     ads: [dataURL, ...],
+//     game?: { announce?, xpMult?, coinMult? } }
+//
+// `stats` overrides a candidate's driving figures (each 0.6..1.6, two
+// decimals; unset is the built-in one) and `cdMult` stretches or shortens the
+// power's cooldown (0.5..2). `game` is the admin's settings for everyone: a
+// line shown on the title screen and the multipliers of a race's experience
+// and politicoins (0.5..5, economy.js settleRace). `game` is left out of the
+// document when nothing is set, so a roster from before it reads the same.
 //
 //   GET /api/roster        -> the roster, {chars: {}, ads: []} when nothing
 //                             was saved. Public, open to every origin, never
@@ -48,10 +57,24 @@ const MAGIC = {
   png: b => b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
   webp: b => b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
 };
-const CHAR_FIELDS = ['name', 'title', 'quote', 'suit', 'kart', 'livery', 'style'];
+const CHAR_FIELDS = ['name', 'title', 'quote', 'suit', 'kart', 'livery', 'style', 'stats', 'cdMult'];
 const CAST_FIELDS = ['name', 'title', 'quote'];
+/** The driving figures the admin may override, and the range of each. */
+export const STAT_KEYS = ['speed', 'accel', 'handling', 'weight'];
+export const STAT_RANGE = [0.6, 1.6];
+/** The range of a power's cooldown multiplier (1 is the built-in cooldown). */
+export const CD_RANGE = [0.5, 2];
+/** The title screen's announcement, and the range of the reward multipliers. */
+export const ANNOUNCE_MAX = 140;
+export const MULT_RANGE = [0.5, 5];
+const GAME_FIELDS = ['announce', 'xpMult', 'coinMult'];
 
 export const emptyRoster = () => ({ chars: {}, ads: [] });
+/** The game settings when the admin set none: no announcement, rewards as built. */
+export const defaultGame = () => ({ announce: '', xpMult: 1, coinMult: 1 });
+
+const round2 = n => Math.round(n * 100) / 100;
+const inRange = (v, [min, max]) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
 
 const isPlain = v => v !== null && typeof v === 'object' && !Array.isArray(v);
 // null and '' both mean "the default": the field is left out.
@@ -86,6 +109,36 @@ function image(v, field, maxBytes) {
   return v;
 }
 
+/** A number within `range`, kept to two decimals. Anything else is refused, never clamped. */
+function number(v, field, range) {
+  if (!inRange(v, range)) throw new Invalid(field, `nombre entre ${range[0]} et ${range[1]} attendu.`);
+  return round2(v);
+}
+
+function stats(v, field) {
+  if (!isPlain(v)) throw new Invalid(field, 'objet attendu.');
+  for (const key of Object.keys(v)) if (!STAT_KEYS.includes(key)) throw new Invalid(`${field}.${key}`, 'champ inconnu.');
+  const out = {};
+  for (const key of STAT_KEYS) if (!isUnset(own(v, key))) out[key] = number(own(v, key), `${field}.${key}`, STAT_RANGE);
+  return out;
+}
+
+function game(v) {
+  if (!isPlain(v)) throw new Invalid('game', 'objet attendu.');
+  for (const key of Object.keys(v)) if (!GAME_FIELDS.includes(key)) throw new Invalid(`game.${key}`, 'champ inconnu.');
+  const out = {};
+  if (!isUnset(own(v, 'announce'))) {
+    const s = text(own(v, 'announce'), 'game.announce', ANNOUNCE_MAX);
+    if (s) out.announce = s;
+  }
+  for (const key of ['xpMult', 'coinMult']) {
+    if (isUnset(own(v, key))) continue;
+    const n = number(own(v, key), `game.${key}`, MULT_RANGE);
+    if (n !== 1) out[key] = n;             // 1 is the default: left out
+  }
+  return out;
+}
+
 function style(v, field) {
   if (!isPlain(v)) throw new Invalid(field, 'objet attendu.');
   const clean = cleanStyle(v);
@@ -110,6 +163,14 @@ function character(v, id) {
     const s = style(own(v, 'style'), `${at}.style`);
     if (Object.keys(s).length) out.style = s;
   }
+  if (!isUnset(own(v, 'stats'))) {
+    const s = stats(own(v, 'stats'), `${at}.stats`);
+    if (Object.keys(s).length) out.stats = s;
+  }
+  if (!isUnset(own(v, 'cdMult'))) {
+    const n = number(own(v, 'cdMult'), `${at}.cdMult`, CD_RANGE);
+    if (n !== 1) out.cdMult = n;           // 1 is the default: left out
+  }
   return out;
 }
 
@@ -121,7 +182,7 @@ function character(v, id) {
 export function validateRoster(input) {
   try {
     if (!isPlain(input)) throw new Invalid('roster', 'objet attendu.');
-    for (const key of Object.keys(input)) if (key !== 'chars' && key !== 'ads') throw new Invalid(key, 'champ inconnu.');
+    for (const key of Object.keys(input)) if (key !== 'chars' && key !== 'ads' && key !== 'game') throw new Invalid(key, 'champ inconnu.');
     const roster = emptyRoster();
     const chars = own(input, 'chars'), ads = own(input, 'ads');
     if (!isUnset(chars)) {
@@ -137,6 +198,10 @@ export function validateRoster(input) {
       if (ads.length > ADS_MAX) throw new Invalid('ads', `${ADS_MAX} affiches au plus.`);
       roster.ads = ads.map((a, i) => image(a, `ads.${i}`, AD_MAX));
     }
+    if (!isUnset(own(input, 'game'))) {
+      const g = game(own(input, 'game'));
+      if (Object.keys(g).length) roster.game = g;
+    }
     return { ok: true, roster };
   } catch (e) {
     if (e instanceof Invalid) return { ok: false, field: e.field, error: e.message };
@@ -145,31 +210,58 @@ export function validateRoster(input) {
 }
 
 /**
- * Lay the roster's names, titles and quotes over `characters` (AI karts in
- * lobbies and results are named from them), falling back to `base` for
- * anything the roster leaves out. Colours and images only matter to clients,
- * which read the roster themselves.
+ * Lay the roster over `characters`, falling back to `base` for anything it
+ * leaves out: the names, titles and quotes (AI karts in lobbies and results
+ * are named from them), and what a race is simulated with -- the driving
+ * stats and the power's cooldown multiplier. Colours and images only matter to clients, which read
+ * the roster themselves.
  */
 export function applyRoster(roster, characters, base) {
   characters.forEach((c, i) => {
     const edit = (roster?.chars && Object.hasOwn(roster.chars, c.id)) ? roster.chars[c.id] : {};
     for (const key of CAST_FIELDS) c[key] = edit[key] ?? base[i][key];
+    const built = base[i].stats;                       // absent from a base made before the stats were kept
+    if (built) c.stats = { ...built, ...edit.stats };   // a new object: a kart already racing keeps the one it started with
+    c.cdMult = edit.cdMult ?? 1;
   });
 }
 
-/** What a race worker needs of the cast: `[{ id, name, title, quote }]`. */
-export const castOf = characters => characters.map(({ id, name, title, quote }) => ({ id, name, title, quote }));
+/** The game settings of a roster, every field present: `{ announce, xpMult, coinMult }`. */
+export function gameOf(roster) {
+  const g = isPlain(roster?.game) ? roster.game : {};
+  return {
+    announce: typeof g.announce === 'string' ? g.announce : '',
+    xpMult: inRange(g.xpMult, MULT_RANGE) ? g.xpMult : 1,
+    coinMult: inRange(g.coinMult, MULT_RANGE) ? g.coinMult : 1,
+  };
+}
+
+/**
+ * What a race needs of the cast: `[{ id, name, title, quote, stats, cdMult }]`.
+ * The worker takes all of it (applyCast); the players' clients are sent the
+ * figures alone (tuningOf), so they predict with the server's.
+ */
+export const castOf = characters => characters.map(({ id, name, title, quote, stats, cdMult }) => ({ id, name, title, quote, stats: { ...stats }, cdMult: cdMult ?? 1 }));
+
+/** The figures of a cast from castOf(), without the texts: `[{ id, stats, cdMult }]`. */
+export const tuningOf = cast => cast.map(({ id, stats, cdMult }) => ({ id, stats, cdMult }));
 
 /**
  * Copy a cast from castOf() over `characters` (a race worker's own copy of
- * CHARACTERS, which starts at the defaults). Unknown ids and non-text values
- * are ignored, so a bad message can never break the field.
+ * CHARACTERS, which starts at the defaults). Unknown ids, non-text values and
+ * figures out of range are ignored, so a bad message can never break the field.
  */
 export function applyCast(cast, characters) {
   if (!Array.isArray(cast)) return;
   for (const c of cast) {
     const def = c && characters.find(d => d.id === c.id); if (!def) continue;
     for (const key of CAST_FIELDS) if (typeof c[key] === 'string' && c[key]) def[key] = c[key];
+    if (isPlain(c.stats) && def.stats) {
+      const stats = { ...def.stats };
+      for (const key of STAT_KEYS) if (inRange(c.stats[key], STAT_RANGE)) stats[key] = c.stats[key];
+      def.stats = stats;
+    }
+    if (inRange(c.cdMult, CD_RANGE)) def.cdMult = c.cdMult;
   }
 }
 
@@ -185,6 +277,8 @@ export function applyCast(cast, characters) {
  *                  A stored document that fails validation is logged and
  *                  ignored: the default cast, never a crash.
  *   handle.json()  the current roster, serialised once per save.
+ *   handle.game()  its game settings, every field present (gameOf): what the
+ *                  economy multiplies a race's rewards by.
  *
  * Saves run one at a time, in arrival order: validating, storing and applying
  * one never interleaves with another, so the stored document, the served one
@@ -192,9 +286,10 @@ export function applyCast(cast, characters) {
  */
 export function rosterApi(store, { requireAdmin, characters = CHARACTERS, base = BASE, log = console } = {}) {
   let json = JSON.stringify(emptyRoster());
+  let settings = defaultGame();
   let queue = Promise.resolve();
 
-  const use = roster => { applyRoster(roster, characters, base); json = JSON.stringify(roster); };
+  const use = roster => { applyRoster(roster, characters, base); settings = gameOf(roster); json = JSON.stringify(roster); };
 
   const reply = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers });
@@ -249,5 +344,6 @@ export function rosterApi(store, { requireAdmin, characters = CHARACTERS, base =
   }
   handle.load = load;
   handle.json = () => json;
+  handle.game = () => settings;
   return handle;
 }

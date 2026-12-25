@@ -62,6 +62,13 @@ async function openWorkshop(page: Page) {
   await expect(page.locator('#s-admin')).toBeVisible();
 }
 
+/** Unfold a candidate's card (the cards are folded until their head is pressed), so its inputs can be used. */
+async function unfold(page: Page, id = 'victor') {
+  await page.locator('#adm-open-' + id).click();
+  await expect(page.locator('#adm-open-' + id)).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#adm-name-' + id)).toBeVisible();
+}
+
 /** Reset the Workshop to the default cast and save it. Ends on the title. */
 async function resetAndSave(page: Page) {
   await page.locator('#b-admin').click();
@@ -99,6 +106,9 @@ test.describe('R-06 workshop', () => {
     await openWorkshop(page);
     // One card per candidate.
     await expect(page.locator('#admin-chars .card')).toHaveCount(16);
+    // Folded until its head is pressed.
+    await expect(page.locator('#adm-name-victor')).toBeHidden();
+    await unfold(page);
 
     const field = page.locator('#adm-name-victor');
     const original = await field.inputValue();
@@ -143,6 +153,7 @@ test.describe('R-06 workshop', () => {
   test('changes a colour without losing the rest of the form', async ({ page }) => {
     await open(page);
     await openWorkshop(page);
+    await unfold(page);
     await page.locator('#adm-kart-victor').fill('#ff0000');
     await page.locator('#adm-title-victor').fill('Le testeur');
     await page.locator('#b-admin-save').click();
@@ -157,9 +168,45 @@ test.describe('R-06 workshop', () => {
     expect(await served(page)).toEqual(DEFAULT_CAST);
   });
 
+  test('finds a candidate by name, tunes its stats, and announces a multiplier to every player', async ({ page, browser }) => {
+    await open(page);
+    await expect(page.locator('#title-announce')).toHaveCount(0);
+    await openWorkshop(page);
+
+    // The search leaves one card.
+    await page.locator('#adm-search').fill('meleche');
+    await expect(page.locator('#admin-chars .card:visible')).toHaveCount(1);
+    await unfold(page, 'lulu');
+    await page.locator('#adm-stat-speed-lulu').fill('1.5');
+    await page.locator('#adm-cd-lulu').fill('0.5');
+    await expect(page.locator('#adm-tuning-reset-lulu')).toBeEnabled();
+
+    // The game's settings, with their preview.
+    await page.locator('#adm-tab-game').click();
+    await page.locator('#adm-announce').fill('Week-end de campagne');
+    await page.locator('#adm-xp-mult-2').click();
+    await expect(page.locator('#adm-announce-preview')).toHaveText('Week-end de campagne — XP ×2');
+    await page.locator('#b-admin-save').click();
+    await expect(page.locator('#s-title')).toBeVisible();
+
+    expect(await served(page)).toEqual({ chars: { lulu: { stats: { speed: 1.5 }, cdMult: 0.5 } }, ads: [], game: { announce: 'Week-end de campagne', xpMult: 2 } });
+    await expect(page.locator('#title-announce')).toHaveText('Week-end de campagne — XP ×2');
+
+    // Another player reads the banner too.
+    const other = await visitor(browser);
+    await expect(other.locator('#title-announce')).toHaveText('Week-end de campagne — XP ×2');
+
+    await resetAndSave(page);
+    expect(await served(page)).toEqual(DEFAULT_CAST);
+    await expect(page.locator('#title-announce')).toHaveCount(0);
+  });
+
   test('shows the campaign-poster control with its empty state', async ({ page }) => {
     await open(page);
     await openWorkshop(page);
+    // The posters have their own section.
+    await expect(page.locator('#ad-files')).toBeHidden();
+    await page.locator('#adm-tab-ads').click();
     await expect(page.locator('#ad-files')).toBeVisible();
     await expect(page.locator('#ad-preview')).toContainText('Aucune affiche');
   });
@@ -212,6 +259,7 @@ test.describe('R-06 admin access', () => {
   test('a kart default the admin sets is the default in another player’s Garage', async ({ page, browser }) => {
     await open(page);
     await openWorkshop(page);
+    await unfold(page);
     await page.locator('#adm-wheels-victor-gold').click();
     await expect(page.locator('#adm-wheels-victor-gold')).toHaveAttribute('aria-pressed', 'true');
     await page.locator('#b-admin-save').click();

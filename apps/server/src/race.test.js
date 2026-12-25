@@ -183,6 +183,67 @@ describe('a race in a worker', () => {
     expect(pts.bleu).toBe(alice.points);
     expect(pts.rouge).toBe(bob.points);
   }, 60_000);
+
+  it('hands a driver who went quiet to the AI, says so in their snapshots and in the ranking', async () => {
+    const { room, roster, sent, io, finished } = harness();
+    const race = runRace(room, roster, io, { fast: true, seed: 77 });
+    race.input('alice', { seq: 1, c: { throttle: true } });           // one message with the throttle held, then silence: a tab that was hidden
+    race.leave('bob');
+    const { ranking } = await finished;
+    const mine = sent.filter(([id, m]) => id === 'alice' && m.t === 'snap').map(([, m]) => m);
+    // (stepped as fast as possible, the worker runs many ticks before it reads her message: she may be away once before it lands)
+    // her controls drove for ten seconds of race from that message, echoed as before...
+    const driven = mine.filter(m => m.ack === 1);
+    expect(driven.length).toBeGreaterThan(250);                         // 10 s of snapshots at 30 Hz, give or take the tick it landed on
+    expect(driven.length).toBeLessThanOrEqual(301);
+    expect(driven.every(m => m.afk === undefined && m.n > 0)).toBe(true);
+    // ...then the AI's, to the end: no echo for her client to predict from, the flag instead, and a toast each time it took over
+    const after = mine.slice(mine.lastIndexOf(driven.at(-1)) + 1);
+    expect(after.length).toBeGreaterThan(300);
+    expect(after.every(m => m.afk === 1 && m.ack === undefined && m.n === undefined && m.me)).toBe(true);
+    const toasts = mine.flatMap(m => m.ev).filter(e => e[1] === 'PILOTE AUTOMATIQUE').length;
+    expect(toasts).toBeGreaterThanOrEqual(1); expect(toasts).toBeLessThanOrEqual(2);
+    const alice = ranking.find(r => r.name === 'Alice'), bob = ranking.find(r => r.name === 'Bob');
+    expect(alice.finished).toBe(true);                                  // the AI brought the kart home
+    expect(alice.afk).toBe(true); expect(alice.afkS).toBeGreaterThan(30);
+    expect(alice.isAI).toBe(false);                                     // still her place on the grid
+    expect(bob).toMatchObject({ afk: false, afkS: 0 });                 // a driver who left is not "away"
+    expect(ranking.filter(r => r.isAI).every(r => r.afk === false && r.afkS === 0)).toBe(true);
+  }, 90_000);
+
+  it('gives the wheel back the moment the driver touches a control', async () => {
+    const { room, roster, sent, io } = harness();
+    const race = runRace(room, roster, io, { fast: false, hold: 0, idle: 1 });
+    const mine = () => sent.filter(([id, m]) => id === 'alice' && m.t === 'snap').map(([, m]) => m);
+    try {
+      race.input('alice', { seq: 1, c: {} });                           // idle controls, numbered: a client sitting on the grid
+      await until(() => mine().some(m => m.afk === 1), 12_000);         // 3.6 s of countdown, which does not count, then one second of race
+      const at = mine().find(m => m.afk === 1).s;
+      expect(at.st).toBe('race'); expect(at.t).toBeGreaterThan(0.9);
+      race.input('alice', { seq: 5000, c: {} });                        // still nothing held: still away
+      await new Promise(r => setTimeout(r, 300));
+      expect(mine().at(-1).afk).toBe(1);
+      race.input('alice', { seq: 5001, c: { left: true } });
+      await until(() => mine().at(-1).ack === 5001);
+      expect(mine().at(-1).afk).toBeUndefined();
+      // and an item press alone wakes it too
+      await until(() => mine().at(-1).afk === 1, 5000);
+      race.input('alice', { seq: 5002, item: 1, c: {} });
+      await until(() => mine().at(-1).afk === undefined && mine().at(-1).ack === 5002);
+    } finally { race.stop(); }
+  }, 30_000);
+
+  it('never takes the wheel when the idle timeout is off', async () => {
+    const { room, roster, sent, io, finished } = harness();
+    const race = runRace(room, roster, io, { fast: true, seed: 77, idle: 0 });
+    race.input('alice', { seq: 1, c: { throttle: true } });
+    race.leave('bob');
+    setTimeout(() => race.stop(), 4000);                                // her kart may never finish on its own: a few seconds of it is enough
+    await Promise.race([finished, new Promise(r => setTimeout(r, 4200))]);
+    const mine = sent.filter(([id, m]) => id === 'alice' && m.t === 'snap').map(([, m]) => m);
+    expect(mine.length).toBeGreaterThan(600);
+    expect(mine.some(m => m.afk)).toBe(false);
+  }, 30_000);
 });
 
 // The server builds every kart of a grid in its race worker (DEC-014). Its

@@ -26,6 +26,8 @@ import { box, cone, cyl, mat, tag, textPlane } from '../primitives.js';
 import { G, SHADOWS, disposable, getPoly } from '../state.js';
 import { surface } from '../textures.js';
 import { pick, rand } from '../util.js';
+import { particlesLive } from '../gpuparticles.js';
+import { anchor } from './anchors.js';
 import { DS, EMBANK, GROUND_CELLS, GROUND_SIZE, K, PAVEMENT, TERRAIN_REACH, nOf, still, terrainY } from './context.js';
 import { fromBuilder, instanced } from './instanced.js';
 import { cafe, crowd, flock, lampMat, metroEntrance, sedan } from './street.js';
@@ -418,6 +420,8 @@ export function lampRow({ world = false } = {}) {
  */
 export function flashes(spots, { world = false } = {}) {
   if (!spots.length) return;
+  // where GPU particles are drawn (ambient.js) each camera gets a star sprite on its own rhythm there instead, at no per-frame cost
+  if (particlesLive()) { for (const p of spots) anchor('flash', p.x, p.z, { y: p.y, world }); return; }
   const b = batch(() => new THREE.Mesh(new THREE.OctahedronGeometry(0.3, 0), new THREE.MeshBasicMaterial({ color: 0xffffff })), { world, pad: 1 });
   const ids = spots.map(p => ({ i: b.add(p.x, p.z, { y: p.y, scale: 0.001 }), rate: rand(0.25, 0.7), ph: rand(0, 1), on: false }));
   G.animated.push(() => {

@@ -1591,3 +1591,52 @@ longer headless, spread over the stream's slices. The decor tests give the
 dressing an allowance of its own on "détaillés" (`ROADSIDE`). A new decor
 piece needs no entry anywhere: the grid finds it. A player on "légers" sees
 the relief and not the dressing.
+
+## DEC-077 -- The Workshop tunes the driving, the cooldowns and the game's rewards
+
+**Context.** The owner asked for much more customisation in the admin's
+Atelier. Until now the roster (DEC-027) held texts, colours, liveries, kart
+defaults and posters: nothing that changes how a race is driven or paid.
+
+**Decision.** The roster document gains three optional fields, each left out
+when it holds a default, so a document stored before them stays valid and
+reads the same:
+- `chars[id].stats` `{ speed?, accel?, handling?, weight? }`, each 0.6..1.6
+  to two decimals; unset is the built-in value, which `BASE` now keeps
+  (data.js).
+- `chars[id].cdMult`, 0.5..2: the power's cooldown multiplier. The cooldown
+  is computed in one place, `powerCooldown(def, fallback)` (data.js), used by
+  powers.js and the HUD's payload.
+- `game` `{ announce?, xpMult?, coinMult? }`: a line of at most 140
+  characters, cleaned like the other texts, and the multipliers of a race's
+  experience and politicoins, 0.5..5.
+
+The server refuses a value out of range (400 naming the field); the client
+clamps what it is handed (custom.js `normaliseRoster`), as before for the
+rest. Applying a roster replaces a character's `stats` object instead of
+writing into it: a kart takes the object when it is built (race.js), so a
+race under way keeps the figures it started with.
+
+A team race is simulated with the same figures on both sides: `castOf`
+carries `stats` and `cdMult` to the worker (`applyCast`), and the start
+message carries them to every player (`tune`, roster.js `tuningOf`; custom.js
+`applyTuning`), because a client predicts its own kart (predict.js) and may
+hold a roster older than the server's.
+
+`settleRace` takes the settings (`{ now, game }`): `xpMult` multiplies the
+race's experience, `coinMult` what the race itself paid (place, pickups,
+goals, streak). The daily bonus and a new level's are fixed amounts and are
+not multiplied. The solo allowance (DEC-075) applies after the multiplier.
+The title screen shows the announcement, followed by the multipliers that are
+not 1, as text (`Announcement`, packages/ui).
+
+The Workshop is three sections behind tabs (« Candidat·es », « Réglages du
+jeu », « Affiches »), all mounted; the candidates' cards fold (`CardToggle`)
+and are filtered by a search; the draft can be exported to a JSON file and
+imported back through `normaliseRoster`.
+
+**Consequence.** An admin can make a candidate plainly better than the
+others; nothing balances it but the admin. A stat above 1.2 fills the select
+screen's bar, whose span stays 0.6..1.2. Old clients ignore `tune` and
+predict with the roster they loaded. The end-to-end specs unfold a card
+before typing in it and open « Affiches » before the poster control.

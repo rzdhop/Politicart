@@ -95,7 +95,24 @@ export const dashboard = {
   /** { ok, accounts, live, races, top } */
   stats: (token, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'GET', '/api/admin/stats', { token }),
   /** { ok, users }, filtered by `q` (a part of a name) when given. */
-  users: (token, q = '', { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'GET', '/api/admin/users' + (q ? '?q=' + encodeURIComponent(q) : ''), { token }),
+  users: (token, q = '', { fetchImpl = globalThis.fetch, base = '', filter = '', sort = '' } = {}) => {
+    const params = new URLSearchParams();
+    if (q) params.set('q', q);
+    if (filter) params.set('filter', filter);
+    if (sort) params.set('sort', sort);
+    const qs = params.toString();
+    return call(fetchImpl, base, 'GET', '/api/admin/users' + (qs ? '?' + qs : ''), { token });
+  },
+  /** One account in full: { ok, user, owned, stats, races }. */
+  user: (token, id, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'GET', '/api/admin/user?id=' + encodeURIComponent(id), { token }),
+  /** One remembered race with its ranking: { ok, race }. */
+  race: (token, id, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'GET', '/api/admin/race?id=' + encodeURIComponent(id), { token }),
+  /** Give account `id` a candidate, a part or a trail (`kind` 'char' | 'part' | 'trail'): { ok, user, owned, changed }. */
+  grantItem: (token, id, kind, item, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/grant', { token, body: { id, kind, item } }),
+  /** Take it back: { ok, user, owned, changed }. */
+  revokeItem: (token, id, kind, item, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/revoke', { token, body: { id, kind, item } }),
+  /** Give account `id` `amount` experience (0 to 100 000): { ok, user }. */
+  grantXp: (token, id, amount, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/xp', { token, body: { id, amount } }),
   /** { ok, connections, rooms } */
   live: (token, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'GET', '/api/admin/live', { token }),
   ban: (token, id, reason, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/users/ban', { token, body: { id, reason } }),
@@ -105,7 +122,7 @@ export const dashboard = {
   kick: (token, id, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/connections/kick', { token, body: { id } }),
   /** Any command on room `code`, lobby or race (DEC-031): { ok, text }. */
   command: (token, code, cmd, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/rooms/command', { token, body: { code, cmd } }),
-  /** Give account `id` `amount` politicoins (0 to 100 000): { ok, user: { id, name, coins } }. */
+  /** Give account `id` `amount` politicoins (up to 100 000; a negative amount takes back): { ok, user: { id, name, coins } }. */
   grantCoins: (token, id, amount, { fetchImpl = globalThis.fetch, base = '' } = {}) => call(fetchImpl, base, 'POST', '/api/admin/coins', { token, body: { id, amount } }),
 };
 

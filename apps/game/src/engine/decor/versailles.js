@@ -21,6 +21,7 @@ import { box, cyl, plane } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';
 import { TEX } from '../textures.js';
 import { pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { DS, K, clearAt, nOf, yAt } from './context.js';
 import { fromBuilder, instanced } from './instanced.js';
 import { orangery, palace, swan } from './street.js';
@@ -52,6 +53,8 @@ export function* buildVersailles(scene, world) {
   const guards = batch(guardProp), gardeners = batch(gardenerProp), benches = batch(benchProp, { world: true }), basins = batch(() => jetBasin(water, jets), { world: true });
   const rails = batch(() => balustrade(3.6), { world: true }), posts = batch(gatePost, { world: true }, 'gate posts');
   const at = (x, z) => yAt(x * S, z * S);   // the ground under a scale-1 point
+  /** A jet of droplets for the ambient particles (ambient.js): from world (x, y, z), `h` metres up, landing within `r`, leaning (dx, dz); `w` its share of the droplets. */
+  const jet = (x, y, z, h, r, w = 1, dx = 0, dz = 0) => anchor('fountain', x, z, { world: true, y, h, r, w, dx, dz });
 
   // the château, turned to face the gardens, its wings and gilded roof line, the water terrace and its basins, the parterres
   const chateau = merged(g => {
@@ -64,6 +67,9 @@ export function* buildVersailles(scene, world) {
   [-45, 45].forEach(x => {
     const b = merged(g => { g.add(cyl(18, 18, 0.6, STONE, 0, 0.3, 0, 36)); g.add(disc(17, water, 0.62, 36)); }); b.position.set(x, 0, 141); scene.add(b);
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; (i % 2 ? vases : statues).add(x + Math.cos(a) * 20, 141 + Math.sin(a) * 20, { rotY: -a }); }
+    // the water terrace's sprays (ambient.js): a tall jet at the middle of each basin, a ring of low ones round it
+    jet(x * S, at(x, 141) + 0.6, 141 * S, 10, 4, 5);
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; jet(x * S + Math.cos(a) * 9, at(x, 141) + 0.6, 141 * S + Math.sin(a) * 9, 3.5, 1.4, 1); }
   });
   for (let x = -100; x <= 100; x += 8) T.orange.add(x, 163, { scale: rand(0.9, 1.1) });
   yield;
@@ -80,11 +86,13 @@ export function* buildVersailles(scene, world) {
 
   // inside the loop: Latona, the tapis vert between its statues and vases, Apollo, the Colonnade and the bosquets
   const LZ = 100 / S, lat = latone(water, jets); lat.g.position.set(0, footing(0, LZ * S, 56, 56).y, LZ * S); world.add(lat.g); sprays.push(...lat.spray);
+  { const y = lat.g.position.y; jet(0, y + 8, LZ * S, 9, 4, 6); for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; jet(Math.cos(a) * 24.5, y + 1.3, LZ * S + Math.sin(a) * 24.5, 3.2, 0.8, 1, -Math.cos(a) * 9, -Math.sin(a) * 9); } }
   for (let i = 0; i < 8; i += dense ? 1 : 2) { const a = i / 8 * Math.PI * 2; statues.add(Math.cos(a) * 12.5, LZ + Math.sin(a) * 12.5, { rotY: -a + Math.PI / 2 }); }
   scene.add(plane(26, 100, 0x4f8f3f, 0, -20));
   for (let z = -64; z <= 24; z += dense ? 8 : 16) { (z % 16 ? vases : statues).add(-18, z, { rotY: Math.PI / 2 }); (z % 16 ? vases : statues).add(18, z, { rotY: -Math.PI / 2 }); T[z % 16 ? 'ball' : 'cone'].add(-24, z + 4); T[z % 16 ? 'ball' : 'cone'].add(24, z + 4); }
   yield;
   const apo = apollon(water, jets); apo.g.position.set(0, at(0, -95), -95 * S); world.add(apo.g); sprays.push(...apo.spray);
+  { const y = apo.g.position.y, z0 = -95 * S; [[0, 0, 14], [-6, -8, 9], [6, -8, 9], [-9, 4, 8], [9, 4, 8]].forEach(([x, z, h]) => jet(x, y + 0.9, z0 + z, h, 2.2, h / 3)); for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; jet(Math.cos(a) * 13, y + 3.6, z0 + Math.sin(a) * 13, 2.6, 0.8, 1, -Math.cos(a) * 7, -Math.sin(a) * 7); } }
   G.animated.push(() => { sprays.forEach((s, i) => { s.scale.y = 1 + Math.sin(G.time * 3 + i * 0.7) * 0.08; }); });   // each jet on its own beat
   yield;
   { const f = footing(62 * S, -25 * S, 80, 80); if (clearAt(62, -25, 20) && f.spread < 2) { const c = colonnade(water, hedges); c.position.set(62 * S, f.y, -25 * S); world.add(c); } }
@@ -129,7 +137,7 @@ export function* buildVersailles(scene, world) {
   yield;
   for (let i = 12; i < N; i += dense ? 24 : 48) { const s = G.samples[i], sg = (i / 24) % 2 ? 1 : -1, l = s.hw + 11, x = s.x + s.sx * sg * l, z = s.z + s.sz * sg * l; if (isClear(x, z, 9)) wvases.add(x, z, { y: yAt(x, z) }); }
   for (let i = 18; i < N; i += 30) { const s = G.samples[i], sg = (i / 30) % 2 ? -1 : 1, l = s.hw + 10, x = s.x + s.sx * sg * l, z = s.z + s.sz * sg * l; if (isClear(x, z, 8.5)) benches.add(x, z, { y: yAt(x, z), rotY: Math.atan2(-s.sx * sg, -s.sz * sg) }); }
-  for (let i = 40; i < N; i += 100) { const s = G.samples[i], sg = (i / 100) % 2 ? 1 : -1, l = s.hw + 18, x = s.x + s.sx * sg * l, z = s.z + s.sz * sg * l; if (isClear(x, z, 12)) basins.add(x, z, { y: yAt(x, z) }); }
+  for (let i = 40; i < N; i += 100) { const s = G.samples[i], sg = (i / 100) % 2 ? 1 : -1, l = s.hw + 18, x = s.x + s.sx * sg * l, z = s.z + s.sz * sg * l; if (isClear(x, z, 12)) { basins.add(x, z, { y: yAt(x, z) }); jet(x, yAt(x, z) + 0.75, z, 7, 1.3, 3); } }
   yield;
 
   // the terraces: where the allée drops a level, a wall rises beside it on both sides, the upper terrace's balustrade on top, a vase every few metres, statues at the foot
@@ -191,7 +199,7 @@ export function* buildVersailles(scene, world) {
   const OX = -430 * K, OZ = 335 * K, or = merged(g => { orangery(g, 0, 0, 100, Math.PI); g.add(box(104, 2, 16, STONE, 0, -0.9, 0)); }); or.name = 'versailles:orangerie'; or.position.set(OX, footing(OX, OZ, 104, 16).y, OZ); world.add(or);
   const oranges = batch(() => gardenTree('orange'), { world: true });
   for (const z of [OZ - 18, OZ - 26]) for (let x = OX - 46; x <= OX + 46; x += dense ? 8 : 11.5) if (isClear(x, z, 6)) oranges.add(x, z, { y: yAt(x, z), scale: rand(0.9, 1.1) });
-  if (isClear(OX, OZ - 44, 14)) { const b = merged(g => { g.add(cyl(8, 8.4, 0.6, STONE, 0, 0.3, 0, 28)); g.add(disc(7.6, water, 0.62, 28)); }); b.position.set(OX, footing(OX, OZ - 44, 17, 17).y, OZ - 44); world.add(b); }
+  if (isClear(OX, OZ - 44, 14)) { const b = merged(g => { g.add(cyl(8, 8.4, 0.6, STONE, 0, 0.3, 0, 28)); g.add(disc(7.6, water, 0.62, 28)); }); b.position.set(OX, footing(OX, OZ - 44, 17, 17).y, OZ - 44); world.add(b); jet(OX, b.position.y + 0.6, OZ - 44, 5, 2.5, 2); }
   for (let x = -120; x <= 120; x += 8) if (clearAt(x, 118, 4)) T.cone.add(x, 118);
   yield;
 

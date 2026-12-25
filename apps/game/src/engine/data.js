@@ -78,7 +78,14 @@ export const CHARACTERS = [
 ];
 
 /** The defaults, snapshotted before the workshop can touch CHARACTERS. */
-export const BASE = CHARACTERS.map(c => ({ name: c.name, title: c.title, quote: c.quote, suit: c.look.suit, kart: c.kart }));
+export const BASE = CHARACTERS.map(c => ({ name: c.name, title: c.title, quote: c.quote, suit: c.look.suit, kart: c.kart, stats: { ...c.stats } }));
+
+/**
+ * How long character `def`'s power takes to recharge, in seconds: its own
+ * `power.cd` or `fallback` (CFG.powerCooldown), times the multiplier the admin
+ * set (`def.cdMult`, custom.js; 1 when there is none).
+ */
+export const powerCooldown = (def, fallback) => (def.power.cd || fallback) * (def.cdMult || 1);
 
 // ---------- Items ----------
 export const ITEMS = {
@@ -208,7 +215,7 @@ export const TRACKS = [
       { name: 'Crue de la Seine', features: [{ t: 'pit', f: 0.12, len: 8, kind: 'water' }, { t: 'pit', f: 0.30, len: 7, kind: 'water' }, { t: 'obstacle', f: 0.60, lat: -4, kind: 'barrier' }, { t: 'obstacle', f: 0.615, lat: 4, kind: 'barrier' }, { t: 'chicane', f: 0.70, n: 2, kind: 'vauban' }, { t: 'obstacle', f: 0.86, lat: 6, kind: 'sedan' }] },
     ] },
   { id: 'versailles', name: 'Versailles — Jardins du Congrès', desc: 'Allées de gravier entre bosquets, fontaines et parterres, château au fond. Le Congrès est réuni, le dérapage est autorisé.',
-    ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true,
+    ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true, dim: { noon: 0.76 },
     points: [[0, -160], [110, -160], [150, -100], [110, -40], [150, 20], [120, 90], [40, 110], [-40, 110], [-120, 90], [-150, 20], [-110, -40], [-150, -100], [-110, -160]],
     scale: 4.5, boxRows: [0.04, 0.12, 0.17, 0.24, 0.30, 0.40, 0.465, 0.58, 0.66, 0.755, 0.80, 0.92, 0.985],
     // a knoll after the line, then two terraces: the allées drop 5 m twice (Latone, then the tapis vert), each with a roller, and climb back before the line
@@ -239,6 +246,9 @@ export const TRACKS = [
     // flat along the quays but for one hump, then the back half climbs 18 m in two pitches to the Corniche, banked along the sea, in the mistral, and drops back to the port over a last rise
     // the garrigue's hills inside the loop, east of the old town's houses: [x, z, radius, height], x and z at scale 1 like `points`
     hills: [[75, 20, 250, 16], [20, 95, 170, 10]],
+    // the Corniche's coast: between these lap fractions the land west of the road falls into the sea, which runs out to x = `edge` (scale 1 like `points`), where the open
+    // sea's sheet starts (decor/context.js setCoast cuts the ground, decor/marseille-corniche.js lays the water and dresses the shore)
+    coast: { from: 0.585, to: 0.845, edge: -240 },
     roadHalfWidth: 14, profile: [[0, 0], [0.28, 0], [0.32, 4], [0.36, 0], [0.45, 0], [0.52, 8], [0.57, 8], [0.63, 18], [0.70, 18], [0.74, 13], [0.79, 16], [0.86, 5], [0.90, 5], [0.95, 0]], climates: ['noon', 'golden', 'overcast'], cyclists: { min: 18, max: 28 },
     features: [{ t: 'bank', f: 0.335, len: 55, a: 0.09 }, { t: 'bank', f: 0.41, len: 50, a: 0.08 }, { t: 'bank', f: 0.48, len: 50, a: -0.08 }, { t: 'bank', f: 0.72, len: 55, a: -0.09 }, { t: 'pad', f: 0.08 }, { t: 'pad', f: 0.10 }, { t: 'ramp', f: 0.25, h: 3.4, len: 10 }, { t: 'pit', f: 0.25556, len: 9, kind: 'manif' }, { t: 'pad', f: 0.34 }, { t: 'pit', f: 0.40, len: 8, kind: 'works' }, { t: 'pad', f: 0.47 }, { t: 'ramp', f: 0.495, h: 2.8, len: 8 }, { t: 'crossing', f: 0.56, color: 0xf6f1e4, taxi: true }, { t: 'pad', f: 0.64 }, { t: 'bank', f: 0.68, len: 70, a: 0.12 }, { t: 'wind', f: 0.73, len: 60, push: 3.5 }, { t: 'ramp', f: 0.80, h: 2.8, len: 8 }, { t: 'pad', f: 0.86 }, { t: 'pit', f: 0.93, len: 8, kind: 'water' }, { t: 'pad', f: 0.985 }],
     variants: [

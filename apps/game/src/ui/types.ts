@@ -9,6 +9,7 @@ export interface CharacterStats {
   speed: number;
   accel: number;
   handling: number;
+  weight: number;
 }
 
 export interface Character {
@@ -21,6 +22,8 @@ export interface Character {
   kart: number;
   livery?: string;
   power: { name: string; desc: string; cd?: number };
+  /** The admin's multiplier of the power's cooldown (engine/custom.js); 1 or absent is the built-in cooldown. */
+  cdMult?: number;
 }
 
 /** A character as data.js first defines it, before the admin's roster (data.js BASE). */
@@ -30,6 +33,8 @@ export interface BaseCharacter {
   quote: string;
   suit: number;
   kart: number;
+  /** The built-in driving stats, which the admin's overrides fall back to. */
+  stats: CharacterStats;
 }
 
 export interface Track {
@@ -66,11 +71,26 @@ export interface CustomCharacter {
   livery?: string;
   /** The character's kart defaults: only the fields the admin set (never the body, which is `kart`). */
   style?: Partial<KartStyle>;
+  /** Driving stats the admin overrides, each 0.6..1.6; an absent one is the built-in value. */
+  stats?: Partial<CharacterStats>;
+  /** The power's cooldown multiplier, 0.5..2; absent is 1. */
+  cdMult?: number;
+}
+
+/** The admin's settings for the whole game (server roster.js `game`); an absent field is its default. */
+export interface GameSettings {
+  /** A line shown to every player on the title screen, 140 characters at most. */
+  announce?: string;
+  /** What a race's experience is multiplied by, 0.5..5. */
+  xpMult?: number;
+  /** What a race's politicoins are multiplied by, 0.5..5. */
+  coinMult?: number;
 }
 
 export interface CustomData {
   chars: Record<string, CustomCharacter | undefined>;
   ads: string[];
+  game?: GameSettings;
 }
 
 /** A finished (or not) racer on the results screen. */

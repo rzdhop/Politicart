@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Announcement,
   CoinCount,
   ControlsGrid,
   Disclaimer,
@@ -17,6 +18,7 @@ import {
   TitleLogo,
 } from '@politikart/ui';
 
+import { announcement } from '../../engine/custom.js';
 import { CHARACTERS } from '../../engine/data.js';
 import { stageDrag } from '../../engine/stageinput.js';
 import { actions, garageNews, isAdmin, type UiSnapshot } from '../store';
@@ -57,6 +59,9 @@ function incoming(ui: UiSnapshot) {
  * admin's entries), and the parody notice at the bottom. Enter starts,
  * as before (game.js); the ids are the E2E suite's (DEC-009).
  */
+/** What the cards' place says while a sleeping host wakes (for assistive technology; the card shows it in two lines). */
+const WAKING = 'Le serveur se réveille… le solo est jouable';
+
 export function TitleScreen({ ui }: { ui: UiSnapshot }) {
   const touch = useTouchMode();
   const [help, setHelp] = useState(false);
@@ -78,13 +83,17 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
       {isAdmin(ui) && <SettingsChip id="b-dashboard" icon={<MenuGlyph name="dashboard" />} onClick={actions.openDashboard}>Tableau de bord (admin)</SettingsChip>}
     </div>
   );
+  // read at each render: a roster put in force bumps the snapshot (store.ts applyRoster)
+  const news = announcement() as string;
   const brand = (
     <>
       <TitleLogo title="POLITIKART" subtitle="Grand Prix de l’Hémicycle" />
       <Tagline lines={TAGLINES} paused={hidden} />
+      {/* The admin's line and the reward multipliers in force (custom.js): text only, rendered as text. */}
+      {news && <Announcement id="title-announce">{news}</Announcement>}
     </>
   );
-  const news = garageNews(ui);
+  const parts = garageNews(ui);
   // The Garage is everyone's, server or not (DEC-072): its card says what was won or bought since the last visit.
   const garage = (
     <MenuCard
@@ -92,9 +101,9 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
       className="menu-card-garage"
       icon={<MenuGlyph name="garage" />}
       label="Garage"
-      sub={news ? 'Pièces à monter !' : 'Votre kart'}
-      badge={news ? '+' + news : undefined}
-      badgeLabel={news ? news + (news > 1 ? ' nouvelles pièces' : ' nouvelle pièce') : undefined}
+      sub={parts ? 'Pièces à monter !' : 'Votre kart'}
+      badge={parts ? '+' + parts : undefined}
+      badgeLabel={parts ? parts + (parts > 1 ? ' nouvelles pièces' : ' nouvelle pièce') : undefined}
       onClick={() => actions.openGarage('title')}
     />
   );
@@ -102,7 +111,15 @@ export function TitleScreen({ ui }: { ui: UiSnapshot }) {
     <div className="menu-cards">
       {garage}
       {/* While the server is asked (and a saved session restored), the three cards it brings hold their places. */}
-      {ui.netProbing && ['multi', 'shop', 'account'].map(k => <Skeleton key={k} className="menu-card" label="Connexion au serveur…" style={{ minHeight: 84 }} />)}
+      {ui.netProbing && !ui.netWaking && ['multi', 'shop', 'account'].map(k => <Skeleton key={k} className="menu-card" label="Connexion au serveur…" style={{ minHeight: 84 }} />)}
+      {/* A sleeping host takes a minute to wake: past a second and a half without an answer the three places say so, as one
+          card of the same footprint, and that nothing stops a solo race. The cards replace it when the server answers. */}
+      {ui.netProbing && ui.netWaking && (
+        <Skeleton id="server-waking" className="menu-card" label={WAKING} style={{ minHeight: 84, gridColumn: 'span 3', justifyContent: 'center', cursor: 'default' }}>
+          <span className="mc-label">Le serveur se réveille…</span>
+          <span className="mc-sub" style={{ whiteSpace: 'normal' }}>Le solo est jouable</span>
+        </Skeleton>
+      )}
       {ui.netAvailable && !ui.netProbing && <MenuCard id="b-multi" icon={<MenuGlyph name="multi" />} label="Multijoueur" sub="Entre amis" onClick={actions.multiplayer} />}
       {/* The Boutique exists only where a game server runs the economy (DEC-035). */}
       {ui.netAvailable && !ui.netProbing && <MenuCard

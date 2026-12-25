@@ -7,6 +7,7 @@ import { MenuCard } from './MenuCard';
 import { MENU_GLYPHS, MenuGlyph } from './MenuGlyph';
 import { SettingsChip } from './SettingsChip';
 import { Sheet } from './Sheet';
+import { Announcement } from './Announcement';
 import { Tagline } from './Tagline';
 import { TitleLayout } from './TitleLayout';
 import { TitleLogo } from './TitleLogo';
@@ -250,5 +251,22 @@ describe('TitleLayout', () => {
     const root = container.firstElementChild!;
     expect(root.className).toBe('title-layout no-stage');
     expect([...root.children].map((c) => c.className)).toEqual(['tl-brand', 'tl-actions']);
+  });
+});
+
+describe('Announcement', () => {
+  it('is a polite status line holding its text, and nothing to press', () => {
+    const { container } = render(<Announcement id="news">Week-end double — XP ×2</Announcement>);
+    const line = container.querySelector('p.announcement')!;
+    expect(line.id).toBe('news');
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.textContent).toBe('Week-end double — XP ×2');
+    expect(container.querySelector('button, a')).toBeNull();
+  });
+
+  it('renders markup in its text as text', () => {
+    const { container } = render(<Announcement>{'<img src=x onerror=alert(1)>'}</Announcement>);
+    expect(container.querySelector('img')).toBeNull();
+    expect(container.textContent).toBe('<img src=x onerror=alert(1)>');
   });
 });

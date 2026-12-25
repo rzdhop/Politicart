@@ -17,22 +17,31 @@
 // more than MAX_AHEAD ticks ahead are caught up on at once; a number at or
 // below one already received is dropped (reordered or repeated).
 //
-// workerData: { trackIdx, roster: [{ charId, team, isAI, name, god? }], cast, fast, hold, seed }
-//   cast: [{ id, name, title, quote }], the cast as the main thread has it
+// A driver who goes quiet does not drive on for ever on their last controls
+// (a hidden tab stops sending, with the throttle still held): after `idle`
+// seconds of race with no control held and no press, or no message at all,
+// the AI takes the wheel until they touch a control again. While it drives,
+// their snapshot carries `afk: 1` and no `ack`/`n`, so their client stops
+// predicting a kart it is not driving and draws it from the snapshots. The
+// ranking says who was away at the line (`afk`) and for how long (`afkS`).
+//
+// workerData: { trackIdx, roster: [{ charId, team, isAI, name, god? }], cast, fast, hold, idle, seed }
+//   cast: [{ id, name, title, quote, stats, cdMult }], the cast as the main thread has it
 //   (the admin's edits, roster.js); this thread's CHARACTERS start at the defaults.
 //   fast: step as fast as possible instead of in real time (tests only).
 //   hold: how long the clock may wait for the drivers to load, in ms (default 10 s).
+//   idle: how long a driver may stay quiet before the AI takes their wheel, in seconds of race (default 10; 0 for never).
 //   seed: the race's seed (DEC-049), the one every client was sent; 0 when absent.
 // In:  { t: 'input', slot, seq, c: {throttle,brake,left,right,drift}, item, power }
 //      { t: 'leave', slot }      the driver left; an AI takes the wheel (a god's kart turns mortal)
 //      { t: 'join', slot, entry }  the admin joins the race in progress as a god (DEC-031)
 //      { t: 'god', id, cmd, actor }  a god command (godcmd.js); actor is the admin's slot or null
 //      { t: 'stop' }
-// Out: { t: 'snap', s, per: { [slot]: { ev: [[type, text]], fx: [name], ack, n, me } }, fx: [name] }
+// Out: { t: 'snap', s, per: { [slot]: { ev: [[type, text]], fx: [name], ack, n, me, afk? } }, fx: [name] }
 //      s is the snapshot already stringified (encodeSnapshot), once for every player; me is the
 //      slot's private block (encodeKartPrivate); ack and n are absent until the slot's first numbered input
 //      vfx: the effects of the last few ticks, race-wide (netstate.js encodeVfx): this thread draws none (DEC-053)
-//      { t: 'done', ranking, teams }
+//      { t: 'done', ranking, teams }     each ranking row carries afk (the AI held the wheel at the line, or at the end) and afkS (seconds it drove)
 //      { t: 'godReply', id, ok, text }
 import { parentPort, workerData } from 'node:worker_threads';
 
@@ -63,7 +72,8 @@ const MAX_QUEUE = 16;            // controls kept while the clock holds, at most
 const MAX_RACE_TIME = Number(process.env.POLITIKART_MAX_RACE_S) || 12 * 60;
 const raceCap = () => MAX_RACE_TIME * Math.max(1, G.laps / CFG.laps);
 
-const { trackIdx, roster, cast = [], fast, hold = 10_000, seed = 0 } = workerData;
+const { trackIdx, roster, cast = [], fast, hold = 10_000, idle = 10, seed = 0 } = workerData;
+const IDLE_TICKS = Math.round(idle * 60);   // quiet for this many race ticks, a driver is away
 const IDLE = Object.freeze({ throttle: false, brake: false, left: false, right: false, drift: false });
 
 // ---- set the race up
@@ -72,10 +82,10 @@ resetMachine('tracks');
 G.trackIdx = trackIdx;
 startField(roster.map(s => ({ def: CHARACTERS.find(c => c.id === s.charId), isAI: s.isAI, team: s.team, god: s.god === true })), { seed, decor: false });   // the server races, it never looks: no decor to build
 
-const humans = new Map();        // slot -> { c, item, power, usedItem, usedPower, ev, fx, seq, q, ack, n }
+const humans = new Map();        // slot -> { c, item, power, usedItem, usedPower, ev, fx, seq, q, ack, n, live, afk, afkTicks, afkAtLine }
 /** Seat a human at grid slot `slot`: their controls drive that kart. */
 function seat(slot) {
-  const h = { c: IDLE, item: 0, power: 0, usedItem: 0, usedPower: 0, ev: [], fx: [], seq: 0, q: [], ack: 0, n: 0 };
+  const h = { c: IDLE, item: 0, power: 0, usedItem: 0, usedPower: 0, ev: [], fx: [], seq: 0, q: [], ack: 0, n: 0, live: 0, afk: false, afkTicks: 0, afkAtLine: null };
   humans.set(slot, h);
   G.karts[slot].ctrl = () => h.c;
 }
@@ -102,8 +112,11 @@ parentPort.on('message', m => {
     const ctrl = { throttle: bool(c.throttle), brake: bool(c.brake), left: bool(c.left), right: bool(c.right), drift: bool(c.drift) };
     // Safe integers only: Number.isInteger(1e300) is true, and at that size `s++` below no longer changes `s`, so one
     // message would loop for ever, filling the queue until the worker died. Anything else is read as unnumbered.
-    if (Number.isSafeInteger(m.item) && m.item > h.item) h.item = m.item;
-    if (Number.isSafeInteger(m.power) && m.power > h.power) h.power = m.power;
+    let pressed = false;
+    if (Number.isSafeInteger(m.item) && m.item > h.item) { h.item = m.item; pressed = true; }
+    if (Number.isSafeInteger(m.power) && m.power > h.power) { h.power = m.power; pressed = true; }
+    // a control held or a press is the driver driving: the idle clock starts again, and the AI gives the wheel back
+    if (pressed || ctrl.throttle || ctrl.brake || ctrl.left || ctrl.right || ctrl.drift) { h.live = tick; if (h.afk) wake(m.slot, h); }
     if (!Number.isSafeInteger(m.seq)) { h.c = ctrl; return; }       // unnumbered (the tests' drivers): the latest controls drive
     if (m.seq <= h.seq) return;                                     // reordered or repeated
     // the message stands for every tick since the last one received (a frame's ticks share its controls)
@@ -130,6 +143,17 @@ parentPort.on('message', m => {
 
 // ---- the loop
 let tick = 0, running = true;
+
+/** The AI takes the wheel of a driver who went quiet; their kart stays theirs. */
+function sleep(slot, h) {
+  const k = G.karts[slot];
+  h.afk = true; k.isAI = true; k.itemTimer = 1;
+  h.ev.push(['toast', 'PILOTE AUTOMATIQUE']);
+}
+/** The driver is back: their controls drive again from the next tick. */
+function wake(slot, h) {
+  h.afk = false; G.karts[slot].isAI = false;
+}
 const lastPos = [];               // where each kart was after the last tick, for markTeleports
 
 /**
@@ -151,18 +175,24 @@ function step() {
   for (const [slot, h] of humans) {
     const k = G.karts[slot];
     advance(h);
+    // the idle clock runs with the race only, and never for a god (the admin's creative mode may well stand still)
+    if (getState() !== 'race' || k.god || k.finished) h.live = tick;
+    else if (h.afk) h.afkTicks++;
+    else if (IDLE_TICKS > 0 && tick - h.live > IDLE_TICKS) sleep(slot, h);
     if (h.item > h.usedItem) { h.usedItem = h.item; if (getState() === 'race') useItem(k); }
     if (h.power > h.usedPower) { h.usedPower = h.power; if (getState() === 'race') usePower(k); }
   }
   simStep(STEP); tick++;
   markTeleports(G.karts, lastPos);
+  for (const [slot, h] of humans) if (h.afkAtLine === null && G.karts[slot].finished) h.afkAtLine = h.afk;   // who held the wheel at the line
   for (const e of drain()) {
     for (const [slot, h] of humans) { const text = resolveFor(e, G.karts[slot]); if (text) h.ev.push([e.type, text]); }
   }
   if (tick % SNAP_EVERY === 0) {
     const per = {};
     for (const [slot, h] of humans) {
-      per[slot] = { ev: h.ev, fx: h.fx, ...(h.n ? { ack: h.ack, n: h.n } : {}), me: encodeKartPrivate(G.karts[slot]) };
+      // an away driver's kart is the AI's: no echo, so their client does not predict it, and the flag says why
+      per[slot] = { ev: h.ev, fx: h.fx, ...(h.afk ? { afk: 1 } : h.n ? { ack: h.ack, n: h.n } : {}), me: encodeKartPrivate(G.karts[slot]) };
       h.ev = []; h.fx = [];
     }
     parentPort.postMessage({ t: 'snap', s: JSON.stringify(encodeSnapshot(G, tick)), per, fx: raceFx, vfx: raceVfx });
@@ -175,7 +205,9 @@ function step() {
 function finish() {
   running = false;
   endRace();
+  const away = slot => { const h = humans.get(slot); return h ? { afk: h.afkAtLine ?? h.afk, afkS: Math.round(h.afkTicks / 60) } : { afk: false, afkS: 0 }; };
   const ranking = G.karts.map((k, slot) => ({
+    ...away(slot),
     slot, name: roster[slot].name, charId: roster[slot].charId, team: k.team, isAI: roster[slot].isAI, god: roster[slot].god === true,
     rank: k.rank, finished: k.finished, time: k.finished ? k.finishTime : null, bestLap: Number.isFinite(k.bestLap) ? k.bestLap : null,
     points: roster[slot].isAI || k.team == null ? 0 : placementPoints(k.rank),

@@ -13,14 +13,15 @@
 // fake G and never has to know about Three.js or the DOM. One small object
 // and one short array per frame is well within what 60 fps tolerates.
 
-import { itemTier, REAR_GUARDS } from './data.js';
+import { itemTier, powerCooldown, REAR_GUARDS } from './data.js';
 import { goalsOf } from './goals.js';
 import { sectionOf } from './sections.js';
 
 /** Build the payload for the current frame from the shared state. */
 export function framePayload(G, CFG) {
   const k = G.player;
-  const event = G.eventBanner?.title ?? '';
+  // a driver who has finished watches the celebration: the race's event titles no longer concern them, and would cover it
+  const event = k?.finished ? '' : (G.eventBanner?.title ?? '');
   const announce = G.state === 'countdown'
     ? String(Math.min(3, Math.ceil(G.countdown)))
     : (G.time < 0.9 ? 'PARTEZ !' : event);
@@ -48,7 +49,7 @@ export function framePayload(G, CFG) {
     event,                                                   // a live event's title while its banner shows (raceevents.js)
     powerName: k.def.power.name,
     powerCd: k.powerCd,
-    powerCdMax: k.def.power.cd || CFG.powerCooldown,
+    powerCdMax: powerCooldown(k.def, CFG.powerCooldown),
     powerReady: k.powerCd <= 0,
     wrongWay: G.wrongTimer >= 1.2,
     god: k.god === true,

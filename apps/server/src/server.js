@@ -71,6 +71,8 @@ const MIME = {
 export const PROTOCOL = 3;
 /** A socket with more than this queued unsent is not sent snapshots until it drains (DEC-052): the next one supersedes the skipped. */
 export const MAX_BUFFERED = 64 * 1024;
+/** A socket with more than this queued unsent is closed: it is not reading. */
+const SEND_LIMIT = 1024 * 1024;
 // What one server gives out, so that no client can take it all. A race is a thread stepping at 60 Hz: MAX_RACES of
 // them at once (POLITIKART_MAX_RACES). A socket costs memory and a ping: MAX_CONNS in all. A connection drives at a
 // screen's rate, up to 240 Hz, plus its pings (FAST_PER_S), and clicks through a lobby far slower (SLOW_PER_10S):
@@ -82,10 +84,11 @@ const MAX_RACES = Number(process.env.POLITIKART_MAX_RACES) || 16, MAX_CONNS = 40
  * so text a player typed can never run as code, and with it the session
  * token kept in localStorage stays out of reach; inline styles stay allowed
  * (the splash's sheet, React's style attributes), as do data: images and
- * fonts (portraits, the fonts in the stylesheet) and the game's socket.
+ * fonts (portraits, the fonts in the stylesheet), the game's socket and its
+ * own service worker (apps/game/scripts/sw).
  * No page may frame the game.
  */
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const SECURITY_HEADERS = Object.freeze({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'content-security-policy': CSP });
 
 // ---- the built game's files (DEC-055)
@@ -143,7 +146,8 @@ function serveFile(req, res, file, rel) {
   headers['content-length'] = size;
   res.writeHead(200, headers);
   if (req.method === 'HEAD') { res.end(); return; }
-  createReadStream(body).pipe(res);
+  // a file that vanishes or cannot be read mid-answer ends the response, never the process
+  createReadStream(body).on('error', () => res.destroy()).pipe(res);
 }
 
 /**
@@ -177,7 +181,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
 
   // A change of balance or inventory outside a race (a solo report, a purchase, a box, an admin grant): no gain to show.
   const tellProfile = user => { updateProfile(user).catch(e => console.error('profile not pushed:', e)); };
-  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: () => recordSolo(store).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy });
+  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: (user, race) => recordSolo(store, { user, race }).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy, game: () => cast.game() });   // the admin's reward multipliers (roster.js), read at each race
   const economy = economyApi(store, { profile: api.profile, onProfile: tellProfile, isAdmin: api.isAdmin, rng, now });
   const cast = rosterApi(store, { requireAdmin: api.requireAdmin });
   // The dashboard's window on the live server: sockets and rooms, and the levers on them.
@@ -188,14 +192,20 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     closeRoom: code => { const room = rooms.get(code); if (!room) return false; for (const p of [...room.players]) { const c = conns.get(p.id); send(p.id, { t: 'error', msg: 'Salle fermée par l’administrateur.' }); if (c) leaveRoom(c); } races.get(code)?.stop(); races.delete(code); rooms.delete(code); return true; },
     disconnectUser: (userId, msg) => { for (const c of [...(online.get(userId) ?? [])]) { send(c.id, { t: 'error', msg }); c.ws.close(); } },
     command: (code, cmd) => godCommand(code, cmd, null),
+    notify: (userId, msg) => toUser(userId, { t: 'notice', msg }),
   };
   // A race in progress is listed with its grid, so the dashboard can name its karts.
   const raceGrid = code => races.get(code)?.grid?.map((g, slot) => ({ slot, name: g.name, charId: g.charId, isAI: g.isAI, god: g.god === true })) ?? null;
   const isAdminConn = c => !!c?.user && api.isAdmin(c.user);
-  const dashboard = dashboardApi(store, { requireAdmin: api.requireAdmin, live, onProfile: tellProfile });
+  const dashboard = dashboardApi(store, { requireAdmin: api.requireAdmin, live, onProfile: tellProfile, isAdmin: api.isAdmin, startedAt: Date.now() });
 
-  const http = createServer(async (req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+  const http = createServer((req, res) => {
+    // nothing a request does may take the process down: a failure here answers 500, or drops the socket
+    handleRequest(req, res).catch(e => { console.error('request failed:', e); if (!res.headersSent) res.writeHead(500); res.end(); });
+  });
+  async function handleRequest(req, res) {
+    // a target no URL can be made of (`//`, a bare `http://`) is a bad request, not an exception
+    let url; try { url = new URL(req.url ?? '/', 'http://x'); } catch { res.writeHead(400).end(); return; }
     if (url.pathname === '/api/kr') {
       // Readable from any origin: the GitHub Pages build probes a remote server.
       res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*' });
@@ -209,11 +219,18 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     const file = normalize(join(root, rel));
     if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
     serveFile(req, res, file, rel);
-  });
+  }
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 16 * 1024 });
+  wss.on('error', e => console.error('socket server error:', e));
 
-  const send = (id, msg) => { const c = conns.get(id); if (c && c.ws.readyState === 1) c.ws.send(JSON.stringify(msg)); };
+  // A socket that reads nothing while it makes the server write (pings echoed, a room's traffic) is closed once
+  // SEND_LIMIT waits for it: its queue would otherwise grow until the process runs out of memory.
+  const send = (id, msg) => {
+    const c = conns.get(id); if (!c || c.ws.readyState !== 1) return;
+    if (c.ws.bufferedAmount > SEND_LIMIT) { c.ws.terminate(); return; }
+    c.ws.send(JSON.stringify(msg));
+  };
   // A message already stringified (a race snapshot, race.js), skipped for a socket that has not drained what it was sent.
   const sendRaw = (id, text) => { const c = conns.get(id); if (c && c.ws.readyState === 1 && c.ws.bufferedAmount <= maxBuffered) c.ws.send(text); };
   const toRoom = (room, msg) => { for (const p of room.players) send(p.id, msg); };
@@ -291,16 +308,18 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
    * settleRace), once the results are out. A god earns nothing. `trackIdx`
    * is the circuit the race ran on.
    */
-  async function award(roster, results, trackIdx) {
+  async function award(roster, results, trackIdx, code) {
     const first = results.teams?.[0];
     const trackId = TRACKS[trackIdx]?.id ?? null;
     for (const r of results.ranking ?? []) {
       const slot = roster[r.slot]; const c = slot?.playerId && conns.get(slot.playerId);
-      if (!c || !c.user || r.isAI || r.god || slot.god) continue;
+      // a driver who left the room, or who was away when their kart crossed the line (race-worker.js `afk`), is not
+      // paid for what the AI drove in their kart
+      if (!c || !c.user || c.code !== code || r.isAI || r.god || slot.god || r.afk) continue;
       const settled = await settleRace(store, c.user, {
         rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !!first && first.points > 0 && first.team === r.team,
         trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: false, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
-      }, { now: now() });
+      }, { now: now(), game: cast.game() });
       if (settled) await updateProfile(settled.after, settled.gain);
     }
   }
@@ -316,11 +335,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       send, sendRaw, broadcast: msg => toRoom(room, msg),
       done: results => {
         races.delete(room.code); raceSince.delete(room.code); room.endRace(); toRoom(room, { t: 'results', ...results }); showRoom(room);
-        if (!results.error) award(roster, results, trackIdx).catch(e => console.error('race not paid:', e));
-        recordRace(store, { room, roster, results }).catch(e => console.error('race not counted:', e));
+        if (!results.error) award(roster, results, trackIdx, room.code).catch(e => console.error('race not paid:', e));
+        recordRace(store, { room, roster, results, drivers, startedAt, trackIdx }).catch(e => console.error('race not counted:', e));
       },
     };
-    try { races.set(room.code, runRace(room, roster, io)); raceSince.set(room.code, Date.now()); }
+    // the accounts on the grid, read now: a player who leaves mid-race is still named in the race's record
+    const drivers = roster.map(slot => (slot.playerId && conns.get(slot.playerId)?.user?.id) || null), startedAt = Date.now();
+    try { races.set(room.code, runRace(room, roster, io)); raceSince.set(room.code, startedAt); }
     catch (e) { room.endRace(); if (c) fail(c.id, 'Impossible de lancer la course.'); console.error(e); }
     showRoom(room);
   }
@@ -377,8 +398,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       const user = typeof m.token === 'string' && m.token ? await store.sessionUser(m.token) : null;
       if (!user) c.name = typeof m.name === 'string' ? cleanName(m.name) : c.name;
       else store.touchSeen(user.id).catch(console.error);
+      // a connection that changes who it is leaves its room first: the seat was the other identity's, and one
+      // account holds one room (oneRoom), which a hello without a token must not get around
+      if (c.code && (c.user?.id ?? null) !== (user?.id ?? null)) { leaveRoom(c); send(c.id, { t: 'room', room: null }); }
       await setUser(c, user);
       send(c.id, { t: 'welcome', id: c.id, protocol: PROTOCOL, profile: user ? await api.profile(user) : null });
+      // a gift delivered while that profile was built (gifts.js) is announced once, here
+      const gift = user && api.giftNotice(user.id); if (gift) notice(c.id, gift);
     },
     create: async (c, m) => {
       if (!c.user) return fail(c.id, 'Connectez-vous pour créer une salle. Les invité·es peuvent en rejoindre une.');
@@ -456,15 +482,19 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   const toRace = (c, m) => { races.get(c.code)?.input(c.id, m); };
   const fast = {
     input: inputDelayMs > 0 ? (c, m) => { setTimeout(() => toRace(c, m), inputDelayMs); } : toRace,
-    ping: (c, m) => send(c.id, { t: 'pong', n: m.n, at: m.at }),
+    // only two numbers are echoed: a ping cannot make the server send back kilobytes of its own choosing
+    ping: (c, m) => send(c.id, { t: 'pong', n: Number.isFinite(m.n) ? m.n : 0, at: Number.isFinite(m.at) ? m.at : 0 }),
   };
 
   wss.on('connection', (ws, req) => {
     if (conns.size >= maxConns) { ws.close(1013, 'server full'); return; }
-    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, user: null, queue: Promise.resolve(), addr: clientAddress(req, trustProxy), forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
+    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: clientAddress(req, trustProxy), forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
     conns.set(c.id, c);
     /** Count one message against a window of `ms`; false once the connection has sent more than `max` in it. */
     const within = (w, max, ms) => { const t = Date.now(); if (t - w.at > ms) { w.at = t; w.n = 0; } return ++w.n <= max; };
+    // ws reports a frame over maxPayload, a bad UTF-8 text or a broken socket as 'error': unheard, it would be an
+    // uncaught exception and end the process for everyone
+    ws.on('error', () => ws.terminate());
     ws.on('pong', () => { c.alive = true; });
     ws.on('message', raw => {
       let m; try { m = JSON.parse(String(raw)); } catch { return; }
@@ -479,7 +509,10 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   });
 
   // Hosts behind proxies drop idle sockets; a ping every 15 s also reaps dead clients.
-  const beat = setInterval(() => { for (const c of conns.values()) { if (!c.alive) { c.ws.terminate(); continue; } c.alive = false; c.ws.ping(); } }, 15_000);
+  // A client building a circuit can leave its socket unread for a while (a slow phone, half a minute): it is given
+  // BEATS_MISSED pings in a row before it is counted dead, so a race does not open on players already dropped.
+  const BEATS_MISSED = 4;
+  const beat = setInterval(() => { for (const c of conns.values()) { if (!c.alive && ++c.missed >= BEATS_MISSED) { c.ws.terminate(); continue; } if (c.alive) c.missed = 0; c.alive = false; c.ws.ping(); } }, 15_000);
   beat.unref();
 
   return cast.load().then(() => new Promise((ok, ko) => {

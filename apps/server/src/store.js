@@ -324,7 +324,10 @@ const NOT_OWNED = `not (coalesce(owned #> $2, '[]'::jsonb) ? $3)`;
 export async function openPgStore(databaseUrl, { Pool } = {}) {
   if (!Pool) ({ Pool } = (await import('pg')).default);
   // TLS follows the URL: hosted databases hand out URLs ending in ?sslmode=require.
-  const pool = new Pool({ connectionString: databaseUrl, max: 5 });
+  const pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000 });
+  // An idle connection the database closes (Neon suspends after a few minutes) is reported here: unheard, it would be
+  // an uncaught exception and end the process. The pool drops that client itself; the next query opens another.
+  pool.on?.('error', e => console.error('store: an idle database connection failed:', e.message));
   await pool.query(SCHEMA);
   const q = (text, values) => pool.query(text, values);
   const one = async (text, values) => row((await q(text, values)).rows[0]);

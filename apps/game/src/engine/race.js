@@ -16,30 +16,32 @@
 // calls renderRace() so the scene stays on screen, but not stepRace.
 import * as THREE from 'three';
 
+import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
-import { applyClimate, headlightCone } from './climate.js';
+import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone } from './climate.js';
 import { CHARACTERS, TRACKS } from './data.js';
 import { updateCyclists } from './cyclists.js';
 import { hintFor, say, setHint } from './events.js';
 import { line } from './lines.js';
 import { pickupItems, stunKart, updateProjectiles } from './items.js';
 import { syncBallotBoxes } from './ballotbox.js';
+import { castFromLarge, disposeTree } from './geo.js';
 import { pickupCoins, syncCoins } from './coins.js';
 import { freshTally, pickGoals } from './goals.js';
 import { startEvents, updateEvents } from './raceevents.js';
-import { buildKart } from './kart.js';
+import { buildKart, raceLod } from './kart.js';
 import { myStyle } from './garage.js';
 import { disposePilot } from './pilot.js';
 import { defaultStyle } from './kartstyle.js';
 import { transition } from './machine.js';
 import { buildMinimapBase, drawMinimap } from './minimap.js';
 import { framePayload } from './payload.js';
-import { kartCollisions, updateKart, updateRanks } from './physics.js';
+import { kartCollisions, recoverStuck, updateKart, updateKartVisual, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
-import { CFG, G } from './state.js';
-import { buildTrackPhases, PLAYABLE } from './track.js';
+import { CFG, G, SHADOWS, STEP, takeSteps } from './state.js';
+import { buildTrackPhases, DECOR_WAIT, decorNotLoaded, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
 import { clamp, lerp, rand, wrapAngle } from './util.js';
@@ -48,6 +50,8 @@ import { clamp, lerp, rand, wrapAngle } from './util.js';
 function makeKart(def, isAI, style) {
   style = style ?? defaultStyle(def);
   const mesh = buildKart(def, style);
+  // on « détaillés » the bolts, the lamps and the axles are a quarter of a kart's draws in the shadow pass, for marks the map cannot hold
+  if (SHADOWS() && raceLod() === 'race-high') castFromLarge(mesh);   // never on the server, whose kart has no geometry
   // The trail lives in world space, so it goes into the scene beside the kart, not under it.
   // G.scene exists by now: startField builds it before the grid, joinField runs mid-race.
   const trail = buildTrail(style.trail);
@@ -113,13 +117,17 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
   if (pre) applyPrebuilt(pre);
   else {
     const gen = buildTrackPhases(scene, track, { seed, decor });
-    for (let r = gen.next(); !r.done; r = gen.next()) if (STREAM.on && decor && r.value === PLAYABLE) { rest = gen; break; }
+    for (let r = gen.next(); !r.done; r = gen.next()) {
+      if (STREAM.on && decor && r.value === PLAYABLE) { rest = gen; break; }
+      if (r.value === DECOR_WAIT) throw decorNotLoaded(track);   // a whole circuit at once cannot wait for its decor's chunk (decor/all.js)
+    }
   }
   if (rest) startStream(scene, rest);
   // the lights, the sky and the air, after the track so the climate finds the lamps the decor registered (DEC-051)
   applyClimate(scene, track, G.layout?.climate ?? track.climates?.[0] ?? 'noon');
   buildMinimapBase();
   initVfx(scene);   // the effects' pools for this race, at this detail level (a no-op headless)
+  initAmbient();    // the GPU particles' clock (ambient.js; a no-op headless)
 
   G.karts = slots.map(sl => { const k = makeKart(sl.def, sl.isAI, sl.style); k.team = sl.team ?? null; k.god = sl.god === true; return k; });
   const local = slots.findIndex(sl => sl.local);
@@ -129,6 +137,7 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
     k.pos.x = s.x + s.sx * lane; k.pos.z = s.z + s.sz * lane; k.heading = Math.atan2(s.tx, s.tz); k.idx = 6 + i * 4; k.y = s.y;
     k.mesh.position.set(k.pos.x, k.y, k.pos.z); k.mesh.rotation.y = k.heading; scene.add(k.mesh);
   });
+  resetClock();
   G.time = 0; G.countdown = 3.6; G.resultsAt = Infinity; G.wrongTimer = 0; G.laps = CFG.laps;
   G.goals = pickGoals(G.seed); startEvents(G.seed);   // the run's three goals and its three live events, from the race seed (DEC-064, DEC-066)
   const s = G.samples[0]; camera.position.set(s.x - s.tx * 14, s.y + 7, s.z - s.tz * 14); camera.fov = 65; CAM.yaw = Math.atan2(s.tx, s.tz);
@@ -158,10 +167,10 @@ export function joinField(sl) {
   return k;
 }
 
-/** Free the geometry of a scene (or any object tree) that is being replaced, and what the race registered as disposable (textures, materials). */
+/** Free what the renderer holds for a scene (or any object tree) that is being replaced (geo.js disposeTree), and what the race registered as disposable (textures, materials). */
 export function disposeScene(scene) {
-  // a light's shadow map is a render target of its own (the sun's is 2048 px square): the renderer never frees it
-  scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.map) o.shadow.map.dispose(); });
+  // the geometries, the instanced meshes' own buffers, and the lights' shadow maps (the sun's is a render target of its own)
+  disposeTree(scene);
   for (const d of G.disposables) if (d && typeof d.dispose === 'function') d.dispose();
   G.disposables = [];
 }
@@ -188,6 +197,9 @@ export function followYaw(k, dt) {
   return CAM.yaw;
 }
 
+/** The sun's offset from the point it lights when no climate set one (the legacy sun). */
+const SUN_OFFSET = Object.freeze({ x: 120, y: 200, z: 80 });
+
 function updateCamera(dt) {
   const k = G.player; const yaw = followYaw(k, dt); const fx = Math.sin(yaw), fz = Math.cos(yaw);
   // A screen held upright sees a narrow slice of the road: widen the lens and
@@ -208,15 +220,50 @@ function updateCamera(dt) {
   const hud = G.fxHud;
   if (hud) { const e = hud.shake * 0.35; camera.position.x += Math.sin(G.time * 67 + 1) * e; camera.position.y += Math.sin(G.time * 47) * e * 0.6 - hud.dip * 0.8; }
   camera.fov = lerp(camera.fov, (k.boost > 0 ? 76 : 65) + narrow * 30 + (hud ? hud.kick * 6 : 0), 1 - Math.exp(-dt * 5)); camera.updateProjectionMatrix();
-  if (G.sun) { const o = G.sunOffset || { x: 120, y: 200, z: 80 }; G.sun.position.set(k.pos.x + o.x, k.y + o.y, k.pos.z + o.z); G.sun.target.position.set(k.pos.x, k.y, k.pos.z); G.sun.target.updateMatrixWorld(); }
+  // the sun's shadow box, over what the camera looks at: ahead of it along its view, at the kart's height, on the map's texel grid (climate.js)
+  if (G.sun) {
+    camera.getWorldDirection(AHEAD); const h = Math.hypot(AHEAD.x, AHEAD.z) || 1;
+    aimSun(G.sun, G.sunOffset || SUN_OFFSET, camera.position.x + AHEAD.x / h * SHADOW_AHEAD, k.y, camera.position.z + AHEAD.z / h * SHADOW_AHEAD);
+  }
 }
 
 // ---------- Wrong way ----------
-// Used to be computed inside updateHUD, per frame at a nominal 1/60 s; kept
-// identical so the banner appears after the same 1.2 s it always did.
-function updateWrongWay() {
+// The banner appears after 1.2 s the wrong way, counted in real time.
+function updateWrongWay(dt) {
   const k = G.player; const s = G.samples[k.idx]; const dot = Math.sin(k.heading) * s.tx + Math.cos(k.heading) * s.tz;
-  G.wrongTimer = (dot < -0.2 && k.speed > 3 && !k.finished) ? G.wrongTimer + 1 / 60 : 0;
+  G.wrongTimer = (dot < -0.2 && k.speed > 3 && !k.finished) ? G.wrongTimer + dt : 0;
+}
+
+// ---------- The solo race's clock ----------
+// A solo race used to step once per displayed frame, by the frame's own
+// length: the same drive finished up to 7 % apart between a 20 Hz and a
+// 240 Hz screen. It now steps like the server and the predicted kart of a
+// team race (DEC-052): whole steps of STEP, as many as the frame is due
+// (state.js takeSteps, the clock netrace.js runs on too), and the karts are
+// drawn between the last two steps, so a screen faster or slower than 60 Hz
+// shows a smooth race that is the same race.
+let clockAcc = 0;
+/** Start the clock afresh: a new race (startField). */
+export function resetClock() { clockAcc = 0; }
+/** A kart that moved farther than this in one step was teleported, and is not drawn half-way there (m). */
+const POSE_JUMP = 8;
+
+/**
+ * Run the fixed steps a displayed frame of `dt` seconds is due, and return
+ * how far the frame stands between the last two, 0 to 1. Each kart keeps the
+ * pose it had before the last step in `k.was`. The steps leave the meshes
+ * alone (G.framePose): stepRace poses them. Stops at the step that ends the race.
+ */
+export function advanceRace(dt) {
+  const due = takeSteps(clockAcc, dt); clockAcc = due.acc;
+  G.framePose = true;
+  try {
+    for (let n = 0; n < due.steps && !raceOver(); n++) {
+      for (const k of G.karts) { const w = k.was ?? (k.was = {}); w.x = k.pos.x; w.z = k.pos.z; w.y = k.y; w.h = k.heading; }
+      simStep(STEP);
+    }
+  } finally { G.framePose = false; }
+  return clamp(clockAcc / STEP, 0, 1);
 }
 
 /**
@@ -225,8 +272,20 @@ function updateWrongWay() {
  * and the UI's listener has already rendered the results.
  */
 export function stepRace(dt) {
-  simStep(dt);
+  const f = advanceRace(dt);
+  // Draw every kart between its last two steps: the mesh, the camera, the effects and the minimap read the
+  // interpolated pose, and the kart is put back where the simulation left it, to the bit, for the next step.
+  const held = G.karts.map(k => {
+    const at = { x: k.pos.x, z: k.pos.z, y: k.y, h: k.heading }, w = k.was;
+    if (w && (at.x - w.x) ** 2 + (at.z - w.z) ** 2 < POSE_JUMP * POSE_JUMP) {
+      k.pos.x = w.x + (at.x - w.x) * f; k.pos.z = w.z + (at.z - w.z) * f; k.y = w.y + (at.y - w.y) * f; k.heading = w.h + wrapAngle(at.h - w.h) * f;
+    }
+    updateKartVisual(k, dt, clamp(Math.abs(k.speed) / (42 * k.stats.speed), 0, 1));
+    const cone = k.mesh.userData.headlights; if (cone) { cone.position.copy(k.mesh.position); cone.rotation.y = k.mesh.rotation.y; cone.visible = k.mesh.visible; }
+    return at;
+  });
   const payload = viewStep(dt);
+  G.karts.forEach((k, i) => { const at = held[i]; k.pos.x = at.x; k.pos.z = at.z; k.y = at.y; k.heading = at.h; });
   if (raceOver()) endRace();
   return payload;
 }
@@ -238,12 +297,26 @@ export function stepRace(dt) {
  */
 export function viewStep(dt) {
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
+  updateAmbient(dt);   // the GPU particles: one clock uniform, and the celebration when the followed kart finishes
   updateCamera(dt);
-  syncBallotBoxes(dt); syncCoins(dt);
-  updateWrongWay();
+  frameFrustum();
+  syncBallotBoxes(dt, inFrame); syncCoins(dt, inFrame);
+  updateWrongWay(dt);
   const payload = framePayload(G, CFG);
   drawMinimap(payload.kartPositions);
   return payload;
+}
+
+const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), BALL = new THREE.Sphere();
+/** Take the race camera's frustum as updateCamera just left it: the one the frame about to be drawn is seen through. */
+function frameFrustum() {
+  camera.updateMatrixWorld();
+  FRUSTUM.setFromProjectionMatrix(VIEW.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+}
+/** Whether a ball of radius r at (x, y, z) can show in that frame: what the urnes and the coins ask before posing a copy (ballotbox.js, coins.js). */
+function inFrame(x, y, z, r) {
+  BALL.center.set(x, y, z); BALL.radius = r;
+  return FRUSTUM.intersectsSphere(BALL);
 }
 
 /** Put a crossing's vehicle where its clock `c.t` says it is. */
@@ -271,7 +344,7 @@ export function simStep(dt) {
   } else G.time += dt;
 
   for (const k of G.karts) updateKart(k, dt);
-  kartCollisions(); pickupItems(); pickupCoins(dt); updateProjectiles(dt); updateRanks(); updateEvents(dt);
+  kartCollisions(); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
   for (const f of [...G.animated]) f(dt);
   for (const c of G.crossings) { c.t += dt; placeCrossing(c);
     for (const k of G.karts) { if (k.hazardGrace > 0 || k.fly > 0 || k.y - c.s.y > 1.2) continue; const d = (k.pos.x - c.mesh.position.x) ** 2 + (k.pos.z - c.mesh.position.z) ** 2; if (d < 10) { k.hazardGrace = 1.5; k.speed *= 0.3; if (stunKart(k, 1.3)) say(k, line('hazard.cortege.hit')); } } }
@@ -306,21 +379,49 @@ function reachOf(o) {
  * along the camera's axis, as the fog takes it. The pieces are the build's
  * own chunks (scene.userData.decor, track.js): instanced cells, the fold's
  * cells, merged landmarks. Only what this function hid is shown again, so a
- * piece a builder left hidden stays so. Called by game.js once a frame, in
+ * piece a builder left hidden stays so. The road's ribbons go the same way,
+ * chunk by chunk (cullRibbons). Called by game.js once a frame, in
  * the browser only (the headless tests count what a build shows). Returns
- * how many pieces are hidden.
+ * how many decor pieces are hidden.
  */
 export function cullDecor(scene = G.scene) {
   const list = scene?.userData.decor, fog = scene?.fog;
   if (!list || !fog) return 0;
   camera.getWorldDirection(AHEAD);
   const c = camera.position, limit = fog.far + FOG_MARGIN;
+  cullRibbons(scene, limit);
   let hidden = 0;
   for (const o of list) {
     if (!o.parent) continue;   // folded away
     const e = o.matrixWorld.elements, b = o.userData.reach || (o.userData.reach = reachOf(o));
     const depth = (e[12] + b.x - c.x) * AHEAD.x + (e[13] + b.y - c.y) * AHEAD.y + (e[14] + b.z - c.z) * AHEAD.z;
     const gone = depth - b.r > limit && e[13] + b.top - c.y <= SKYLINE * depth;
+    if (gone ? o.visible : b.hidden) { o.visible = !gone; b.hidden = gone; }
+    if (b.hidden) hidden++;
+  }
+  return hidden;
+}
+/**
+ * The far culling of the road's ribbons (scene.userData.ribbons, track.js
+ * ribbonChunks), with no allowance: a chunk wholly past `limit` along the
+ * camera's axis is hidden only when every line of sight through it comes
+ * down on the ground plain, which is the same fog there. The plain is a
+ * height field no lower than scene.userData.ground.y, so a ray that falls
+ * to that height inside the plain's square has met it: the rays through the
+ * chunk's bounding sphere, taken at its top, reach that height `fall` times
+ * further out than the chunk stands. A chunk on a crest, with sky behind
+ * it, stays. Returns how many chunks are hidden.
+ */
+function cullRibbons(scene, limit) {
+  const list = scene.userData.ribbons, ground = scene.userData.ground;
+  if (!list || !ground) return 0;
+  const c = camera.position, drop = c.y - ground.y;
+  let hidden = 0;
+  for (const o of list) {
+    const b = o.userData.reach || (o.userData.reach = reachOf(o));   // the chunks stand at the origin: their reach is in world space
+    const depth = (b.x - c.x) * AHEAD.x + (b.y - c.y) * AHEAD.y + (b.z - c.z) * AHEAD.z, over = c.y - b.top, fall = drop / over;
+    const gone = depth - b.r > limit && over > 0
+      && Math.abs(c.x + (b.x - c.x) * fall) + b.r * fall <= ground.half && Math.abs(c.z + (b.z - c.z) * fall) + b.r * fall <= ground.half;
     if (gone ? o.visible : b.hidden) { o.visible = !gone; b.hidden = gone; }
     if (b.hidden) hidden++;
   }

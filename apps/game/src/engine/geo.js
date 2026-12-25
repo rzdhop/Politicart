@@ -246,6 +246,69 @@ function mergeInto(root, isKept) {
   for (const o of recurse) mergeInto(o, isKept);
 }
 
+/**
+ * The size under which a part's own shadow does not show: two texels of the sun's shadow map (climate.js SHADOW_HALF
+ * and SHADOW_MAP: 0.107 m a texel), which the soft filter spreads over three.
+ */
+export const FINE_CAST = 0.22;
+
+/**
+ * Stop the parts under `root` no bigger than `min` metres in radius from casting a shadow: each is a draw of the
+ * shadow pass every frame for a mark smaller than the map can hold, most of it inside the shadow of the part it is
+ * fixed to. `root` is taken at the scale it is drawn at. Returns how many parts it took out.
+ */
+export function castFromLarge(root, min = FINE_CAST) {
+  let n = 0;
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || !o.castShadow) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    if (o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() < min) { o.castShadow = false; n++; }
+  });
+  return n;
+}
+
+/**
+ * Free what the renderer holds for every object under `root`, which is
+ * leaving the screen for good: the geometries' buffers, the instance
+ * buffers of every InstancedMesh (r128 frees those only on the mesh's own
+ * dispose, never with its geometry) and the lights' shadow maps (render
+ * targets the renderer never frees). Materials and textures are their
+ * owners' to free (state.js disposable, the caches).
+ */
+export function disposeTree(root) {
+  root.traverse(o => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.isLight && o.shadow && o.shadow.map) o.shadow.map.dispose();
+  });
+}
+
+/** Take `o` out of its parent for good and free what the renderer holds for it (disposeTree): a thrown item that hit, a hazard that expired, an obstacle mown down. */
+export function discard(o) {
+  if (!o) return;
+  if (o.parent) o.parent.remove(o);
+  disposeTree(o);
+}
+
+/**
+ * Free the geometries of `before` that nothing under `root` draws any more:
+ * what a merge or a bake replaced (mergeByMaterial, mergeInWorld and
+ * bakeVertexColours leave their sources alone, as they may be shared). A
+ * geometry that had been drawn keeps its buffers and its vertex-array state
+ * in the renderer until it is disposed, wherever the mesh went. One that
+ * shares an attribute with a geometry still under `root` is left: freeing
+ * the attribute's buffer would pull it from under the other's vertex array.
+ */
+export function disposeReplaced(before, root) {
+  const geometries = new Set(), attributes = new Set();
+  root.traverse(o => { const g = o.geometry; if (!g) return; geometries.add(g); if (g.index) attributes.add(g.index); for (const a of Object.values(g.attributes)) attributes.add(a); });
+  for (const g of before) {
+    if (geometries.has(g) || (g.index && attributes.has(g.index)) || Object.values(g.attributes).some(a => attributes.has(a))) continue;
+    g.dispose();
+  }
+}
+
 /** The shared vertex-coloured materials of finishOf, by finish. */
 const FINISHES = new Map();
 /**

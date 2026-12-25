@@ -61,8 +61,10 @@ import { disposePilot } from './pilot.js';
 import { camera } from './render.js';
 import { newSeed } from './seed.js';
 import { CFG, G, getPoly } from './state.js';
+import { disposeTree } from './geo.js';
 import { flushInstanced } from './decor/instanced.js';
-import { buildTrackPhases, PLAYABLE, TRACK_PHASES } from './track.js';
+import { decorIdOf, loadDecor } from './decor/index.js';
+import { buildTrackPhases, DECOR_WAIT, decorNotLoaded, PLAYABLE, TRACK_PHASES } from './track.js';
 import { buildTrail } from './trail.js';
 import { vfxRoot } from './vfx.js';
 
@@ -98,6 +100,7 @@ export function requestPrebuild(trackIdx, { seed = null } = {}) {
   if (job && job.trackIdx === trackIdx && job.poly === getPoly() && (seed === null || job.seed === (seed >>> 0))) return prebuildStatus();
   dropPrebuild();
   const track = TRACKS[trackIdx]; if (!track) return null;
+  void loadDecor(decorIdOf(track));   // the circuit's decor chunk, fetched while the road is built (decor/index.js)
   seed = seed === null ? newSeed() : seed >>> 0;
   job = { key: prebuildKey({ trackIdx, seed }), trackIdx, poly: getPoly(), seed, scene: new THREE.Scene(), gen: null, phase: null, ms: {}, state: freshState(track), saved: null, built: false, lights: null, sample: null, compile: null, prime: null, primed: false, sliced: 0, step: { ms: 0, phase: null } };
   return prebuildStatus();
@@ -117,7 +120,7 @@ export function prebuildStatus() {
 export function dropPrebuild() {
   if (!job) return;
   unlight(job); unsample(job);
-  job.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  disposeTree(job.scene);
   for (const d of job.state.disposables) if (d && typeof d.dispose === 'function') d.dispose();   // what the build registered (state.js disposable)
   job = null;
 }
@@ -136,6 +139,8 @@ function buildSome(j, budget, toPlayable = false) {
     do {
       const t1 = now(), r = j.gen.next(), dt = now() - t1;
       if (r.done) { j.built = true; j.phase = 'built'; break; }
+      j.waiting = r.value === DECOR_WAIT;
+      if (j.waiting) break;   // the circuit's decor chunk is still on its way (decor/index.js): nothing to build until a later frame
       j.phase = r.value; j.ms[r.value] = (j.ms[r.value] || 0) + dt;
       if (dt > j.step.ms) j.step = { ms: dt, phase: r.value };   // the longest single step: what one slice can never go below
       if (r.value === PLAYABLE) { j.playable = true; if (toPlayable) break; }
@@ -171,7 +176,7 @@ function unlight(j) {
     const { children, animated, disposables } = j.lights;
     for (const o of j.scene.children.slice(children)) {
       j.scene.remove(o);
-      o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.isLight && c.shadow && c.shadow.map) c.shadow.map.dispose(); });
+      disposeTree(o);
     }
     G.animated.length = animated;
     for (const d of G.disposables.splice(disposables)) if (d && typeof d.dispose === 'function') d.dispose();
@@ -305,7 +310,10 @@ export function prebuildFrame({ renderer = null, budget = BUDGET_MS } = {}) {
 export function takePrebuilt({ trackIdx, seed = 0 }) {
   if (!job) return null;
   if (job.key !== prebuildKey({ trackIdx, seed })) { dropPrebuild(); return null; }
-  while (!(job.built || (STREAM.on && job.playable))) buildSome(job, Infinity, STREAM.on);
+  while (!(job.built || (STREAM.on && job.playable))) {
+    buildSome(job, Infinity, STREAM.on);
+    if (job.waiting && !STREAM.on) throw decorNotLoaded(TRACKS[job.trackIdx]);   // a whole circuit at once cannot wait for a chunk
+  }
   unlight(job); unsample(job);
   const out = { scene: job.scene, state: job.state, ms: job.ms, primed: job.primed, slices: job.sliced, gen: job.built ? null : job.gen };
   job = null;
@@ -356,7 +364,7 @@ export function streamFrame({ renderer = null, budget = BUDGET_MS } = {}) {
   if (stream.scene !== G.scene) { stream = null; return false; }   // another race took the scene's place
   const t0 = now(), world = stream.scene.userData.world, todo = stream.compile;
   if (stream.gen) {
-    let r; do r = stream.gen.next(); while (!r.done && now() - t0 < budget);
+    let r; do r = stream.gen.next(); while (!r.done && r.value !== DECOR_WAIT && now() - t0 < budget);   // DECOR_WAIT: the decor's chunk is not here yet
     if (r.done) { stream.gen = null; lightLamps(stream.scene); }
     stream.ms += now() - t0;
   }
@@ -397,7 +405,7 @@ export function primeCountdown({ renderer, budget = BUDGET_MS } = {}) {
   if (!cd.group) { cd.group = buildExtras(); G.scene.add(cd.group); cd.prime = primeJob(cd.group); const fx = vfxRoot(); if (fx) cd.prime.list.push(...primeJob(fx).list); }   // and the effects' layers (vfx.js), empty until the first hit
   if (!primeSome(renderer, G.scene, camera, cd.prime, budget)) return true;
   G.scene.remove(cd.group);
-  cd.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  disposeTree(cd.group);
   cd.done = true; cd.group = null;
   return false;
 }

@@ -15,6 +15,10 @@
 // Three.js is pinned to 0.128.0 to match the r128 build the CDN served (see
 // .claude/DECISIONS.md DEC-007).
 import '@politikart/ui/styles.css';
+// After the design system's sheet, on purpose: for one family the last @font-face whose unicode-range
+// holds a character is asked first, so the game's small cut of each font (scripts/subset-fonts.py)
+// answers for its copy and the library's full files are fetched only for what the cut lacks.
+import './fonts.css';
 import './game.css';
 
 import { updateEngine } from './engine/audio.js';
@@ -26,11 +30,10 @@ import { loadGarage } from './engine/garage.js';
 import { setInputSource } from './engine/input.js';
 import { getState, onTransition } from './engine/machine.js';
 import { renderLootbox } from './engine/boxgate.js';
-import { isNetRace, netStep } from './engine/netrace.js';
-import { drawsStage, launching, renderPreview, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
-import { BUDGET_MS, prebuildFrame, prebuildStatus, primeCountdown, STREAM, streamFrame, streamStatus } from './engine/prebuild.js';
+import { cullDecor, endRace, isNetRace, loadRace, netStep, prebuildFrame, prebuildStatus, primeCountdown, raceBudget, raceLoaded, renderRace, setStreaming, stepRace, streamFrame, streamStatus } from './engine/racegate.js';
+import { settleUpdates, startUpdates } from './update.js';
+import { drawsStage, launching, renderPreview, restStage, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
-import { cullDecor, endRace, renderRace, stepRace } from './engine/race.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
 import { G } from './engine/state.js';
 import { $, clamp, fmtTime } from './engine/util.js';
@@ -78,6 +81,8 @@ function updateHUD(p) {
   if (p.powerReady !== lastPowerReady || p.god !== lastGod) { lastPowerReady = p.powerReady; lastGod = p.god; h.power.setReady(p.powerReady); h.power.setKeyHint(p.god ? 'F · MODE DIEU' : p.powerReady ? 'F · PRÊT !' : 'F · recharge'); }
   h.power.setName(p.powerName);
   h.center.setText(p.announce);
+  // an event's title is a phrase, not a countdown digit: it is set smaller (game.css #h-center.title), clear of the kart and the toast
+  document.getElementById('h-center')?.classList.toggle('title', p.announce.length > 9);
   // the layout the seed drew (DEC-049): its own readout under the countdown (shown at the countdown and in the pause, see onTransition below)
   if (p.layoutName !== lastLayoutShown) { lastLayoutShown = p.layoutName; h.layout?.setName(p.layoutName); }
   h.wrong.setVisible(p.wrongWay);
@@ -172,8 +177,12 @@ function inputState() {
 }
 // The engine reads the player's controls through this seam rather than the keys map.
 setInputSource(inputState);
+// The service worker and the move to a newer build (update.js): only while the player is on the title.
+startUpdates(() => getState() === 'title');
+onTransition(() => settleUpdates());
+
 // A race here starts as soon as its circuit can be raced on, and builds the rest of the decor in its frames (prebuild.js).
-STREAM.on = true;
+setStreaming(true);
 initTouch();
 // A long press on a menu button is a tap, not a context menu or a selection (the fields keep theirs).
 installNoContextMenu();
@@ -190,6 +199,8 @@ onTransition((to, from) => {
   // the layout's name shows under the countdown and while paused, never during the race itself
   hud.layout?.setVisible(to === 'countdown' || to === 'paused');
   if (to === 'countdown' && from !== 'paused') { banners.clear(); if (hud.toast) hud.toast.hide(); setHint(HINT); }   // a new race starts with a clean ribbon and the opening hint
+  // a race is on screen: the select stage gives back its shadow map and its portrait target until a menu draws it again
+  if (to === 'countdown' && from !== 'paused') restStage();
 });
 
 // ---------- Screens: mount ----------
@@ -218,6 +229,9 @@ let titleIdle = 0;
 let stillFrames = 0;
 addEventListener('resize', () => { stillFrames = 0; });
 const WARM_AFTER = 0.8;
+/** The race chunk is asked for this long after the page's first frame (ms), or when the title is left; asked again later if the request failed. */
+const RACE_AFTER = 1000;
+let raceAsked = false, raceDue = 0;
 /** The work a menu frame may do ahead (the pre-build, then the thumbnails), ms. */
 const FRAME_SHARE_MS = 12;
 // The thumbnails stand aside on a GPU the select stage's governor stood still (DEC-046).
@@ -229,6 +243,11 @@ function frame(now) {
   const state = getState();
   if (state === 'title') { titleIdle += dt; if (titleIdle > WARM_AFTER) setTimeout(warmStage, 0); }
   else titleIdle = 0;
+  // The race engine is a chunk of its own (engine/racegate.js), fetched behind the title: once the title has drawn
+  // for a second, so its download competes with nothing the first paint needs, or as soon as the title is left.
+  // (Wall time, not frames: a slow device draws few frames and needs the head start most.)
+  raceDue ||= performance.now() + RACE_AFTER;
+  if (!raceAsked && (performance.now() > raceDue || state !== 'title')) { raceAsked = true; loadRace().catch(() => { raceAsked = false; raceDue = performance.now() + 5 * RACE_AFTER; }); }
   // The Politibox owns the canvas while it opens (DEC-037). The roster and the Garage show the
   // turntable, and the title shows the same stage as its backdrop, the player's candidate turning
   // on the podium behind the menu (DEC-070; the stage chunk is fetched on the title's first frame
@@ -251,17 +270,19 @@ function frame(now) {
   // clears the canvas) instead of sixty, which is what keeps a phone left on the results screen from heating.
   if (state === 'paused' || state === 'results') { if (stillFrames++ % 15 === 0) renderRace(); updateEngine(); return; }
   stillFrames = 0;
+  if (!raceLoaded()) { clearCanvas(); return; }   // no race without its engine (racegate.js); the machine does not get here without it
 
   const payload = isNetRace() ? netStep(dt) : stepRace(dt);
   // Routed events (say/tell/hintFor) resolve for the local driver, G.player.
-  for (const e of drain()) { const text = resolveFor(e, G.player); if (text === null) continue; if (e.type === 'toast') toast(text); else if (e.type === 'hint') setHint(text); }
+  for (const e of drain()) { const text = resolveFor(e, G.player); if (text === null) continue; if (e.type === 'toast') { if (!G.player?.finished || text.startsWith('ARRIVÉE')) toast(text); }   // past the line, only the finish itself (physics.js onHumanFinish) is said over the celebration
+    else if (e.type === 'hint') setHint(text); }
   tickToast(dt);
   updateHUD(payload); updateEngine();
   // The countdown primes the items' materials, a few per frame, so the first throw never stutters (prebuild.js).
   if (state === 'countdown') primeCountdown({ renderer: getRenderer() });
   // A race that started before its decor was built builds the rest here, a share per frame: most of the frame while the
   // karts wait on the grid, half of that once they race. Once it is all there, what the fog hides is no longer drawn.
-  if (!streamFrame({ renderer: getRenderer(), budget: state === 'countdown' ? BUDGET_MS : BUDGET_MS / 2 })) cullDecor();
+  if (!streamFrame({ renderer: getRenderer(), budget: state === 'countdown' ? raceBudget() : raceBudget() / 2 })) cullDecor();
   renderRace();
 }
 requestAnimationFrame(frame);

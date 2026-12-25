@@ -76,8 +76,12 @@ export class Room {
     const owned = who.userId ? who.owned ?? emptyOwned() : emptyOwned();
     const allowed = drivableIds(who.userId ? who.level : 0, owned);
     const taken = new Set(this.players.map(p => p.charId));
-    const charId = allowed.find(c => !taken.has(c));
+    // When everyone the player may drive is taken (four newcomers share the four starters), the room lends them a
+    // free candidate for as long as they sit here, so a room really holds its six players.
+    const lent = allowed.some(c => !taken.has(c)) ? null : CHAR_IDS.find(c => !taken.has(c)) ?? null;
+    const charId = lent ?? allowed.find(c => !taken.has(c));
     if (!charId) return 'Plus aucun candidat libre pour vous dans cette salle.';
+    if (lent) allowed.push(lent);
     const count = t => this.players.filter(p => p.team === t).length;
     const team = count('bleu') <= count('rouge') ? 'bleu' : 'rouge';
     const p = { id, name: cleanName(name), team, charId, ready: false, userId: who.userId ?? null, level: who.userId ? who.level : null, owned, allowed, style: styleFor(style, owned) };

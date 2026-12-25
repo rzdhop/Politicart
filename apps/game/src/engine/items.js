@@ -29,7 +29,8 @@ import { line, plural } from './lines.js';
 import { updateProgress } from './physics.js';
 import { barricade, buildProjectileMesh, lacrymo, poseProjectile } from './itemmeshes.js';
 import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
-import { G, nextEntityId, roadYAt } from './state.js';
+import { discard } from './geo.js';
+import { G, nextEntityId, roadYAt, STEP } from './state.js';
 import { foeAhead, isFoe, leadingFoe } from './teams.js';
 import { clamp, lerp, rand, wrapAngle } from './util.js';
 import { spawnVfx } from './vfx.js';
@@ -44,10 +45,13 @@ export const BOX_RESPAWN = 3;
 /** The projectiles a rear guard stops. */
 const GUARDED = Object.freeze(['dossier', 'bravm']);
 
-export function pickupItems() {
+/** How fast a ballot box turns (rad/s). */
+export const BOX_SPIN = 1.8;
+
+export function pickupItems(dt = STEP) {
   for (const b of G.itemBoxes) {
-    b.mesh.rotation.y += 0.03;
-    if (!b.active) { b.timer -= 1 / 60; if (b.timer <= 0) { b.active = true; b.mesh.visible = true; } continue; }
+    b.mesh.rotation.y += BOX_SPIN * dt;
+    if (!b.active) { b.timer -= dt; if (b.timer <= 0) { b.active = true; b.mesh.visible = true; } continue; }
     for (const k of G.karts) { if (k.item || k.itemRolling > 0 || k.finished || k.fly > 0) continue; const d = (k.pos.x - b.x) ** 2 + (k.pos.z - b.z) ** 2; if (d < 7) { b.active = false; b.timer = BOX_RESPAWN; b.mesh.visible = false; k.pendingItem = rollItem(k.rank, G.urnRush > 0); k.itemRolling = ITEM_ROLL; sfxFor(k, 'box'); break; } }
   }
 }
@@ -209,6 +213,59 @@ function hazardHit(h, k) {
   sfxFor(k, 'impact');
 }
 
+// ---------- Solid obstacles ----------
+/** The share of its speed a kart loses driving straight into a solid obstacle; a glancing contact costs that times how head-on it is. */
+export const OBSTACLE_LOSS = 0.55;
+/** How long a contact lasts once the kart stops pressing (s): the impact is charged once per contact, not once per tick. */
+export const OBSTACLE_CD = 0.3;
+/** How fast a kart pressed against an obstacle is turned along it (1/s). */
+export const SLIDE_RATE = 9;
+
+/**
+ * The point of obstacle h's core nearest (x, z). A lone obstacle is a disc
+ * round its centre. A chicane block whose gate mate still stands (track.js)
+ * is the half of a capsule that runs from its centre to the middle of the
+ * gate: the two blocks make one wall, where two overlapping discs left a
+ * notch a kart could be pinned in. A block whose mate was mown is a disc again.
+ */
+export function obstacleCore(h, x, z) {
+  const m = h.mate;
+  if (!m || !G.hazards.includes(m)) return h;
+  const ex = (m.x - h.x) / 2, ez = (m.z - h.z) / 2, l2 = ex * ex + ez * ez;
+  const t = l2 > 0 ? clamp(((x - h.x) * ex + (z - h.z) * ez) / l2, 0, 1) : 0;
+  return { x: h.x + ex * t, z: h.z + ez * t };
+}
+
+/**
+ * Kart k touches solid obstacle h: it is put back on the obstacle's surface,
+ * pays one impact for the contact -- in proportion to how head-on it came --
+ * and is turned along the surface while it keeps pressing, so it slides
+ * round instead of standing against it. Returns whether they touched.
+ */
+export function slideAlong(k, h, dt) {
+  const c = obstacleCore(h, k.pos.x, k.pos.z);
+  const dx = k.pos.x - c.x, dz = k.pos.z - c.z, dd = Math.hypot(dx, dz);
+  if (dd >= h.r) return false;
+  // the way out: away from the core; a kart exactly on it is sent back the way it came
+  const nx = dd > 1e-6 ? dx / dd : -Math.sin(k.heading), nz = dd > 1e-6 ? dz / dd : -Math.cos(k.heading);
+  k.pos.x = c.x + nx * h.r; k.pos.z = c.z + nz * h.r;
+  const dir = k.speed < 0 ? -1 : 1, fx = Math.sin(k.heading) * dir, fz = Math.cos(k.heading) * dir;
+  const into = -(fx * nx + fz * nz);                          // 1 straight in, 0 along the surface, negative on the way out
+  if (into > 0) {
+    if (!(k.solidCd > 0) && Math.abs(k.speed) > 12) { k.speed *= 1 - OBSTACLE_LOSS * into; if (into > 0.25) { sfxFor(k, 'bump'); hazardHit(h, k); } }
+    k.solidCd = OBSTACLE_CD;
+    if (k.speed > 0 && !(k.stun > 0)) {
+      // along the surface, the way the kart already leans; dead on, the way the road goes, and failing that towards its middle
+      const s = G.samples[k.idx]; let lean = fx * -nz + fz * nx;
+      if (Math.abs(lean) < 0.15 && s) lean = s.tx * -nz + s.tz * nx;
+      if (Math.abs(lean) < 0.15 && s) { const lat = (k.pos.x - s.x) * s.sx + (k.pos.z - s.z) * s.sz; lean = -(lat || 1) * (s.sx * -nz + s.sz * nx); }
+      const sg = lean < 0 ? -1 : 1;
+      k.heading += wrapAngle(Math.atan2(-nz * sg, nx * sg) - k.heading) * (1 - Math.exp(-dt * SLIDE_RATE));
+    }
+  }
+  return true;
+}
+
 // ---------- Projectiles in flight ----------
 export function updateProjectiles(dt) {
   for (let i = G.projectiles.length - 1; i >= 0; i--) {
@@ -230,17 +287,19 @@ export function updateProjectiles(dt) {
       if (p.type === 'factcheck') { k.invincible = 0; k.shield = 0; k.phantom = 0; stunKart(k, 1.2, p.owner); say(k, line('item.factcheck.hit')); hit = true; break; }
       stunKart(k, p.type === 'motion' ? 2.6 : p.type === 'bravm' ? 1.7 : 1.5, p.owner); say(k, line('item.' + p.type + '.hit')); hit = true; break; } }
     if (!hit && p.life <= 0) spawnVfx('puff', { x: p.x, y: p.y + p.gy, z: p.z, color: 0xcfcfcf });   // spent: it fizzles out
-    if (hit || p.life <= 0) { G.scene.remove(p.mesh); G.projectiles.splice(i, 1); }
+    if (hit || p.life <= 0) { discard(p.mesh); G.projectiles.splice(i, 1); }
   }
   for (let i = G.hazards.length - 1; i >= 0; i--) {
     const h = G.hazards[i]; h.life -= dt; let hit = false;
-    for (const k of G.karts) { if (k.god || (k.hazardGrace > 0 && h.type !== 'obstacle' && h.type !== 'lacrymo') || k.fly > 0 || k === h.owner || (h.team != null && k.team === h.team) || k.y - (h.y || 0) > 1.2) continue; const d = (k.pos.x - h.x) ** 2 + (k.pos.z - h.z) ** 2; if (d < h.r * h.r) {
+    // a chicane block reaches as far as the middle of its gate (obstacleCore): its mate's half of the wall starts there
+    const reach = h.mate ? h.r + Math.hypot(h.mate.x - h.x, h.mate.z - h.z) / 2 : h.r;
+    for (const k of G.karts) { if (k.god || (k.hazardGrace > 0 && h.type !== 'obstacle' && h.type !== 'lacrymo') || k.fly > 0 || k === h.owner || (h.team != null && k.team === h.team) || k.y - (h.y || 0) > 1.2) continue; const d = (k.pos.x - h.x) ** 2 + (k.pos.z - h.z) ** 2; if (d < reach * reach) {
       if (h.type === 'lacrymo') { if (k.slowed <= 0) { say(k, line('hazard.lacrymo.hit')); sfxFor(k, 'gas'); spawnVfx('gas', { kart: k }); } k.slowed = Math.max(k.slowed, 1.3); k.confused = Math.max(k.confused, 1.0); }
       else if (h.type === 'chatons') { k.speed *= 0.35; k.confused = Math.max(k.confused, 1.2); k.hazardGrace = 1.2; sfxFor(k, 'bump'); spawnVfx('puff', { kart: k, color: 0xffc0d8 }); say(k, line('hazard.chatons.hit')); }
       else if (h.type === 'lisier') { if (k.slip <= 0) { say(k, line('hazard.lisier.hit')); spawnVfx('splash', { kart: k, color: 0x5a3b1e }); } k.slip = Math.max(k.slip, 0.4); }
-      else if (h.type === 'obstacle') { const dx = k.pos.x - h.x, dz = k.pos.z - h.z, dd = Math.hypot(dx, dz) || 1; k.pos.x = h.x + dx / dd * h.r; k.pos.z = h.z + dz / dd * h.r; if (k.speed > 12) { k.speed *= 0.55; sfxFor(k, 'bump'); hazardHit(h, k); } }
+      else if (h.type === 'obstacle') slideAlong(k, h, dt);
       else if (h.type === 'rondpoint') { const dx = k.pos.x - h.x, dz = k.pos.z - h.z, dd = Math.hypot(dx, dz) || 1; k.pos.x = h.x + dx / dd * h.r; k.pos.z = h.z + dz / dd * h.r; if (k.speed > 10) { k.speed *= 0.4; hazardHit(h, k); if (stunKart(k, h.stun, h.by)) say(k, line('hazard.rondpoint.hit')); k.hazardGrace = 0.8; } }
       else { hazardHit(h, k); if (stunKart(k, h.stun, h.by)) say(k, line('hazard.' + h.type + '.hit')); hit = true; break; } } }     // fakebox or barricade
-    if (hit || h.life <= 0) { G.scene.remove(h.mesh); G.hazards.splice(i, 1); }
+    if (hit || h.life <= 0) { discard(h.mesh); G.hazards.splice(i, 1); }
   }
 }

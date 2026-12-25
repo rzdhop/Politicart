@@ -19,6 +19,7 @@ import { box, cone, cyl, imgPlane, mat, plane, sph, tag, textPlane, torus } from
 import { G, disposable, getPoly, seg } from '../state.js';
 import { TEX, surface } from '../textures.js';
 import { hex, pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { DS, still } from './context.js';
 import { crowd, crowdKind } from './crowd.js';
 import { batch, perBuild, place } from './life.js';
@@ -78,7 +79,7 @@ export function grandstand(scene, idx, sideSign) {
   // the spectators, instanced, in the stand's frame turned into the world's
   for (let t = 0; t < 4; t++) { g.add(box(26, 1.2, 2.4, 0x6a6f7a, 0, 0.6 + t * 1.3, 2 + t * 2.4)); for (let x = -11; x <= 11; x += hi ? 1.6 : 2.2) { const lx = x + rand(-0.3, 0.3), lz = 2.2 + t * 2.4; crowd(scene, gx + lx * c + lz * sn, gz - lx * sn + lz * c, { world: true, y: s.y + 1.2 + t * 1.3, rotY: rot + Math.PI, scale: 0.85, kind: Math.random() < 0.2 ? 'flag' : crowdKind(), amp: 0.2 }); } }
   g.add(box(28, 0.4, 11, 0x1f3a93, 0, 7.5, 6)); [-13, 13].forEach(x => { g.add(cyl(0.2, 0.2, 7.5, 0x555555, x, 3.75, 1)); g.add(cyl(0.2, 0.2, 7.5, 0x555555, x, 3.75, 11)); });
-  const ban = textPlane(26, 2.2, 'TRIBUNE OFFICIELLE', '#1f3a93', '#f6f1e4', 64); ban.position.set(0, 6.3, 0.9); g.add(ban);
+  const ban = textPlane(26, 2.2, 'TRIBUNE OFFICIELLE', '#1f3a93', '#f6f1e4', 64); ban.position.set(0, 6.3, 0.9); ban.rotation.y = Math.PI; g.add(ban);   // the stand's own z runs away from the road: the banner is turned to be read from it
   g.position.set(gx, s.y, gz); g.rotation.y = rot; g.name = 'grandstand'; scene.add(still(g));
 }
 export function adBoard(scene, idx, sideSign, text, bg, fg, img) {
@@ -239,6 +240,7 @@ export function cafe(scene, x, z, rotY, name, color, tables) {
   const aw = box(w, 0.15, 2.0, color, 0, 3.2, -2.2); aw.rotation.x = 0.3; g.add(aw); [-w / 2, w / 2].forEach(px => g.add(cyl(0.05, 0.05, 3.6, 0x555555, px, 1.8, -3.2, 5)));
   const sg = textPlane(w - 0.6, 0.9, name, hex(color), '#fffaf0', 64); sg.position.set(0, 4.0, -3.1); g.add(sg);
   g.position.set(x, 0, z); g.rotation.y = rotY || 0; scene.add(still(g));
+  for (let i = 0; i < n; i++) { const tx = (i - (n - 1) / 2) * 3.2; anchor('steam', x + tx * Math.cos(rotY || 0), z - tx * Math.sin(rotY || 0), { y: 0.95 }); }   // the cups on its tables (ambient.js)
 }
 // A painter's easel with a canvas on it, and the painter at work behind it.
 const CANVASES = [0xe36f8a, 0x9fd0e8, 0xf2c14e, 0x5d9a4a, 0xf6f1e4, 0x8a5fc8, 0xd95f5f];
