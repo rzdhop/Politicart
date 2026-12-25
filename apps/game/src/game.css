@@ -356,3 +356,16 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 .race-loading .rl-item{bottom:max(18px,env(safe-area-inset-bottom));left:max(16px,env(safe-area-inset-left));width:96px;height:96px;}
 .race-loading .rl-speed{bottom:max(18px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));width:120px;height:44px;}
 .race-loading .rl-label{position:absolute;inset:0;margin:auto;height:1.4em;text-align:center;font-family:var(--font-display);font-size:clamp(20px,3.4vw,34px);color:var(--fg);}
+
+/* ---------- What quirks mode used to give ----------
+   The page had no doctype until it was given one, and so was laid out in
+   quirks mode. Two of that mode's rules showed on the screens; they are kept
+   here as plain CSS so the screens stay to the pixel what they were.
+   `:where()` keeps them as weak as the browser's own rules they stand for. */
+/* A form ended with a 1em margin (the quirks-mode UA sheet): the gap between Compte's buttons and its message. */
+:where(#ui form){margin-block-end:1em;}
+/* A line holding only an inline element was as tall as that element, not as the block's own line-height:
+   the power's name on the roster was a 20 px line, not 22. */
+:where(#ui .powerbox>b){display:block;}
+/* The same rule on the results: a candidate's detail line (12 px, after a <br>) was a 16 px line, not the cell's 20. */
+:where(#ui .results-table td>br+span){display:block;}
