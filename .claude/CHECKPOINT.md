@@ -44,14 +44,30 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
   - Deployment: `docker-compose.yml` (Cloudflare Tunnel, limits),
     Dockerfile with jemalloc and HEALTHCHECK, `docs/SELF-HOSTING.md`
     rewritten. **The image was never built** (no Docker daemon here).
+  - Gameplay (owner's D7, D8, D9): soft drift (`state.js DRIFT`), penalty
+    caps (`caps.test.js`), slipstream, rocket start, three levels with the
+    player starting mid-grid (`data.js DIFFICULTY`, `levels.test.js`).
+  - D12 a: Escape or the touch ✕ asks before leaving a team race
+    (`store.ts quitAsk`, `PauseScreen.tsx QuitPrompt`).
+  - D13: a solo race is paid only against the ticket of its start
+    (`POST /api/race/start`, `accounts.js`); `POLITIKART_TEST_SOLO_MIN_S`
+    is for the browser tests' server only.
+  - D11: Politibox floor (30) and guarantee (`catalog.js PITY_AT` 12, the
+    counter is `stats.pity`), trails sold (`TRAIL_PRICE`), first box free
+    (`boxPrice`), level bonus flat at 150.
+  - D10: the guest's pot (`catalog.js GUEST_CARRY`, localStorage
+    `politikart-guest`), « Créer un compte pour tout garder » on results,
+    select and shop, handed over at registration (`carry`). Not done: a
+    locked candidate's stats shown in place.
+- **Checks after those:** game 1,433 unit tests (73 files), server 241,
+  typecheck clean, build about 446 kB brotli; browser specs run: shop 5/5,
+  levels 2/2, multiplayer quit test passes (races on the test server last
+  15 s: a browser test in a race has about ten seconds to act).
 - **Not done yet, in the order planned:**
-  1. Gameplay decisions: D7 soft drift (slide 0.35 -> about 0.15 rad,
-     mini-turbo about 0.7 s), D8 penalty caps, D9 slipstream, rocket start,
-     three difficulties, start mid-grid; D12 a (Quit button) and d (live
-     Workshop push); D13 solo race tickets; seed the last `Math.random`.
-  2. Economy: D10 guest progression kept locally plus « Créer un compte »;
-     D11 coin floor, pity counter, trails for sale; a server-side reward
-     quest system ready for ads (no ad network integrated: the owner's).
+  1. D12 d (live Workshop push); seed the last `Math.random`; tie-break
+     interpolation.
+  2. A server-side reward quest system ready for ads (no ad network
+     integrated: the owner's).
   3. Maps (D14, PT-2, the owner's top priority): `docs/reviews/R16.md` has
      the design in 11 steps (weather schedule from the race seed, street
      walls with procedural atlases, skyline, clutter, night windows),
