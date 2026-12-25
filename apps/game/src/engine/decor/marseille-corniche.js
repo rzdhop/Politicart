@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { box, cyl, sph } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';
 import { pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { K, terrainY, yAt } from './context.js';
 import { batch, perBuild } from './life.js';
 import { landmark } from './marseille-port.js';
@@ -47,6 +48,8 @@ export function* corniche(scene, world) {
     if ((i - first) % 24 === 12) { const l = at(s, sg * (s.hw + 5.4)); lampAt(world, l.x, l.z, 'corniche', { world: true, y: l.y, rotY: Math.atan2(sg * s.sz, -sg * s.sx) }); }   // the arm, local +x, over the road
     if ((i - first) % 60 === 30) { const b = at(s, sg * (s.hw + 4.6)); bench(world, b.x, b.z, Math.atan2(sg * s.sx, sg * s.sz), { world: true, y: b.y }); }   // facing the sea, not the road
   }
+  // the surf breaking on the rocks below (ambient.js): far enough out to be seen over the balustrade
+  for (let i = first; i < last; i += 8) { const s = G.samples[i], lat = sea(i) * (s.hw + 30), x = s.x + s.sx * lat, z = s.z + s.sz * lat; anchor('shore', x, z, { world: true, y: yAt(x, z) + 0.5, h: 11, r: 7, gulls: (i - first) % 64 === 0, top: s.y }); }
   yield;
   // down the slope to the sea: limestone boulders, umbrella pines, a few olives and oleanders
   for (let i = first; i < last; i += hi ? 4 : 8) {

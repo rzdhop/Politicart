@@ -16,6 +16,7 @@ import * as THREE from 'three';
 import { box, cone } from '../primitives.js';
 import { G, getPoly } from '../state.js';
 import { rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { batch, moving, peekBuild, perBuild, place } from './life.js';
 
 /** The bird kinds and their two poses, facing +z, standing on y = 0. */
@@ -87,6 +88,7 @@ export function flock(scene, x, z, { n = 8, kind = 'pigeon', radius = 3, y = 0, 
     f.birds.push({ sit: b.sit.add(bx, bz, { y: by, rotY: rand(0, 6.28), scale }), fly: b.fly.add(bx, bz, { y: by, scale: 0 }), a: ang, r, y: by, scale, turns: Math.random() < 0.5 ? 1 : -1, R: rand(6, 13), H: rand(7, 13), T: rand(4.5, 7), delay: rand(0, 0.5), home: false });
   }
   set.flocks.push(f); set.birds += count;
+  anchor(BIRDS[kind] ? kind : 'pigeon', c.x, c.z, { y: c.y, world: true });   // where its kind wheels overhead (ambient.js)
   return f;
 }
 
@@ -98,6 +100,7 @@ export function circling(scene, x, z, { n = 6, kind = 'seagull', radius = 30, he
     set.circles.push({ fly, i: fly.add(c.x + Math.cos(a) * r, c.z + Math.sin(a) * r, { y: h, rotY: a, scale }), x: c.x, y: h, z: c.z, r, a, w: (Math.random() < 0.5 ? 1 : -1) * rand(0.18, 0.32), scale });
   }
   set.birds += n;
+  anchor('wheeling', c.x, c.z, { y: c.y, world: true, r: radius, h: height });
 }
 
 /** How many birds the build being made holds (tests and budgets). */

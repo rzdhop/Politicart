@@ -19,6 +19,7 @@ import * as THREE from 'three';
 
 import { G, getPoly, isClear } from '../state.js';
 import { pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { DS, K, clearAt, follow, nOf, yAt } from './context.js';
 import { fromBuilder, instanced } from './instanced.js';
 import { box, cyl } from '../primitives.js';
@@ -50,6 +51,7 @@ export function* buildMontmartre(scene, world) {
   const houses = (dense ? WALLS : WALLS.slice(0, 1)).flatMap(c => { const m = plasterMat(c); return [[10, 9, 10], [14, 10, 13], [8, 8, 8]].map(([w, d, h]) => batch(() => villageHouse(w, d, h, m), { world: true })); });
   const trees = { round: batch(() => butteTree('round')), plane: batch(() => butteTree('plane')) }, wtrees = batch(() => butteTree('round'), { world: true });
   const cars = (dense ? CV_COLOURS : CV_COLOURS.slice(0, 2)).map(c => batch(() => deuxCV(c), { world: true })), sets = batch(bistroSet, { world: true }), parasols = batch(parasolProp, { world: true });
+  { const add = sets.add; let n = 0; sets.add = (x, z, o) => { if (n++ % 2 === 0) anchor('steam', x, z, { world: true, y: (o?.y ?? 0) + 0.85 }); return add.call(sets, x, z, o); }; }   // every other table's coffee steams (ambient.js)
   const easels = batch(easelProp, { world: true }), vines = batch(vineStock, { world: true }), pigeons = batch(pigeonProp, { world: true });
   /** A tour group: the guide's flag up, the group gathered round, all standing at `base`, in world units. */
   const tour = (cx, cz, base, n) => {
@@ -138,6 +140,10 @@ export function* buildMontmartre(scene, world) {
       const rail = box(0.06, 0.06, len, 0x2f3a3a, 0, 0, 0); rail.position.set(s.x - s.sx * (s.hw + 7.3), top + 1, s.z - s.sz * (s.hw + 7.3)); rail.position.x += (xn - x) / 2; rail.position.z += (zn - z) / 2; rail.rotation.y = rot; part.add(rail);
       part.add(cyl(0.04, 0.04, 1, 0x2f3a3a, s.x - s.sx * (s.hw + 7.3), top + 0.5, s.z - s.sz * (s.hw + 7.3), 4));
       if ((i - ia) % 8 === 0) houses[((i - ia) / 8) % 3 + (dense && Math.random() < 0.5 ? 3 : 0)].add(s.x - s.sx * (s.hw + 15.5), s.z - s.sz * (s.hw + 15.5), { y: top, rotY: Math.atan2(s.sx, s.sz) });
+      if ((i - ia) % 16 === 0) {   // every other house's chimney smokes (ambient.js): the stack stands at (0.3 w, h + 3, -0.2 d) in the house's frame
+        const [w, d, h] = [[10, 9, 10], [14, 10, 13], [8, 8, 8]][((i - ia) / 8) % 3], r = Math.atan2(s.sx, s.sz), lx = w * 0.3, lz = -d * 0.2;
+        anchor('steam', s.x - s.sx * (s.hw + 15.5) + lx * Math.cos(r) + lz * Math.sin(r), s.z - s.sz * (s.hw + 15.5) - lx * Math.sin(r) + lz * Math.cos(r), { world: true, y: top + h + 3.2, size: 2.2, w: 4 });
+      }
       if ((i - ia) % 24 === 12) lamp(world, s.x - s.sx * (s.hw + 8.2), s.z - s.sz * (s.hw + 8.2), 'paris', top);
       if ((i - ia) % 24 === 0) for (let k = 0; k < 12; k++) { const st = box(1.8, (top - s.y - 0.35) * (k + 1) / 12, 0.4, 0xbfb398, 0, 0, 0), d = k * 0.4 + 1; st.position.set(s.x - s.sx * (s.hw + 6.3) + s.tx * d, s.y + 0.35 + st.geometry.parameters.height / 2, s.z - s.sz * (s.hw + 6.3) + s.tz * d); st.rotation.y = Math.atan2(s.tx, s.tz); part.add(st); }
     }
