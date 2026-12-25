@@ -118,7 +118,7 @@ html,body{overscroll-behavior:none;}
    600px. `:has` follows the note's `hidden`; the per-screen `noted` class
    (Garage, Boutique, Compte) stays as a separate rule for browsers without
    `:has`. */
-#note{line-height:16px;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));width:fit-content;margin-inline:auto;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);text-wrap:balance;}
+#note{line-height:16px;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));width:fit-content;margin-inline:auto;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:4px 4px 4px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;text-wrap:balance;}
 #note[hidden]{display:none;}
 #note .note-close{pointer-events:auto;position:relative;flex-shrink:0;width:24px;height:24px;padding:0;border-radius:50%;border:1px solid var(--line);background:transparent;color:var(--fg);font:16px/1 var(--font-body);cursor:pointer;}
 #note .note-close:hover{background:rgba(255,255,255,.08);}
@@ -361,8 +361,8 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 .race-loading .rl-speed{bottom:max(18px,env(safe-area-inset-bottom));right:max(16px,env(safe-area-inset-right));width:120px;height:44px;}
 .race-loading .rl-label{position:absolute;inset:0;margin:auto;height:1.4em;text-align:center;font-family:var(--font-display);font-size:clamp(20px,3.4vw,34px);color:var(--fg);}
 
-/* The pause menu on a phone held sideways: the kart card is dropped and the panel scrolls, so « Reprendre » is always on screen. */
-@media (max-height:480px){#s-pause #pause-kart{display:none;}#s-pause .panel{max-height:calc(100dvh - 16px);overflow-y:auto;padding-top:12px;padding-bottom:12px;}}
+/* The pause menu on a short screen (a phone held sideways, a 960x540 window): the kart card is dropped and the panel scrolls, so « Reprendre » is always on screen. */
+@media (max-height:620px){#s-pause #pause-kart{display:none;}#s-pause .panel{max-height:calc(100vh - 16px);max-height:calc(100dvh - 16px);overflow-y:auto;padding-top:12px;padding-bottom:12px;}}
 /* ---------- What quirks mode used to give ----------
    The page had no doctype until it was given one, and so was laid out in
    quirks mode. Two of that mode's rules showed on the screens; they are kept
@@ -400,3 +400,20 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 /* The race timer: the system's monospace draws a dotted or slashed zero, which at 15 px over a bright sky read as an 8
    (« 8:41.88 » for 0:41.88). The body face with tabular figures keeps the digits steady and a plain zero. */
 #hud .timer{font-family:var(--font-body);font-variant-numeric:tabular-nums;font-weight:800;font-size:16px;color:#fff;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.55);}
+
+/* ---------- Short and narrow screens (playtests PT-4, PT-5, PT-6) ---------- */
+/* Results: the kart card goes on a short screen, and the button row stays pinned to the panel's foot, so « Rejouer » is never below the fold.
+   `bottom` is minus the screen's bottom padding, or the row would float above the edge. */
+@media (max-height:600px){#s-results #r-kart{display:none;}}
+#s-results .panel>.row:last-child{position:sticky;bottom:-24px;z-index:2;align-self:stretch;margin:0 -22px -18px;padding:10px 22px;background:#0e1438;border-top:1px solid var(--line);border-radius:0 0 13px 13px;}
+/* Portrait HUD: the lap line and the goals stop short of the minimap (two 16px gutters, its 100px and a 16px gap), and the drift gauge under the speed narrows so the speed block clears the goals. */
+@media (orientation:portrait) and (max-width:600px){
+  .hud-tl{max-width:calc(100vw - 148px - env(safe-area-inset-left,0px) - env(safe-area-inset-right,0px));}
+  .hud-tl .lap{font-size:16px;letter-spacing:.03em;}
+  .hud-tl .goal-tracker{max-width:100%;box-sizing:border-box;}
+  .kr-touch .hud-br .drift{width:100px;}
+}
+/* A finger's 44px on every button and on the Garage's two fields in touch mode. */
+.kr-touch .btn{min-height:44px;}
+.kr-touch #g-number,.kr-touch #g-body{min-height:44px;}
+@media (max-height:520px) and (orientation:landscape){#s-results .panel>.row:last-child{bottom:-10px;}}

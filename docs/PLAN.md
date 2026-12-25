@@ -49,6 +49,28 @@ Chaque décision donne l'option recommandée et ce que coûte un refus.
 | D14 | **Direction artistique des circuits** | Un climat signature par circuit avec la nuit comme identité de marque sur les cinq, et faire passer le tracé par le monument de chaque circuit (ce qui touche aussi le dessin des virages de D7) [R15]. | Les circuits restent indiscernables depuis le siège du pilote ; la palette nocturne n'existe que dans les menus et dans trois courses sur neuf de deux circuits [R15]. |
 | D15 | **Base de données en cas de migration (liée à D3)** | Garder Neon comme base de référence au début (elle survit à une panne de la machine), Postgres local seulement pour l'analytique et les enregistrements de course ; passer au Postgres local plus tard, une fois les sauvegardes hors site testées [R14]. Le rapport 02 recommande l'inverse (voir § 5.4). | Sans décision, la migration bloque sur ce point. |
 
+### 1.2 bis Réponses du propriétaire (25 décembre 2026)
+
+Contexte donné par le propriétaire : le serveur cible (CPU seul, 24 Go) héberge aussi tous ses autres projets. Le but est de faire jouer beaucoup de monde en même temps en laissant le plus de ressources possible aux autres projets.
+
+| N° | Réponse | Portée retenue |
+|---|---|---|
+| D1 | Oui | Montée r128 → r188 maintenant, sans attendre le test sur téléphone |
+| D2, D4 | Sans objet | Le jeu quitte Render ; Cloudflare sera devant le serveur personnel |
+| D3 | Serveur personnel | Exposé par Cloudflare ; migration après le reste |
+| D5 | Service worker désactivé | — |
+| D6 | Le propriétaire règle lui-même dans l'Atelier | — |
+| D7 | Oui | Premier temps maintenant (dérapage adouci) ; redessin des virages plus tard ; un seul long tour |
+| D8 | Oui | Toute la liste |
+| D9 | Oui | Tout ; la difficulté compte le plus : pouvoir finir 2ᵉ ou 3ᵉ et monter de niveau pour viser la 1ʳᵉ place |
+| D10 | Oui | — |
+| D11 | Oui | Plancher de pièces et compteur de garantie ; traînées en vente directe. À régler avant la mise en production. À venir : publicités récompensées (politicoins, Politibox, un personnage contre 10 publicités) sous forme de petites quêtes |
+| D12 | a, b, c, d | Les quatre, reconnexion comprise |
+| D13 | Oui | Tickets de course solo |
+| D14 | Oui, et plus large que la recommandation | « Le point le plus important. » Météo tirée au hasard et qui peut changer pendant une même course ; beaucoup plus de relief, de contenu et de densité ; des façades et des murs remplis, pas forcément modélisés (profondeur simulée), pour donner l'impression de rouler dans une vraie ville et d'explorer la carte |
+| D15 | Garder Neon | — |
+| PT-2 | Oui | Même sur téléphone le décor doit paraître dense, par des astuces sans triangles (textures avec impression de profondeur) ; compromis assumé avec la lenteur des téléphones |
+
 ### 1.3 Où en est-on
 
 **Fait (déjà sur la branche).**

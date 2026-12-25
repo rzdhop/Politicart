@@ -71,8 +71,11 @@ export function TouchControls({ live, paused }: { live: boolean; paused: boolean
       if (itemIco.current && itemIco.current.textContent !== icon) itemIco.current.textContent = icon;
       itemBtn.current?.classList.toggle('ready', filled);
     };
+    let shown = '';
     touchHud.power = (charge, ready) => {
-      powerBtn.current?.style.setProperty('--charge', String(Math.max(0, Math.min(1, charge))));
+      // Rounded and written only when it changes: the property drives a conic gradient, repainted on every write.
+      const next = Math.max(0, Math.min(1, charge)).toFixed(2);
+      if (next !== shown) { shown = next; powerBtn.current?.style.setProperty('--charge', next); }
       powerBtn.current?.classList.toggle('ready', ready);
     };
     return () => { touchHud.item = null; touchHud.power = null; };
