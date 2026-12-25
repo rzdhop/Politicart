@@ -22,9 +22,9 @@
  * the Politibox needs belongs to the core and must stay off the list.
  */
 export const RACE_MODULES = Object.freeze([
-  'ai', 'ballotbox', 'coins', 'cyclists', 'godcmd', 'itemmeshes', 'items', 'lines', 'netrace', 'netstate', 'payload',
+  'ai', 'ambient', 'ballotbox', 'coins', 'cyclists', 'godcmd', 'gpuparticles', 'itemmeshes', 'items', 'lines', 'netrace', 'netstate', 'payload',
   'physics', 'powers', 'prebuild', 'predict', 'race', 'raceevents', 'raceside', 'sections', 'textures', 'track', 'vfx',
-  'decor/context', 'decor/crowd', 'decor/flock', 'decor/index', 'decor/instanced', 'decor/life', 'decor/roadside', 'decor/street', 'decor/trees',
+  'decor/anchors', 'decor/context', 'decor/crowd', 'decor/flock', 'decor/index', 'decor/instanced', 'decor/life', 'decor/roadside', 'decor/street', 'decor/trees',
 ]);
 
 /**

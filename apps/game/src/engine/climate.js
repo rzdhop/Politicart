@@ -24,7 +24,6 @@
 //   race.js disposeScene frees it with the scene.
 import * as THREE from 'three';
 
-import { rainEmitter } from './ambient.js';
 import { mergeByMaterial } from './geo.js';
 import { canvasTexture } from './primitives.js';
 import { G, SHADOWS, disposable } from './state.js';
@@ -181,8 +180,13 @@ export function headlightCone() {
  * The rain: cosmetic, no physics. Where GPU particles are drawn (ambient.js) it is streaks wrapped round the camera in
  * the vertex shader, slanted by the wind, at no per-frame cost; headless, the streak cylinder that follows the player.
  */
+/** Who makes the GPU rain: ambient.js registers its emitter here, so this module (which the title's stage loads too)
+ * does not import the race engine's particles. None registered, or none made (headless): the streak cylinder. */
+let rainMaker = null;
+export function setRainMaker(make) { rainMaker = make; }
+
 function rain(scene) {
-  const drops = rainEmitter();
+  const drops = rainMaker?.() ?? null;
   if (drops) { scene.add(drops); return; }
   const t = disposable(canvasTexture(256, 256, (c, w, h) => { c.clearRect(0, 0, w, h); let s = 3; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; for (let i = 0; i < 90; i++) { const x = nx() * w, y = nx() * h, l = 20 + nx() * 40; c.fillStyle = 'rgba(220,230,240,' + (0.25 + nx() * 0.4).toFixed(2) + ')'; c.fillRect(x, y, 1, l); if (y + l > h) c.fillRect(x, 0, 1, y + l - h); } }));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 3);

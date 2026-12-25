@@ -29,7 +29,7 @@
 // Nothing here runs on the game server: it builds its circuits without decor
 // (`decor: false`), and without a DOM gpuparticles.js builds no emitter, so
 // every function below returns early. The simulation never reads this module.
-import { pickClimate } from './climate.js';
+import { pickClimate, setRainMaker } from './climate.js';
 import { createEmitter, particleRng, particlesLive, updateParticles } from './gpuparticles.js';
 import { G, disposable, getPoly } from './state.js';
 import { anchorsOf, crowdZones } from './decor/anchors.js';
@@ -183,6 +183,7 @@ export function rainEmitter() {
   if (e) { e.name = 'rain'; disposable(e.material); }
   return e;
 }
+setRainMaker(rainEmitter);
 
 /** What `scene`'s ambient emitters hold: { instances, draws, systems: { name: count } } for the ambient ones, and the same for the celebration. */
 export function ambientStats(scene = G.scene) {
