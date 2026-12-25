@@ -171,7 +171,7 @@ describe('the shop', () => {
   it('lets a player in a lobby drive a candidate the moment it is bought', async () => {
     const u = await account({ coins: 300, xp: 120 });
     const c = client(srv.port); await c.open;
-    c.send({ t: 'hello', token: u.token }); await c.next(m => m.t === 'welcome');
+    c.send({ t: 'hello', protocol: 4, token: u.token }); await c.next(m => m.t === 'welcome');
     c.send({ t: 'create' }); await c.next(m => m.t === 'room' && m.room.players.length === 1);
     c.send({ t: 'set', charId: 'lucie' });
     expect((await c.next(m => m.t === 'error')).msg).toMatch(/débloqué/);                  // level 2 reached, not bought yet
@@ -304,7 +304,7 @@ describe('the Politibox', () => {
   it('tells the account’s sockets the new balance and inventory', async () => {
     const u = await account({ coins: BOX_PRICE });
     const c = client(srv.port); await c.open;
-    c.send({ t: 'hello', token: u.token }); await c.next(m => m.t === 'welcome');
+    c.send({ t: 'hello', protocol: 4, token: u.token }); await c.next(m => m.t === 'welcome');
     rolls.push(0.01, 0.99999);                               // thierry, the last candidate of the pool
     expect((await post('/api/box/open', {}, u.token)).status).toBe(200);
     const p = await c.next(m => m.t === 'profile');
@@ -350,7 +350,7 @@ describe('the admin’s coin grant', () => {
   it('credits the account and shows the balance on its socket at once', async () => {
     const token = await adminToken(); const u = await account();
     const c = client(srv.port); await c.open;
-    c.send({ t: 'hello', token: u.token }); await c.next(m => m.t === 'welcome');
+    c.send({ t: 'hello', protocol: 4, token: u.token }); await c.next(m => m.t === 'welcome');
     const r = await post('/api/admin/coins', { id: u.id, amount: 1000 }, token);
     expect(r.status).toBe(200);
     expect(await r.json()).toEqual({ user: { id: u.id, name: u.name, coins: 1000 } });

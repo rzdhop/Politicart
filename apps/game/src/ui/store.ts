@@ -426,6 +426,7 @@ onTransition((to: string, from: string) => {
   if (to === 'results' && from === 'race' && soloRace) reportSoloRace();
 });
 
+net.onProtocol(noteServerProtocol);   // at every welcome: a tab that outlived a deploy learns it here, not only at page load
 net.onNet((view: NetView) => {
   set({ net: view });
   // The lobby's circuit is built ahead while the players get ready (prebuild.js, DEC-055); the race itself keys on the seed.

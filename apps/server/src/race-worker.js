@@ -52,7 +52,7 @@ import { applyGodCommand } from '../../game/src/engine/godcmd.js';
 import { goalsCount } from '../../game/src/engine/goals.js';
 import { useItem } from '../../game/src/engine/items.js';
 import { getState, resetMachine } from '../../game/src/engine/machine.js';
-import { encodeKartPrivate, encodeSnapshot, markTeleports } from '../../game/src/engine/netstate.js';
+import { encodeKartPrivate, encodeSnapshot, markTeleports, thinSnapshot } from '../../game/src/engine/netstate.js';
 import { usePower } from '../../game/src/engine/powers.js';
 import { encodeVfx } from '../../game/src/engine/netstate.js';
 import { setVfxSink } from '../../game/src/engine/vfx.js';
@@ -86,11 +86,13 @@ startField(roster.map(s => ({ def: CHARACTERS.find(c => c.id === s.charId), isAI
 // No kart's mesh is posed here (wheels, lean, the pilot's hands): nobody looks, and nothing in the race reads it.
 G.framePose = true;
 
+const thin = {}; let whole = true;   // what the snapshots already sent hold, and whether the next one must be whole
 const humans = new Map();        // slot -> { c, item, power, usedItem, usedPower, ev, fx, seq, q, ack, n, live, afk, afkTicks, afkAtLine }
 /** Seat a human at grid slot `slot`: their controls drive that kart. */
 function seat(slot) {
   const h = { c: IDLE, item: 0, power: 0, usedItem: 0, usedPower: 0, ev: [], fx: [], seq: 0, q: [], ack: 0, n: 0, live: 0, afk: false, afkTicks: 0, afkAtLine: null };
   humans.set(slot, h);
+  whole = true;                    // their first snapshot must be whole (netstate.js thinSnapshot)
   G.karts[slot].ctrl = () => h.c;
 }
 roster.forEach((s, slot) => { if (!s.isAI) seat(slot); });
@@ -204,7 +206,8 @@ function step() {
       per[slot] = { ev: h.ev, fx: h.fx, ...(h.afk ? { afk: 1 } : h.n ? { ack: h.ack, n: h.n } : {}), me: encodeKartPrivate(G.karts[slot]) };
       h.ev = []; h.fx = [];
     }
-    parentPort.postMessage({ t: 'snap', s: JSON.stringify(encodeSnapshot(G, tick)), per, fx: raceFx, vfx: raceVfx });
+    parentPort.postMessage({ t: 'snap', s: JSON.stringify(thinSnapshot(thin, encodeSnapshot(G, tick), whole)), per, fx: raceFx, vfx: raceVfx });
+    whole = false;
     raceFx = []; raceVfx = [];
   }
   if (raceOver() || G.time > raceCap()) { finish(); return false; }

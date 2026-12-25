@@ -68,7 +68,9 @@ const MIME = {
 
 // 2 since DEC-049: the race start message carries the seed, and a client refuses one without it.
 // 3 since DEC-052: inputs are numbered, a player's snapshot carries ack/n/me, HUD-only kart fields travel in me alone.
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
+/** What a page built for another protocol is told; every version of the client shows an error's text. */
+const STALE = 'Nouvelle version du jeu : rechargez la page.';
 /** A socket with more than this queued unsent is not sent snapshots until it drains (DEC-052): the next one supersedes the skipped. */
 export const MAX_BUFFERED = 64 * 1024;
 /** A socket with more than this queued unsent is closed: it is not reading. */
@@ -409,6 +411,10 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
 
   const handlers = {
     hello: async (c, m) => {
+      // A page built for another protocol (a tab that outlived a deploy; pages older than protocol 4 send none):
+      // it may sit in no room, where it would understand nothing it is sent. Every version shows this error.
+      c.stale = m.protocol !== PROTOCOL;
+      if (c.stale) { if (c.code) { leaveRoom(c); send(c.id, { t: 'room', room: null }); } fail(c.id, STALE); }
       const user = typeof m.token === 'string' && m.token ? await store.sessionUser(m.token) : null;
       if (!user) c.name = typeof m.name === 'string' ? cleanName(m.name) : c.name;
       else store.touchSeen(user.id).catch(console.error);
@@ -421,12 +427,14 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       const gift = user && api.giftNotice(user.id); if (gift) notice(c.id, gift);
     },
     create: async (c, m) => {
+      if (c.stale) return fail(c.id, STALE);
       if (!c.user) return fail(c.id, 'Connectez-vous pour créer une salle. Les invité·es peuvent en rejoindre une.');
       const who = await whoOf(c);
       oneRoom(c);
       c.style = m.style; leaveRoom(c); const room = new Room(newCode(new Set(rooms.keys()))); rooms.set(room.code, room); enter(c, room, who);
     },
     join: async (c, m) => {
+      if (c.stale) return fail(c.id, STALE);
       const who = await whoOf(c);
       const room = rooms.get(String(m.code ?? '').toUpperCase().trim()); if (!room) return fail(c.id, 'Aucune salle avec ce code.');
       oneRoom(c);

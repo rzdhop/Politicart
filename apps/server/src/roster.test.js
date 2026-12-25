@@ -466,7 +466,7 @@ describe('the roster over HTTP', () => {
       ws.on('message', on);
     });
     await new Promise(ok => ws.once('open', ok));
-    ws.send(JSON.stringify({ t: 'hello', token: userToken }));
+    ws.send(JSON.stringify({ t: 'hello', protocol: 4, token: userToken }));
     await next(m => m.t === 'welcome');
     ws.send(JSON.stringify({ t: 'create' }));
     await next(m => m.t === 'room');

@@ -45,8 +45,10 @@ export function encodeKart(k) {
   const o = { x: mm(k.pos.x), z: mm(k.pos.z), y: mm(k.y), h: r4(wrap(k.heading)), s: cm(k.speed), idx: k.idx, rk: k.rank };   // a heading is the same a turn round
   put(o, 'st', r4(k.steer)); put(o, 'vy', cm(k.vy)); flag(o, 'air', k.air); flag(o, 'tr', k.trick); put(o, 'rs', r4(k.rampSlope));
   put(o, 'fly', ms(k.fly)); put(o, 'inv', ms(k.invincible)); put(o, 'stun', ms(k.stun)); put(o, 'ph', ms(k.phantom)); put(o, 'b', ms(k.boost));
-  put(o, 'bu', cm(k.bump)); put(o, 'bp', cm(k.bumpPower ?? 1), 1); put(o, 'bs', k.bumpSide || 1, 1); put(o, 'sh', ms(k.shield));
-  flag(o, 'da', k.drift.active); put(o, 'dd', k.drift.dir || 0); put(o, 'dc', cm(k.drift.charge));
+  // A bump's strength and side, and a drift's direction, only while the bump or the drift lasts: nothing reads them
+  // otherwise, and they kept their last value, so they travelled in every snapshot after the first bump.
+  put(o, 'bu', cm(k.bump)); if (k.bump > 0) { put(o, 'bp', cm(k.bumpPower ?? 1), 1); put(o, 'bs', k.bumpSide || 1, 1); } put(o, 'sh', ms(k.shield));
+  flag(o, 'da', k.drift.active); if (k.drift.active) put(o, 'dd', k.drift.dir || 0); put(o, 'dc', cm(k.drift.charge));
   flag(o, 'fin', k.finished); flag(o, 'gd', k.god === true); put(o, 'tp', k.tp || 0);
   Object.assign(o, encodeStatus(k));   // the running statuses, for everyone's auras (DEC-053)
   return o;
@@ -191,6 +193,58 @@ export function encodeSnapshot(G, tick) {
     // [x, z, heading, y], and a 1 at the end for a rider on the ground
     cy: (G.cyclists || []).map(c => (c.fallen > 0 ? [cm(c.x), cm(c.z), cm(c.h), cm(c.y), 1] : [cm(c.x), cm(c.z), cm(c.h), cm(c.y)])),
   };
+}
+
+/**
+ * What a snapshot need not repeat. HELD: the dropped hazards, which obstacles
+ * still stand, the ballot boxes and the coins change a few times a race and
+ * were sent thirty times a second. The roadside riders (`cy`) are scenery,
+ * a third of every snapshot: every CY_EVERY-th snapshot carries them.
+ * Every KEY_EVERY-th snapshot is whole, so a client that missed one (a slow
+ * socket skips snapshots) is wrong for a second at most.
+ */
+const HELD = ['h', 'hs', 'b', 'cn'];
+export const KEY_EVERY = 30, CY_EVERY = 5;
+
+/**
+ * Server side: take out of `snap` what the players already hold, and return
+ * it. `memo` is the race's own (start with `{}`); `whole` asks for a whole
+ * snapshot now (a driver just joined).
+ */
+export function thinSnapshot(memo, snap, whole = false) {
+  const n = memo.n ?? 0, key = whole || n % KEY_EVERY === 0;
+  for (const f of HELD) {
+    const text = JSON.stringify(snap[f]);
+    if (!key && memo[f] === text) delete snap[f]; else memo[f] = text;
+  }
+  // the riders: on their beat, and at once when one falls or gets up, so a hit shows when it happens
+  const down = (snap.cy ?? []).map(c => (c[4] ? 1 : 0)).join('');
+  if (key || n % CY_EVERY === 0 || down !== memo.down) memo.down = down; else delete snap.cy;
+  memo.n = n + 1;
+  return snap;
+}
+
+/**
+ * Client side: put back into `snap` what the server left out, from what this
+ * race's earlier snapshots brought (`held`, start with `{}`). Returns false
+ * for a snapshot that cannot be completed yet: none whole has arrived.
+ *
+ * The riders are drawn one beat late, between the last two positions
+ * received: at 6 to 9 m/s a rider covers a metre and a half between two
+ * beats, and gliding there is smoother than waiting for it. Who is on the
+ * ground comes from the newest beat.
+ */
+export function fillSnapshot(held, snap) {
+  for (const f of HELD) { if (snap[f] !== undefined) held[f] = snap[f]; else snap[f] = held[f]; }
+  if (snap.cy) { held.c0 = held.c1 ?? { tk: snap.tk, cy: snap.cy }; held.c1 = { tk: snap.tk, cy: snap.cy }; }
+  if (HELD.some(f => snap[f] === undefined) || !held.c1) return false;
+  const { c0, c1 } = held, span = c1.tk - c0.tk;
+  if (span <= 0 || c0.cy.length !== c1.cy.length) snap.cy = c1.cy;
+  else {
+    const u = Math.max(0, Math.min(1, (snap.tk - c1.tk) / span));
+    snap.cy = c1.cy.map((b, i) => { const a = c0.cy[i], c = [mix(a[0], b[0], u), mix(a[1], b[1], u), a[2] + wrap(b[2] - a[2]) * u, mix(a[3], b[3], u)]; if (b[4]) c.push(1); return c; });
+  }
+  return true;
 }
 
 const mix = (a = 0, b = 0, t) => a + (b - a) * t;

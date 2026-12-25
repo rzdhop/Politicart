@@ -154,7 +154,7 @@ async function serve(admin) {
   const me = token => fetch(url('/api/me'), { headers: { authorization: 'Bearer ' + token } }).then(r => r.json());
   const welcome = token => new Promise((ok, ko) => {
     const ws = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`);
-    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', token })));
+    ws.on('open', () => ws.send(JSON.stringify({ t: 'hello', protocol: 4, token })));
     ws.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === 'welcome') { ws.close(); ok(m); } });
     ws.on('error', ko);
   });

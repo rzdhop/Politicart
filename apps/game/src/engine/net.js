@@ -22,7 +22,7 @@ let ws = null;
  * are equal). /api/kr gives the server's; a page that finds another number is not the server's build, and looks for a
  * newer one (src/update.js).
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 4;
 
 let view = Object.freeze({ status: 'idle', id: null, room: null, error: null, friends: [], invite: null, notice: null });
 const viewListeners = new Set();
@@ -47,6 +47,8 @@ export function onNet(fn) { viewListeners.add(fn); return () => { viewListeners.
 /** Register the race consumers. Each takes the server's message. */
 export function onRace(fn) { handlers.race = fn; }
 export function onSnap(fn) { handlers.snap = fn; }
+/** fn(server, client): the protocol number the server speaks, at every welcome (a tab that outlived a deploy finds out here). */
+export function onProtocol(fn) { handlers.protocol = fn; }
 export function onResults(fn) { handlers.results = fn; }
 /** A kart joined the race in progress (the admin as a god). */
 export function onKartJoin(fn) { handlers.kartJoin = fn; }
@@ -145,7 +147,7 @@ const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); }
 
 function onMessage(raw) {
   let m; try { m = JSON.parse(typeof raw === 'string' ? raw : String(raw)); } catch { return; }
-  if (m.t === 'welcome') { publish({ id: m.id }); handlers.profile?.(m.profile ?? null, 0, 0, null); if (m.profile) send({ t: 'friends' }); }
+  if (m.t === 'welcome') { handlers.protocol?.(m.protocol, PROTOCOL); publish({ id: m.id }); handlers.profile?.(m.profile ?? null, 0, 0, null); if (m.profile) send({ t: 'friends' }); }
   else if (m.t === 'room') publish({ room: m.room, error: null });
   else if (m.t === 'error') publish({ error: m.msg, notice: null });
   else if (m.t === 'notice') publish({ notice: m.msg, error: null });
@@ -168,7 +170,7 @@ function onMessage(raw) {
 export function connect(url, name, token) {
   pendingName = name ?? pendingName;
   if (token !== undefined) pendingToken = token;
-  const hello = () => send({ t: 'hello', name: pendingName, token: pendingToken || undefined });
+  const hello = () => send({ t: 'hello', name: pendingName, token: pendingToken || undefined, protocol: PROTOCOL });
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) { if (ws.readyState === 1) hello(); return; }
   if (!Transport) { publish({ status: 'closed', error: 'Pas de WebSocket dans ce navigateur.' }); return; }
   publish({ status: 'connecting', error: null });
