@@ -56,13 +56,25 @@ export function updateRanks() {
   sorted.forEach((k, i) => { k.rank = i; });
   // Rubber-banding is measured against the leading human: the only one in solo play.
   const lead = G.karts.reduce((m, o) => (o.isAI ? m : Math.max(m, o.progress)), -Infinity);
-  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : lead - k.progress; k.aiSpeedMul = clamp(1 + gap * 0.55, 0.84, 1.14) + k.skill; }
+  // A kart the AI drives for a driver who went quiet (`away`) gets no help: it used to finish ahead of players who drove.
+  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : lead - k.progress; k.aiSpeedMul = clamp(1 + gap * 0.55, 0.84, k.away ? 1 : 1.14) + k.skill; }
 }
 
 // ---------- A human finishes ----------
-// The arrival toast goes to that driver. The results timer is armed once
-// every human has finished -- in solo play, the moment the player does.
-function onHumanFinish(k) { if (G.karts.every(o => o.isAI || o.finished || o.god)) G.resultsAt = G.time + 5; say(k, 'ARRIVÉE ! ' + ordinal(k.rank + 1)); sfxFor(k, 'finish'); }
+// The arrival toast goes to that driver. The results come 5 s after the last
+// human has finished -- in solo play, the moment the player does -- and at
+// most FINISH_WAIT seconds after the first one: the others are told how long
+// they have, and whoever is still out there then is ranked where they are.
+// Without that limit one player who never finished held the room, and a race
+// thread of the server, until the race's twelve-minute cap.
+export const FINISH_WAIT = 40;
+function onHumanFinish(k) {
+  const all = G.karts.every(o => o.isAI || o.finished || o.god);
+  const first = G.resultsAt === Infinity;
+  G.resultsAt = Math.min(G.resultsAt, G.time + (all ? 5 : FINISH_WAIT));
+  say(k, 'ARRIVÉE ! ' + ordinal(k.rank + 1)); sfxFor(k, 'finish');
+  if (first && !all) for (const o of G.karts) if (!o.isAI && !o.god && !o.finished) say(o, k.def.name.toUpperCase() + ' A FINI — ' + FINISH_WAIT + ' S POUR ARRIVER');
+}
 
 // ---------- Kart physics ----------
 export function updateKart(k, dt) {
@@ -111,7 +123,10 @@ export function updateKart(k, dt) {
     else k.speed = Math.max(k.speed - REVERSE * dt, -baseMax * 0.35);
   }
   else k.speed *= Math.exp(-dt * 0.9);
-  if (!k.air && k.fly <= 0) k.speed -= s.slope * SLOPE_PULL * dt;                        // a climb drags, a descent gives
+  // A climb drags, a descent gives -- along the way the kart FACES: `slope` is the road's, in the lap's direction, so a
+  // kart turned round on a climb is pulled forward (it faces downhill), not pushed up the hill as it was. A kart left
+  // alone under walking pace stays where it is: with no rest at all, a parked kart rolled at a metre a second.
+  if (!k.air && k.fly <= 0 && (inp.throttle > 0 || inp.brake > 0 || Math.abs(k.speed) > REST_SPEED)) k.speed -= s.slope * (Math.sin(k.heading) * s.tx + Math.cos(k.heading) * s.tz) * SLOPE_PULL * dt;
   if (k.speed > maxSpeed) k.speed = lerp(k.speed, maxSpeed, 1 - Math.exp(-dt * 2.5));
   if (k.stun > 0) k.speed *= Math.exp(-dt * STUN_DRAG);
 
@@ -147,16 +162,21 @@ export function updateKart(k, dt) {
     const over = Math.abs(lateral) - limit; const sg = Math.sign(lateral);
     k.pos.x -= sg * over * s.sx; k.pos.z -= sg * over * s.sz;
     const th = Math.atan2(s.tx, s.tz);
-    const ang = Math.min(Math.abs(wrapAngle(moveDir - th)), Math.PI / 2);          // approach angle against the wall
+    // Backing up, the kart travels opposite to its heading and is turned along the wall the way it faces, not swung
+    // round to the lap's direction; and the wall costs it speed as it does going forward (it used to keep its full
+    // reverse speed pressed against a wall, the speedometer reading 47 km/h standing still).
+    const back = k.speed < 0;
+    const ang = Math.min(Math.abs(wrapAngle(moveDir + (back ? Math.PI : 0) - th)), Math.PI / 2);   // approach angle against the wall
     const into = Math.sin(ang);                                                    // the share of the speed that goes into the wall: 0 along it, 1 head-on
-    if (k.speed > 8 && k.fly <= 0) {
+    if (Math.abs(k.speed) > 8 && k.fly <= 0) {
       // the impact, once per contact, by that share: a scrape keeps its speed, a head-on crash loses most of it;
       // then a rub for as long as the kart keeps touching, harder the more it leans in
       if (!(k.wallT > 0)) { k.speed *= 1 - WALL_IMPACT * into; if (into > 0.3) sfxFor(k, 'bump'); }
       else k.speed *= Math.exp(-dt * (WALL_RUB + WALL_LEAN * into));
     }
     k.wallT = WALL_CONTACT;
-    k.heading += wrapAngle(th - k.heading) * (1 - Math.exp(-dt * (WALL_TURN + WALL_TURN * into)));   // turned along the wall, quicker the more head-on
+    const along = back && Math.abs(wrapAngle(th + Math.PI - k.heading)) < Math.abs(wrapAngle(th - k.heading)) ? th + Math.PI : th;
+    k.heading += wrapAngle(along - k.heading) * (1 - Math.exp(-dt * (WALL_TURN + WALL_TURN * into)));   // turned along the wall, quicker the more head-on
     // no mini-turbo is charged against a wall: the charge is lost on contact and held at zero while it lasts; a hard hit ends the drift
     k.drift.charge = 0;
     if (k.drift.active && into > 0.45) k.drift.active = false;
@@ -331,6 +351,8 @@ function unstick(k) {
 export const CREST_SPEED = 22, CREST_DROP = 0.10;
 /** How much a slope pulls on the speed: m/s² per unit of slope. */
 export const SLOPE_PULL = 14;
+/** Under this speed (m/s) with no pedal down, a slope no longer moves the kart: it is parked. */
+export const REST_SPEED = 2;
 
 // ---------- The god kart ----------
 /** How long a god waits for its next item once it has used one, in seconds. */

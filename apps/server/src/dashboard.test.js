@@ -348,7 +348,7 @@ describe('the god seat over the WebSocket (DEC-030)', () => {
     await g.next(x => x.t === 'results');
     await new Promise(r => setTimeout(r, 50));
     expect((await (await get('/api/me', token)).json()).profile).toMatchObject({ xp: xpBefore, coins: coinsBefore, stats: statsBefore });
-    expect((await (await get('/api/me', host.token)).json()).profile).toMatchObject({ xp: expect.any(Number), coins: 45 + 20 + 50, stats: { races: 1, team: 1, teamWins: 1 } });   // second place, the winning team, the first race of the day
+    expect((await (await get('/api/me', host.token)).json()).profile).toMatchObject({ xp: expect.any(Number), coins: 45 + 50, stats: { races: 1, team: 0, solo: 1 } });   // second place, the first race of the day; the only human of the room (the god is no opponent): paid as a solo race, no team bonus
     expect((await (await get('/api/me', host.token)).json()).profile.xp).toBeGreaterThan(0);
     h.close(); m.close(); g.close();
   });

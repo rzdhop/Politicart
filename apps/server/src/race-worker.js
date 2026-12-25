@@ -72,7 +72,9 @@ const MAX_QUEUE = 16;            // controls kept while the clock holds, at most
 const MAX_RACE_TIME = Number(process.env.POLITIKART_MAX_RACE_S) || 12 * 60;
 const raceCap = () => MAX_RACE_TIME * Math.max(1, G.laps / CFG.laps);
 
-const { trackIdx, roster, cast = [], fast, hold = 10_000, idle = 10, seed = 0 } = workerData;
+const { trackIdx, roster, cast = [], fast, hold = 10_000, idle = 20, seed = 0 } = workerData;
+/** The share of a race the AI may drive for a driver before the driver counts as away for the whole of it. */
+const AWAY_SHARE = 0.35;
 const IDLE_TICKS = Math.round(idle * 60);   // quiet for this many race ticks, a driver is away
 const IDLE = Object.freeze({ throttle: false, brake: false, left: false, right: false, drift: false });
 
@@ -115,8 +117,13 @@ parentPort.on('message', m => {
     let pressed = false;
     if (Number.isSafeInteger(m.item) && m.item > h.item) { h.item = m.item; pressed = true; }
     if (Number.isSafeInteger(m.power) && m.power > h.power) { h.power = m.power; pressed = true; }
-    // a control held or a press is the driver driving: the idle clock starts again, and the AI gives the wheel back
-    if (pressed || ctrl.throttle || ctrl.brake || ctrl.left || ctrl.right || ctrl.drift) { h.live = tick; if (h.afk) wake(m.slot, h); }
+    // A control that CHANGES, or a press, is the driver driving: the idle clock starts again, and the AI gives the
+    // wheel back. A control merely held is not: touch mode holds the throttle by itself, so a phone left on a table
+    // (or a key under a weight) drove the whole race along the walls and was paid for it.
+    const was = h.seen;
+    const moved = !was || was.throttle !== ctrl.throttle || was.brake !== ctrl.brake || was.left !== ctrl.left || was.right !== ctrl.right || was.drift !== ctrl.drift;
+    h.seen = ctrl;
+    if (pressed || moved) { h.live = tick; if (h.afk) wake(m.slot, h); }
     if (!Number.isSafeInteger(m.seq)) { h.c = ctrl; return; }       // unnumbered (the tests' drivers): the latest controls drive
     if (m.seq <= h.seq) return;                                     // reordered or repeated
     // the message stands for every tick since the last one received (a frame's ticks share its controls)
@@ -147,12 +154,12 @@ let tick = 0, running = true;
 /** The AI takes the wheel of a driver who went quiet; their kart stays theirs. */
 function sleep(slot, h) {
   const k = G.karts[slot];
-  h.afk = true; k.isAI = true; k.itemTimer = 1;
+  h.afk = true; k.isAI = true; k.away = true; k.itemTimer = 1;
   h.ev.push(['toast', 'PILOTE AUTOMATIQUE']);
 }
 /** The driver is back: their controls drive again from the next tick. */
 function wake(slot, h) {
-  h.afk = false; G.karts[slot].isAI = false;
+  h.afk = false; G.karts[slot].isAI = false; G.karts[slot].away = false;
 }
 const lastPos = [];               // where each kart was after the last tick, for markTeleports
 
@@ -205,7 +212,10 @@ function step() {
 function finish() {
   running = false;
   endRace();
-  const away = slot => { const h = humans.get(slot); return h ? { afk: h.afkAtLine ?? h.afk, afkS: Math.round(h.afkTicks / 60) } : { afk: false, afkS: 0 }; };
+  // Away: the AI held the wheel at the line, or for more than AWAY_SHARE of the race (waking for the last corner
+  // used to be enough to be paid for a race the AI drove).
+  const raced = Math.max(1, G.time * 60);
+  const away = slot => { const h = humans.get(slot); return h ? { afk: (h.afkAtLine ?? h.afk) || h.afkTicks > AWAY_SHARE * raced, afkS: Math.round(h.afkTicks / 60) } : { afk: false, afkS: 0 }; };
   const ranking = G.karts.map((k, slot) => ({
     ...away(slot),
     slot, name: roster[slot].name, charId: roster[slot].charId, team: k.team, isAI: roster[slot].isAI, god: roster[slot].god === true,

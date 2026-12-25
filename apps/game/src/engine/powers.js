@@ -152,7 +152,7 @@ export function applyPower(k, id) {
     else consolation(k, line('power.amendement.none'));
   }
   else if (id === 'megaphone') {
-    const hit = []; for (const o of foesOf(k)) { const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z; const d = Math.hypot(dx, dz); if (d < 22) { const push = (22 - d) * 0.45; o.pos.x += dx / d * push; o.pos.z += dz / d * push; o.speed *= 0.3; if (stunKart(o, 0.9, k)) hit.push(o); } } const n = hit.length;
+    const hit = []; for (const o of foesOf(k)) { const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z; const d = Math.hypot(dx, dz) || 1 /* two karts on one point: 0/0 made the victim's position NaN for the rest of the race */; if (d < 22) { const push = (22 - d) * 0.45; o.pos.x += dx / d * push; o.pos.z += dz / d * push; o.speed *= 0.3; if (stunKart(o, 0.9, k)) hit.push(o); } } const n = hit.length;
     spawnVfx('shockwave', { kart: k, color: 0xf2c14e, r: 22 }); impact(hit, 'impact', 0xf2c14e);   // the sound wave, an event and nothing more (the worker builds no mesh)
     sfxFor(k, 'motion'); tell(k, line('power.megaphone.use', { n, s: plural(n) }), line('power.megaphone.hit', { name }), hit);
   }

@@ -262,6 +262,9 @@ export function slideAlong(k, h, dt) {
       const sg = lean < 0 ? -1 : 1;
       k.heading += wrapAngle(Math.atan2(-nz * sg, nx * sg) - k.heading) * (1 - Math.exp(-dt * SLIDE_RATE));
     }
+    // Backing into it: nothing turns the kart, so it is stopped rather than left pinned at full reverse speed
+    // (47 km/h on the speedometer, standing still, until the rescue put it back on the road).
+    else if (k.speed < 0) k.speed *= Math.exp(-dt * 8 * into);
   }
   return true;
 }

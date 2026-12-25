@@ -186,7 +186,7 @@ describe('a race in a worker', () => {
 
   it('hands a driver who went quiet to the AI, says so in their snapshots and in the ranking', async () => {
     const { room, roster, sent, io, finished } = harness();
-    const race = runRace(room, roster, io, { fast: true, seed: 77 });
+    const race = runRace(room, roster, io, { fast: true, seed: 77, idle: 10 });
     race.input('alice', { seq: 1, c: { throttle: true } });           // one message with the throttle held, then silence: a tab that was hidden
     race.leave('bob');
     const { ranking } = await finished;

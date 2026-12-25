@@ -321,14 +321,17 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   async function award(roster, results, trackIdx, code) {
     const first = results.teams?.[0];
     const trackId = TRACKS[trackIdx]?.id ?? null;
+    // A room with one human in it is a solo race played on the server: it is paid as one (the day's solo caps apply,
+    // no team bonus for a team with no opponent). Paid as a team race, it was a way round every cap.
+    const alone = (results.ranking ?? []).filter(r => !r.isAI && !r.god).length <= 1;
     for (const r of results.ranking ?? []) {
       const slot = roster[r.slot]; const c = slot?.playerId && conns.get(slot.playerId);
       // a driver who left the room, or who was away when their kart crossed the line (race-worker.js `afk`), is not
       // paid for what the AI drove in their kart
       if (!c || !c.user || c.code !== code || r.isAI || r.god || slot.god || r.afk) continue;
       const settled = await settleRace(store, c.user, {
-        rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !!first && first.points > 0 && first.team === r.team,
-        trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: false, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
+        rank: r.rank, field: results.ranking.length, finished: r.finished, teamWon: !alone && !!first && first.points > 0 && first.team === r.team,
+        trackId, bestLap: r.bestLap, time: r.time, charId: slot.charId, solo: alone, pickups: r.pickups ?? 0, goals: r.goals ?? 0,
       }, { now: now(), game: cast.game() });
       if (settled) await updateProfile(settled.after, settled.gain);
     }
