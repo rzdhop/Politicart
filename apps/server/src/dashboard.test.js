@@ -11,7 +11,7 @@ import { WebSocket } from 'ws';
 
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
-import { emptyStats, recordRace, recordSolo } from './dashboard.js';
+import { emptyStats, recordRace, recordSolo, flushStats } from './dashboard.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
 
@@ -178,6 +178,7 @@ describe('rooms, connections and races', () => {
     await recordRace(s, { room, roster, results: { ranking: [{ name: 'A' }], teams: [{ team: 'bleu', points: 10 }] } });
     await recordRace(s, { room, roster, results: { ranking: [], teams: [], error: true } });
     await recordSolo(s);
+    await flushStats(s);                                   // the document is written a few seconds after a change; now, here
     const doc = await s.getDoc('stats');
     expect(doc).toMatchObject({ races: 2, finished: 1, solo: 1, byTrack: { 2: 2 } });
     expect(doc.recent[1]).toMatchObject({ code: 'ABCD', trackIdx: 2, humans: 1, gods: 1, winner: 'A', teams: [{ team: 'bleu', points: 10 }] });
@@ -195,6 +196,7 @@ describe('rooms, connections and races', () => {
       recordRace(s, { room, roster, results, drivers: ['u2', null], startedAt: now - 60_000, now }),
       recordSolo(s, { user: { id: 'u1' }, now }),
     ]);
+    await flushStats(s);                                   // the document is written a few seconds after a change; now, here
     const doc = await s.getDoc('stats');
     expect(doc.races).toBe(2);
     expect(doc.days['2026-12-24']).toEqual({ races: 2, solo: 1, users: ['u1', 'u2'] });

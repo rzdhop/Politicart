@@ -89,12 +89,33 @@ function normaliseStats(s) {
   return out;
 }
 
-// One change of the document at a time: two races that end together are both counted.
-let writes = Promise.resolve();
-function change(store, edit) {
-  const p = writes.then(async () => { const s = normaliseStats(await store.getDoc(DOC)); edit(s); await store.putDoc(DOC, s); });
-  writes = p.catch(() => {});
-  return p;
+// The document lives in memory and is written a few seconds after it last changed (FLUSH_MS), once for all the
+// races that ended meanwhile. Written whole at every race, solo ones included, it weighed up to 1.5 MB each time:
+// megabytes to the database per race, and its serialisation on the thread that answers everyone.
+// One server process owns the document; a crash loses at most FLUSH_MS of counters, never an account.
+const FLUSH_MS = 15_000;
+const held = new WeakMap();        // store -> { doc: Promise<stats>, dirty, timer }
+function holderOf(store) {
+  let h = held.get(store);
+  if (!h) { h = { doc: Promise.resolve(store.getDoc(DOC)).then(normaliseStats), dirty: false, timer: null }; held.set(store, h); }
+  return h;
+}
+/** The stats as they stand, changes not yet written included. */
+export const statsOf = store => holderOf(store).doc;
+/** Write the stats now if they changed since the last write (a stop, a test). */
+export async function flushStats(store) {
+  const h = held.get(store); if (!h) return;
+  if (h.timer) { clearTimeout(h.timer); h.timer = null; }
+  if (!h.dirty) return;
+  h.dirty = false;
+  try { await store.putDoc(DOC, await h.doc); }
+  catch (e) { h.dirty = true; throw e; }
+}
+async function change(store, edit) {
+  const h = holderOf(store);
+  edit(await h.doc);               // nothing is awaited between the read and the edit: two races that end together are both counted
+  h.dirty = true;
+  if (!h.timer) { h.timer = setTimeout(() => { h.timer = null; flushStats(store).catch(e => console.error('stats not written:', e.message)); }, FLUSH_MS); h.timer.unref?.(); }
 }
 
 /** The line of `at`'s UTC day in `s.days`, created on demand; the oldest days fall off. */
@@ -197,7 +218,7 @@ export function dashboardApi(store, { requireAdmin, live, onProfile = () => {}, 
 
   const routes = {
     'GET /api/admin/stats': async (_req, res) => {
-      const [users, raw] = await Promise.all([store.listUsers({ limit: 100_000 }), store.getDoc(DOC)]);
+      const [users, raw] = await Promise.all([store.listUsers({ limit: 100_000 }), statsOf(store)]);
       const conns = live.connections(), rooms = live.rooms(); const now = Date.now();
       const onlineIds = new Set(conns.map(c => c.userId).filter(Boolean));
       const stats = normaliseStats(raw);
@@ -230,7 +251,7 @@ export function dashboardApi(store, { requireAdmin, live, onProfile = () => {}, 
     'GET /api/admin/user': async (_req, res, url) => {
       const uid = id(url.searchParams.get('id')); const user = uid ? await store.user(uid) : null;
       if (!user) return reply(res, 404, { error: 'Aucun compte avec cet identifiant.' });
-      const stats = normaliseStats(await store.getDoc(DOC));
+      const stats = await statsOf(store);
       reply(res, 200, {
         user: { ...describe(user, live.connections()), admin: isAdmin(user) || undefined },
         owned: isAdmin(user) ? EVERYTHING : cleanOwned(user.owned), stats: accountStats(user.stats),
@@ -239,7 +260,7 @@ export function dashboardApi(store, { requireAdmin, live, onProfile = () => {}, 
     },
     'GET /api/admin/race': async (_req, res, url) => {
       const rid = id(url.searchParams.get('id'));
-      const race = rid ? normaliseStats(await store.getDoc(DOC)).recent.find(r => r.id === rid) : null;
+      const race = rid ? (await statsOf(store)).recent.find(r => r.id === rid) : null;
       if (!race) return reply(res, 404, { error: 'Cette course n’est plus en mémoire.' });
       reply(res, 200, { race });
     },

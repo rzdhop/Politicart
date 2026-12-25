@@ -23,6 +23,7 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { adminConfig, ensureAdmin } from './admin.js';
+import { flushStats } from './dashboard.js';
 import { runRace } from './race.js';
 import { startServer } from './server.js';
 import { openStore } from './store.js';
@@ -61,7 +62,7 @@ const stop = () => {
   if (stopping) process.exit(0);
   stopping = true;
   setTimeout(() => process.exit(0), drainMs + 5000).unref();
-  srv.close({ drainMs }).then(() => store.close()).catch(e => console.error('stop failed:', e)).finally(() => process.exit(0));
+  srv.close({ drainMs }).then(() => flushStats(store)).then(() => store.close()).catch(e => console.error('stop failed:', e)).finally(() => process.exit(0));
 };
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
