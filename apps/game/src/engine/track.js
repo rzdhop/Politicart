@@ -39,6 +39,7 @@ import { buildBallotBoxes } from './ballotbox.js';
 import { buildCoins } from './coins.js';
 import { EMBANK, GROUND_CELLS, GROUND_SIZE, LAYOUT_SCALE, PAVEMENT, STILL, TERRAIN_REACH, nOf, setDecorScale, setTerrain, shapeGround, still, terrainFlat, terrainY, yAt } from './decor/context.js';
 import { buildAmbient } from './ambient.js';
+import { buildStreetWall } from './decor/streetwall.js';
 import { crowdZones } from './decor/anchors.js';
 import { BUILDERS, DECOR_SURFACES, decorIdOf, decorState, loadDecor } from './decor/index.js';
 import { flushInstanced, resetInstanced } from './decor/instanced.js';
@@ -529,6 +530,8 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   if (themed && typeof themed.next === 'function') for (const _ of themed) yield TRACK_PHASES[6];   // a generator builder yields between its sections
   for (const _ of spreadDecor(decor, world, S)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];   // the repeated props' batches, placed like small decor (decor/instanced.js)
+  // the street walls: painted house fronts along the stretches the circuit's own decor left empty (decor/streetwall.js, both tiers)
+  for (const _ of buildStreetWall(world, track, layout)) yield TRACK_PHASES[6];
   // the roadside's dressing reads what now stands (decor/roadside.js, "détaillés" only); its own batches are made by a second flush
   for (const _ of dressRoadside(world, track, layout)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];

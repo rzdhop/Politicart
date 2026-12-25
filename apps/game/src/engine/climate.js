@@ -166,6 +166,20 @@ const mixDeg = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
 /** A glow that follows the night (a lamp's, a headlight's): its material's opacity is its own times the night's strength. */
 export function nightGlow(mesh) { G.weather?.glows.push({ mesh, base: mesh.material.opacity }); return mesh; }
 
+/**
+ * A material that glows after dark (a street wall's lit windows): its
+ * emissiveIntensity is `base` times the night's strength, from now on. The
+ * decor registers it while the circuit is built -- before the climate is
+ * applied, or after it in a streamed race -- so it is set at once to the
+ * night of this instant (a material kept for the session comes back with the
+ * last race's value).
+ */
+export function nightMaterial(mat, base = 1) {
+  if (!G.nightMats.some(m => m.mat === mat)) G.nightMats.push({ mat, base });
+  mat.emissiveIntensity = base * (G.weather && G.weather.frames ? G.weather.night : 0);
+  return mat;
+}
+
 /** How dark and how smooth the rain makes the ground at its wettest (a share of the dry colour, and the roughness it reaches). */
 export const WET_SHADE = 0.78, WET_ROUGHNESS = 0.42;
 
@@ -206,6 +220,7 @@ export function updateWeather(t) {
   const shown = Math.round(mix(a.clouds.count, b.clouds.count, k));
   for (let i = 0; i < w.clouds.list.length; i++) w.clouds.list[i].visible = i < shown;
   // the night's glows (a glow hidden at the start is drawn through its first frames, so its program is compiled before the race)
+  for (const m of G.nightMats) m.mat.emissiveIntensity = m.base * s.night;
   for (const g of w.glows) { g.mesh.material.opacity = g.base * s.night; if (g.mesh.name !== 'headlights') g.mesh.visible = s.night > 0.004 || !primed; }
   // the rain, and what it does to the ground
   if (w.rain3d) w.rain3d.set(s.rain, !primed);

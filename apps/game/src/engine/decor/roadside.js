@@ -22,6 +22,7 @@ import { G, getPoly } from '../state.js';
 import { pick, rand } from '../util.js';
 import { PAVEMENT, atSea, yAt } from './context.js';
 import { batch, perBuild } from './life.js';
+import { wallAt } from './streetwall.js';
 import { treeAt } from './trees.js';
 
 // ---------- What stands where ----------
@@ -167,6 +168,7 @@ export function* dressRoadside(world, track, layout) {
       const s = G.samples[i], lat = (s.hw + rand(lo, hi)) * sg, along = lo === hi ? 0 : rand(-L.every, L.every);
       const x = s.x + s.sx * lat + s.tx * along, z = s.z + s.sz * lat + s.tz * along;
       if (atSea(x, z)) continue;   // a coast's slope and its water are dressed by the circuit's own builder
+      if (!onPavement && wallAt(i, sg)) continue;   // the street wall stands there (streetwall.js): its houses replace the verge's props
       if (!(onPavement ? grid.clear(x, z, L.r) : grid.free(x, z, L.r))) continue;
       const name = Array.isArray(L.prop) ? pick(L.prop) : L.prop, y = onPavement ? s.y + lat * s.bank + 0.35 : yAt(x, z);
       const towards = Math.atan2(-s.sx * sg, -s.sz * sg), tangent = Math.atan2(-s.tz, s.tx);

@@ -21,7 +21,7 @@ function build(i, opts = {}) {
 describe('the roadside dressing', () => {
   it.each(TRACKS.map((t, i) => [t.id, i]))('lines %s on « détaillés » and leaves « légers » as it was', (_id, i) => {
     const high = build(i), counts = { ...roadsideCount() }, total = Object.values(counts).reduce((a, b) => a + b, 0);
-    expect(total).toBeGreaterThan(900);
+    expect(total).toBeGreaterThan(TRACKS[i].streetwall ? 600 : 900);   // where the street wall stands its houses replace the verge's props (decor/streetwall.js)
     expect(total).toBeLessThan(3600);                       // the budget: a few thousand instanced copies, a few draws per 400 m cell
     // every copy is clear of the road: past its edge, the kerb's posts included
     const roadside = high.userData.world.children.filter(o => o.isInstancedMesh);   // the decor's batches: the urnes and the coins on the road are the scene's own

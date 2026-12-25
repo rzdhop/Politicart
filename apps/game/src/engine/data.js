@@ -239,6 +239,8 @@ export const TRACKS = [
     ] },
   { id: 'versailles', name: 'Versailles — Jardins du Congrès', desc: 'Allées de gravier entre bosquets, fontaines et parterres, château au fond. Le Congrès est réuni, le dérapage est autorisé.',
     ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true, dim: { noon: 0.76 },
+    // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
+    streetwall: { style: 'versailles', floors: [1, 1] },
     points: [[0, -160], [110, -160], [150, -100], [110, -40], [150, 20], [120, 90], [40, 110], [-40, 110], [-120, 90], [-150, 20], [-110, -40], [-150, -100], [-110, -160]],
     scale: 4.5, boxRows: [0.04, 0.12, 0.17, 0.24, 0.30, 0.40, 0.465, 0.58, 0.66, 0.755, 0.80, 0.92, 0.985],
     // a knoll after the line, then two terraces: the allées drop 5 m twice (Latone, then the tapis vert), each with a roller, and climb back before the line
@@ -252,6 +254,8 @@ export const TRACKS = [
   // Tracks are referenced by index (saved stats, the lobby, the server's byTrack), so new ones are appended, never inserted.
   { id: 'montmartre', name: 'Montmartre — La Butte', desc: 'Montée pavée vers le Sacré-Cœur, place du Tertre et ses peintres, funiculaire et terrasses de café. Le Congrès est loin, les pigeons non.',
     ground: 0x6f9a55, sky: [0x86b0e0, 0xf2dcd8], fog: 0xf2dcd8, kerb: [0x24357a, 0xf6f1e4], pavement: 0xcdbf9e, cobble: true,
+    // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
+    streetwall: { style: 'montmartre', floors: [1, 2] },
     points: [[0, -165], [95, -170], [165, -130], [175, -60], [180, 40], [150, 110], [100, 165], [30, 150], [-40, 172], [-120, 160], [-175, 100], [-160, 20], [-175, -80], [-110, -160]],
     scale: 4.5, boxRows: [0.05, 0.13, 0.20, 0.26, 0.33, 0.40, 0.50, 0.57, 0.66, 0.74, 0.82, 0.865, 0.95],
     // the butte: a climb of 24 m in two steep pitches with a landing between, the place du Tertre on top, a descent in steps with two rises on the other side (DEC-050 replaces A-035's ramps in series)
@@ -264,6 +268,8 @@ export const TRACKS = [
     ] },
   { id: 'marseille', name: 'Marseille — Vieux-Port', desc: 'Les quais du Vieux-Port : bateaux, grande roue, Bonne Mère sur sa colline et terrasses de pastis. Rapide le long de l’eau, serré derrière. Le pastis n’est pas un carburant.',
     ground: 0x8aa860, sky: [0x2b7fd6, 0xcfe9fb], fog: 0xcfe9fb, kerb: [0x2a7fd4, 0xf6f1e4], pavement: 0xd8c9a3,
+    // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
+    streetwall: { style: 'marseille', floors: [1, 2] },
     points: [[0, -170], [110, -168], [172, -125], [178, -40], [165, 50], [175, 120], [110, 168], [30, 140], [-50, 170], [-120, 150], [-170, 95], [-140, 30], [-175, -50], [-120, -150]],
     scale: 4.5, boxRows: [0.05, 0.17, 0.215, 0.31, 0.37, 0.44, 0.52, 0.61, 0.67, 0.74, 0.83, 0.88, 0.96],
     // flat along the quays but for one hump, then the back half climbs 18 m in two pitches to the Corniche, banked along the sea, in the mistral, and drops back to the port over a last rise
