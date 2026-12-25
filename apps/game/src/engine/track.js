@@ -432,7 +432,7 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const total = curve.getLength(), step = total / N;
   shapeSamples(samples, layout.features, step);
   G.samples = samples; G.N = N; G.trackLength = total;
-  setTerrain(samples, (track.hills || []).map(([x, z, r, h]) => [x * S, z * S, r, h]));
+  setTerrain(samples, (track.hills || []).map(([x, z, r, h]) => [x * S, z * S, r, h]), track.coast ? { ...track.coast, edge: track.coast.edge * S } : null);
 
   // road surface (asphalt, gravel or cobbles; the texture tiles every `period` metres), as wide as each sample says, with its relief and wear maps
   const roadSurf = surface(roadKindOf(track)), roadTex = roadSurf.map, period = track.gravel ? 10 : track.cobble ? 8 : 20;
