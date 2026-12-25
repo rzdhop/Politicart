@@ -445,7 +445,9 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); rg.setIndex(idx); rg.computeVertexNormals();
   // the cobbles are tinted down: the pale stones would otherwise wash out next to the pavement
   const ribbons = ribbonChunks();
-  ribbons.lay('road', rg, disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide })), RS);
+  const roadMat = disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide }));
+  G.wetMats.push({ mat: roadMat, color: roadMat.color.getHex(), roughness: roadMat.roughness });   // the rain darkens and smooths it (climate.js updateWeather)
+  ribbons.lay('road', rg, roadMat, RS);
   ribbons.flush(scene, N);
   yield TRACK_PHASES[1];
 

@@ -15,11 +15,13 @@
 //   climates:  the climate ids this circuit allows (a later stage applies them)
 //   profile:   [[f, y], ...] elevation control points, f in [0, 1) ascending
 //              with f = 0 first; the lap closes on the first point at f = 1
+import { weatherPlan } from './weather.js';
 import { SALT_LAYOUT, derive, makeRng } from './seed.js';
 
 /**
  * The layout of a race on `track` from its `seed`:
- * `{ seed, name, variant, features, climate, cyclists }`. The same seed gives
+ * `{ seed, name, variant, features, climate, cyclists, weather }` (`climate` is
+ * the sky at the start, `weather` its changes during the race). The same seed gives
  * the same layout on every side; a track without variants gives its skeleton.
  */
 export function chooseLayout(track, seed = 0) {
@@ -30,7 +32,9 @@ export function chooseLayout(track, seed = 0) {
   const cy = track.cyclists || { min: 12, max: 12 };
   const cyclists = cy.min + rng.int(Math.max(0, cy.max - cy.min) + 1);
   const climate = track.climates?.length ? rng.pick(track.climates) : null;
-  return { seed: seed >>> 0, name: v?.name ?? '', variant, features: [...(track.features || []), ...(v?.features || [])], climate, cyclists };
+  // the weather's changes during the race come from a stream of their own (weather.js): this one is not touched
+  const weather = weatherPlan(seed >>> 0, track, climate);
+  return { seed: seed >>> 0, name: v?.name ?? '', variant, features: [...(track.features || []), ...(v?.features || [])], climate, cyclists, weather };
 }
 
 /** The variants' names, in the track's order (the circuits screen lists them). */

@@ -35,7 +35,7 @@ describe('chooseLayout', () => {
 
   it('gives a track without variants its skeleton, and defaults for the rest', () => {
     const bare = { features: [{ t: 'pad', f: 0.1 }] };
-    expect(chooseLayout(bare, 5)).toEqual({ seed: 5, name: '', variant: -1, features: bare.features, climate: null, cyclists: 12 });
+    expect(chooseLayout(bare, 5)).toEqual({ seed: 5, name: '', variant: -1, features: bare.features, climate: null, cyclists: 12, weather: { keys: [{ t: 0, climate: 'noon' }], needs: { night: false, rain: false } } });   // no climates: a steady noon
   });
 
   it('names the variants and finds a seed for each', () => {

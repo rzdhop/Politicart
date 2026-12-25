@@ -22,12 +22,20 @@
 //   DOM is touched, and the glows are plain meshes the server never sees.
 // - What it allocates per race is registered with disposable(), so
 //   race.js disposeScene frees it with the scene.
+// - The weather changes during a race (owner decision D14, weather.js):
+//   applyClimate builds everything the race's plan will show -- the lamps'
+//   glow and the rain at zero strength when the race reaches night or rain
+//   later -- and updateWeather(t) only writes colours, intensities, opacities
+//   and uniforms on those objects. Nothing is built, no texture uploaded, no
+//   light added and no shader define changed after the build, so a change of
+//   weather compiles nothing.
 import * as THREE from './three.js';
 
 import { mergeByMaterial } from './geo.js';
 import { canvasTexture } from './primitives.js';
 import { G, SHADOWS, disposable } from './state.js';
-import { hex, rand } from './util.js';
+import { rand } from './util.js';
+import { planOfKeys, steadyPlan, weatherAt } from './weather.js';
 
 /** The sun's distance from the followed kart, the legacy (120, 200, 80) offset's length. */
 const SUN_RANGE = 246.6;
@@ -91,33 +99,117 @@ export function sunOffset(sun) {
 }
 
 /**
+ * The test-only capture switch: `?weathercapture=1` in the page's URL lets a
+ * capture script set `window.__weather = { keys, t }` before a race: `keys`
+ * (weather.js keys, optional) replace the race's plan, and `t` (optional,
+ * seconds) holds the sky at that instant of it whatever the race clock says,
+ * so a screenshot on a software rasteriser shows a chosen moment of a chosen
+ * change. Nothing in the game links to it or sets it.
+ */
+const CAPTURE = typeof location !== 'undefined' && /(?:^|[?&])weathercapture=1(?:&|$)/.test(location.search || '');
+const captured = () => (CAPTURE && typeof window !== 'undefined' && window.__weather) || null;
+/** The plan a race built here follows: its layout's (layout.js), or none that changes. */
+const planOf = id => (Array.isArray(captured()?.keys) ? planOfKeys(captured().keys) : G.layout?.weather && G.layout.climate === id ? G.layout.weather : steadyPlan(id));
+
+/**
  * Light `scene` for a climate and hang its sky on it: the three lights
  * (the sun with the race's shadow setup), the dome, the disc, the clouds,
- * at night the lamps' glow (from the heads the decor registered in G.lamps,
- * so call it after buildTrack), under an overcast sky the rain. Sets G.sun,
- * G.sunOffset (updateCamera keeps the sun that far from the point its shadow box is aimed at, aimSun) and
- * G.climate. Returns { sun, id, preset }. An unknown id is noon.
+ * the lamps' glow (from the heads the decor registered in G.lamps, so call
+ * it after buildTrack) and the rain, for a race whose weather shows them at
+ * any time. `plan` is the race's weather (weather.js): the scene is built
+ * for all of it and shows its start; updateWeather moves it along. Sets
+ * G.sun, G.sunOffset (updateCamera keeps the sun that far from the point
+ * its shadow box is aimed at, aimSun), G.climate (the preset at the start,
+ * with `lampsOn` and `rain` true when the plan ever needs them: what to
+ * build) and G.weather (the live state). Returns { sun, id, preset }. An
+ * unknown id is noon.
  */
 /** The presets' intensities are r128's legacy units: r155+ wants them times pi for the same picture. */
 export const LEGACY = Math.PI;
-export function applyClimate(scene, track, climateId = pickClimate(track)) {
+export function applyClimate(scene, track, climateId = pickClimate(track), plan = planOf(CLIMATES[climateId] ? climateId : 'noon')) {
   const id = CLIMATES[climateId] ? climateId : 'noon', c = CLIMATES[id];
+  const all = plan.keys.map(k => CLIMATES[k.climate] ?? CLIMATES.noon);
   scene.background = new THREE.Color(c.fog.color); scene.fog = new THREE.Fog(c.fog.color, c.fog.near, c.fog.far);
   // A circuit of pale surfaces (Versailles' raked gravel and lawns) burns out under a preset tuned on asphalt:
   // `track.dim[id]` scales the three lights of that climate there, and leaves the sky and the fog alone.
   const dim = track?.dim?.[id] ?? 1;
-  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim * LEGACY));
-  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim * LEGACY));
+  const hemi = new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim * LEGACY); scene.add(hemi);
+  const ambient = new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim * LEGACY); scene.add(ambient);
   const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity * dim * LEGACY), off = sunOffset(c.sun);
   sun.position.set(off.x, off.y, off.z); scene.add(sun); scene.add(sun.target);
   sun.castShadow = SHADOWS(); sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP); const sc = sun.shadow.camera; sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 10; sc.far = 500; sun.shadow.bias = -0.0006;
-  G.sun = sun; G.sunOffset = off; G.climate = { id, ...c };
-  skyDome(scene, c);
-  if (c.disc) { const d = new THREE.Mesh(new THREE.SphereGeometry(c.disc.r, 16, 16), disposable(new THREE.MeshBasicMaterial({ color: c.disc.color, fog: false }))); d.position.set(off.x, off.y, off.z).multiplyScalar(700 / SUN_RANGE); d.name = 'disc'; scene.add(d); }
-  clouds(scene, c.clouds);
+  G.sun = sun; G.sunOffset = off; G.climate = { id, ...c, lampsOn: plan.needs.night, rain: plan.needs.rain };
+  const sky = skyDome(scene, c);
+  // one disc for the race, the largest any of its skies shows (scaled down, to nothing under an overcast one)
+  const discR = Math.max(0, ...all.map(x => x.disc?.r ?? 0));
+  let disc = null;
+  if (discR > 0) { disc = new THREE.Mesh(new THREE.SphereGeometry(discR, 16, 16), disposable(new THREE.MeshBasicMaterial({ color: (c.disc ?? all.find(x => x.disc).disc).color, fog: false }))); disc.name = 'disc'; scene.add(disc); }
+  const puffs = clouds(scene, { ...c.clouds, count: Math.max(...all.map(x => x.clouds.count)) });
+  G.weather = {
+    plan, track, a: null, b: null, k: -1, night: plan.needs.night ? 1 : 0, rain: plan.needs.rain ? 1 : 0, wet: -1, frames: 0, settled: false,
+    hemi, ambient, sun, sky, disc, discR, clouds: puffs, glows: [], rain3d: null,
+  };
   lightLamps(scene);
-  if (c.rain) rain(scene);
+  if (plan.needs.rain) G.weather.rain3d = rain(scene);
+  updateWeather(0);
   return { sun, id, preset: c };
+}
+
+// ---------- The weather, moved along the race clock ----------
+const C1 = new THREE.Color(), C2 = new THREE.Color();
+/** `target` becomes the colour `k` of the way from hex `a` to hex `b`. */
+const mixHex = (target, a, b, k) => (k <= 0 || a === b ? target.setHex(a) : target.copy(C1.setHex(a)).lerp(C2.setHex(b), k));
+const mix = (a, b, k) => a + (b - a) * k;
+/** An angle `k` of the way from `a` to `b` degrees, the short way round. */
+const mixDeg = (a, b, k) => a + ((((b - a) % 360) + 540) % 360 - 180) * k;
+
+/** A glow that follows the night (a lamp's, a headlight's): its material's opacity is its own times the night's strength. */
+export function nightGlow(mesh) { G.weather?.glows.push({ mesh, base: mesh.material.opacity }); return mesh; }
+
+/** How dark and how smooth the rain makes the ground at its wettest (a share of the dry colour, and the roughness it reaches). */
+export const WET_SHADE = 0.78, WET_ROUGHNESS = 0.42;
+
+/**
+ * Show the weather of race time `t` (seconds; G.time) on the scene
+ * applyClimate built. Outside a change, and once the road has dried, it
+ * returns at once; during one it writes about forty numbers. It builds
+ * nothing.
+ */
+export function updateWeather(t) {
+  const w = G.weather; if (!w) return;
+  const hold = CAPTURE ? Number(captured()?.t) : NaN;
+  const s = weatherAt(w.plan, Number.isFinite(hold) ? hold : t), primed = w.frames >= 3;
+  if (w.settled && s.a === w.a && s.b === w.b && s.k === w.k && s.wet === w.wet) return;
+  // settled once a pass has run after the priming frames: that pass hides what the start does not show
+  w.frames++; w.settled = primed; w.a = s.a; w.b = s.b; w.k = s.k; w.night = s.night; w.rain = s.rain; w.wet = s.wet;
+  const a = CLIMATES[s.a] ?? CLIMATES.noon, b = CLIMATES[s.b] ?? CLIMATES.noon, k = s.k;
+  const dim = mix(w.track?.dim?.[s.a] ?? 1, w.track?.dim?.[s.b] ?? 1, k) * LEGACY;
+  // the three lights: the same objects for the whole race
+  mixHex(w.hemi.color, a.hemi[0], b.hemi[0], k); mixHex(w.hemi.groundColor, a.hemi[1], b.hemi[1], k); w.hemi.intensity = mix(a.hemi[2], b.hemi[2], k) * dim;
+  mixHex(w.ambient.color, a.ambient[0], b.ambient[0], k); w.ambient.intensity = mix(a.ambient[1], b.ambient[1], k) * dim;
+  mixHex(w.sun.color, a.sun.color, b.sun.color, k); w.sun.intensity = mix(a.sun.intensity, b.sun.intensity, k) * dim;
+  const off = sunOffset({ elevation: mix(a.sun.elevation, b.sun.elevation, k), azimuth: mixDeg(a.sun.azimuth, b.sun.azimuth, k) });
+  if (G.sunOffset) { G.sunOffset.x = off.x; G.sunOffset.y = off.y; G.sunOffset.z = off.z; }
+  // the air
+  const scene = G.scene ?? w.sun.parent;
+  if (scene?.fog) { mixHex(scene.fog.color, a.fog.color, b.fog.color, k); scene.fog.near = mix(a.fog.near, b.fog.near, k); scene.fog.far = mix(a.fog.far, b.fog.far, k); if (scene.background?.isColor) scene.background.copy(scene.fog.color); }
+  // the sky
+  const u = w.sky.material.uniforms;
+  mixHex(u.uTop.value, a.sky[0], b.sky[0], k); mixHex(u.uMid.value, a.sky[1], b.sky[1], k); mixHex(u.uHorizon.value, a.sky[2], b.sky[2], k);
+  u.uStars.value = mix(a.stars ? 1 : 0, b.stars ? 1 : 0, k);
+  if (w.disc) {
+    const da = a.disc, db = b.disc, r = mix(da?.r ?? 0, db?.r ?? 0, k);
+    w.disc.visible = r > 0.05;
+    if (w.disc.visible) { mixHex(w.disc.material.color, (da ?? db).color, (db ?? da).color, k); w.disc.scale.setScalar(r / w.discR); w.disc.position.set(off.x, off.y, off.z).multiplyScalar(700 / SUN_RANGE); }
+  }
+  mixHex(w.clouds.material.color, a.clouds.tint, b.clouds.tint, k); w.clouds.material.opacity = mix(a.clouds.opacity, b.clouds.opacity, k);
+  const shown = Math.round(mix(a.clouds.count, b.clouds.count, k));
+  for (let i = 0; i < w.clouds.list.length; i++) w.clouds.list[i].visible = i < shown;
+  // the night's glows (a glow hidden at the start is drawn through its first frames, so its program is compiled before the race)
+  for (const g of w.glows) { g.mesh.material.opacity = g.base * s.night; if (g.mesh.name !== 'headlights') g.mesh.visible = s.night > 0.004 || !primed; }
+  // the rain, and what it does to the ground
+  if (w.rain3d) w.rain3d.set(s.rain, !primed);
+  for (const m of G.wetMats) { m.mat.color.setHex(m.color).multiplyScalar(1 - (1 - WET_SHADE) * s.wet); m.mat.roughness = mix(m.roughness, WET_ROUGHNESS, s.wet); }
 }
 
 // ---------- The sky ----------
@@ -127,27 +219,45 @@ export function applyClimate(scene, track, climateId = pickClimate(track)) {
  * The race camera's far plane (render.js) reaches its far side from the loop.
  */
 export const SKY_RADIUS = 1650;
+let STARS = null;
+/** The stars: white dots on black, in the upper half of the dome; one texture for the session, shown by the dome's uStars. */
+const starMap = () => STARS || (STARS = canvasTexture(512, 256, (ctx, w, h) => {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, w, h);
+  let s = 7; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+  for (let i = 0; i < 320; i++) { const a = 0.35 + nx() * 0.65; ctx.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; ctx.fillRect(nx() * w, nx() * h * 0.55, nx() < 0.15 ? 2 : 1, 1); }
+}));
+/**
+ * The dome: a gradient of three colours (top, then `mid` at 45 % of the way
+ * down, then the horizon from 80 %) computed in its shader from uniforms, so
+ * a change of weather uploads no texture; the stars come from one map of the
+ * session, times uStars. The colours are written unconverted, as the race's
+ * pipeline does everywhere (DEC-043).
+ */
 function skyDome(scene, c) {
-  const [top, mid, horizon] = c.sky.map(hex);
-  const t = disposable(canvasTexture(c.stars ? 512 : 16, 256, (ctx, w, h) => {
-    const gr = ctx.createLinearGradient(0, 0, 0, h); gr.addColorStop(0, top); gr.addColorStop(0.45, mid); gr.addColorStop(0.8, horizon); gr.addColorStop(1, horizon);
-    ctx.fillStyle = gr; ctx.fillRect(0, 0, w, h);
-    if (c.stars) { let s = 7; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; for (let i = 0; i < 320; i++) { const a = 0.35 + nx() * 0.65; ctx.fillStyle = 'rgba(255,255,255,' + a.toFixed(2) + ')'; ctx.fillRect(nx() * w, nx() * h * 0.55, nx() < 0.15 ? 2 : 1, 1); } }
+  const mat = disposable(new THREE.ShaderMaterial({
+    uniforms: { uTop: { value: new THREE.Color(c.sky[0]) }, uMid: { value: new THREE.Color(c.sky[1]) }, uHorizon: { value: new THREE.Color(c.sky[2]) }, uStars: { value: c.stars ? 1 : 0 }, uStarMap: { value: starMap() } },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 uTop, uMid, uHorizon; uniform float uStars; uniform sampler2D uStarMap; varying vec2 vUv;\n'
+      + 'void main() { float y = 1.0 - vUv.y; vec3 col = y < 0.45 ? mix(uTop, uMid, y / 0.45) : mix(uMid, uHorizon, clamp((y - 0.45) / 0.35, 0.0, 1.0));\n'
+      + '  col += texture2D(uStarMap, vUv).rgb * uStars; gl_FragColor = vec4(col, 1.0); }',
+    side: THREE.BackSide, fog: false, depthWrite: false,
   }));
-  const sky = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS, 24, 12), disposable(new THREE.MeshBasicMaterial({ map: t, side: THREE.BackSide, fog: false })));
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(SKY_RADIUS, 24, 12), mat);
   sky.name = 'sky'; scene.add(sky);
+  return sky;
 }
 
-/** Drifting clouds: each a few flattened puffs folded into one mesh, moving east as a group. */
+/** Drifting clouds: each a few flattened puffs folded into one mesh, moving east as a group. Returns their shared material and the list. */
 function clouds(scene, { count, tint, opacity, y }) {
-  const cm = disposable(new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity, fog: false }));
+  const cm = disposable(new THREE.MeshBasicMaterial({ color: tint, transparent: true, opacity, fog: false })), list = [];
   for (let i = 0; i < count; i++) {
     const g = new THREE.Group(); g.name = 'cloud'; const n = 3 + Math.floor(Math.random() * 3);
     for (let j = 0; j < n; j++) { const s = new THREE.Mesh(new THREE.SphereGeometry(rand(7, 14), 10, 8), cm); s.position.set(j * 9 - n * 4, rand(-2, 3), rand(-4, 4)); s.scale.y = 0.55; g.add(s); }
     mergeByMaterial(g);
-    g.position.set(rand(-1050, 1050), rand(y[0], y[1]), rand(-1050, 1050)); scene.add(g);
+    g.position.set(rand(-1050, 1050), rand(y[0], y[1]), rand(-1050, 1050)); scene.add(g); list.push(g);
     G.animated.push(dt => { g.position.x += dt * 2.5; if (g.position.x > 1140) g.position.x = -1140; });
   }
+  return { material: cm, list };
 }
 
 // ---------- Glows: unlit, additive quads ----------
@@ -168,7 +278,7 @@ const geometryOf = (pos, uv, idx) => { const g = new THREE.BufferGeometry(); g.s
  * all the heads in one draw and all the pools in another. The heads' world
  * positions come from their matrices, so a head folded away on "légers"
  * (foldStill removes it from the scene after merging it) still counts.
- * Nothing by day.
+ * Nothing in a race that never reaches dusk or night.
  */
 export function lightLamps(scene) {
   // only the heads registered since the last call: a streamed race lights the decor's lamps once they are built (prebuild.js)
@@ -186,6 +296,8 @@ export function lightLamps(scene) {
   }
   const heads = new THREE.Mesh(geometryOf(hp, hu, hi), glowMat(0xffe2a0, 0.85)); heads.material.side = THREE.DoubleSide; heads.material.forceSinglePass = true; heads.name = 'lampGlow'; scene.add(heads);
   const pools = new THREE.Mesh(geometryOf(pp, pu, pi), glowMat(0xffd080, 0.35)); pools.name = 'lampPool'; scene.add(pools);
+  // both follow the night's strength (updateWeather); lamps lit after the first frames (a streamed decor) take it at once
+  for (const g of [heads, pools]) { nightGlow(g); if (G.weather) { g.material.opacity *= G.weather.night; g.visible = G.weather.night > 0.004 || G.weather.frames < 3; } }
 }
 
 let BEAM = null;
@@ -204,7 +316,7 @@ export function headlightCone() {
   quad(pos, uv, idx, [-0.75, 0.12, 1.9], [0.75, 0.12, 1.9], [2.6, 0.12, 11], [-2.6, 0.12, 11]);
   const m = new THREE.Mesh(geometryOf(pos, uv, idx), glowMat(0xfff1b0, 0.5, beamTex()));
   m.name = 'headlights'; m.frustumCulled = false;
-  return m;
+  return nightGlow(m);   // its opacity follows the night; its visibility is the kart's, and the caller's
 }
 
 // ---------- Rain ----------
@@ -217,12 +329,18 @@ export function headlightCone() {
 let rainMaker = null;
 export function setRainMaker(make) { rainMaker = make; }
 
+/** Build the rain; returns `{ set(strength, prime) }`: how hard it falls, 0..1 (`prime`: drawn even at 0, for its program's sake). */
 function rain(scene) {
   const drops = rainMaker?.() ?? null;
-  if (drops) { scene.add(drops); return; }
+  if (drops) {
+    scene.add(drops);
+    const base = drops.material.uniforms?.uOpacity?.value ?? 1;
+    return { set(k, prime) { if (drops.material.uniforms?.uOpacity) drops.material.uniforms.uOpacity.value = base * k; drops.visible = k > 0.004 || prime; } };
+  }
   const t = disposable(canvasTexture(256, 256, (c, w, h) => { c.clearRect(0, 0, w, h); let s = 3; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; for (let i = 0; i < 90; i++) { const x = nx() * w, y = nx() * h, l = 20 + nx() * 40; c.fillStyle = 'rgba(220,230,240,' + (0.25 + nx() * 0.4).toFixed(2) + ')'; c.fillRect(x, y, 1, l); if (y + l > h) c.fillRect(x, 0, 1, y + l - h); } }));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 3);
   const g = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 40, 24, 1, true), disposable(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, fog: false })));
   g.name = 'rain'; g.frustumCulled = false; scene.add(g);
   G.animated.push(dt => { t.offset.y -= dt * 1.6; if (G.player) g.position.set(G.player.pos.x, 12, G.player.pos.z); });
+  return { set(k, prime) { g.material.opacity = 0.6 * k; g.visible = k > 0.004 || prime; } };
 }

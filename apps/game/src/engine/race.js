@@ -18,7 +18,7 @@ import * as THREE from './three.js';
 
 import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
-import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone } from './climate.js';
+import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone, updateWeather } from './climate.js';
 import { CHARACTERS, TRACKS, difficultyOf } from './data.js';
 import { updateCyclists } from './cyclists.js';
 import { hintFor, say, setHint } from './events.js';
@@ -60,7 +60,7 @@ function makeKart(def, isAI, style) {
   // trail, that follows the kart's mesh each sim step. Never a part of the kart (its hashes are pinned, kart.test.js).
   if (G.climate?.lampsOn) {
     const cone = headlightCone(); mesh.userData.headlights = cone; G.scene.add(cone);
-    G.animated.push(() => { cone.position.copy(mesh.position); cone.rotation.y = mesh.rotation.y; cone.visible = mesh.visible; });
+    G.animated.push(() => { cone.position.copy(mesh.position); cone.rotation.y = mesh.rotation.y; cone.visible = mesh.visible && (G.weather?.night ?? 1) > 0.004; });   // lit only while it is dark (climate.js updateWeather)
   }
   // Every field a race ever writes is declared here, in one order, and every number is a floating-point field
   // from the start (util.js doubles): a kart that gains a key or changes a field's kind mid-race costs a recompilation.
@@ -121,7 +121,7 @@ export function startField(slots, { seed = 0, decor = true, difficulty = 'normal
   // DEC-055: the circuit built ahead while the player chose (prebuild.js), when it is this one at this detail and seed; else built below as before.
   const pre = takePrebuilt({ trackIdx: G.trackIdx, seed });
   const scene = pre ? pre.scene : new THREE.Scene();
-  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = [];
+  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.weather = null;
   G.entitySeq = 0;   // before the track: its static obstacles take the first ids, the same on every side
   let rest = pre ? pre.gen : null;   // what a streamed race still has to build
   if (pre) applyPrebuilt(pre);
@@ -306,6 +306,7 @@ export function stepRace(dt) {
  * and the networked race, whose karts come from snapshots (netrace.js).
  */
 export function viewStep(dt) {
+  updateWeather(G.time);   // the sky of this instant of the race (weather.js): the same for every player, from the seed and the clock
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
   updateAmbient(dt);   // the GPU particles: one clock uniform, and the celebration when the followed kart finishes
   updateCamera(dt);

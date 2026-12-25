@@ -34,7 +34,8 @@ import { cafe, crowd, flock, lampMat, metroEntrance, sedan } from './street.js';
 
 export const high = () => getPoly() === 'high';
 /** Whether the race's climate lights the lamps (dusk, night): the shop windows and some flats glow then. */
-export const lampsLit = () => !!CLIMATES[G.layout?.climate ?? G.track?.climates?.[0]]?.lampsOn;
+/** Whether this race lights its lamps and windows: its weather reaches dusk or night at some point (weather.js), not only at the start. */
+export const lampsLit = () => G.layout?.weather?.needs.night ?? !!CLIMATES[G.layout?.climate ?? G.track?.climates?.[0]]?.lampsOn;
 
 /** The ground's height at world (x, z), `lat` metres past the road's edge: the pavement's top (0.35 m over the road) to 6 m out, then down the embankment (track.js) to the terrain. */
 export const groundAt = (x, z, lat) => groundY(x, z) + 0.35 * Math.max(0, Math.min(1, lat <= 6 ? 1 : 1 - (lat - 6) / 34));
