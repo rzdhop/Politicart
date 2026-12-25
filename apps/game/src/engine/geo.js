@@ -17,7 +17,7 @@
 //
 // All three are pure geometry work: no DOM, no renderer, so they run headless
 // on the game server and in Node tests like the rest of the engine.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 /** Triangles a capsule() with these segments has: 2 * radial * (2 * cap + height). */
 export const capsuleTriangles = (capSegments = 4, radialSegments = 8, heightSegments = 1) =>
@@ -63,6 +63,12 @@ export function capsule(radius = 1, length = 1, capSegments = 4, radialSegments 
 }
 
 /** Triangles one geometry draws, honouring its draw range (what renderer.info would count). */
+/** A plain copy of a geometry. Not `g.clone()`: since r152 that first builds a whole default geometry of g's class (a 32x16 sphere, a bevelled extrusion), 2 to 18 times the cost. */
+export const copyOf = g => new THREE.BufferGeometry().copy(g);
+/** Upload only the first `count` numbers of a buffer attribute on its next draw (r159+ ranges; cleared first, since headless nothing ever uploads). */
+export function uploadFirst(attr, count) {
+  attr.clearUpdateRanges(); attr.addUpdateRange(0, count); attr.needsUpdate = true;
+}
 export function geometryTriangles(g) {
   const n = g.index ? g.index.count : g.attributes.position ? g.attributes.position.count : 0;
   const start = Math.max(0, g.drawRange.start), end = Math.min(n, g.drawRange.start + g.drawRange.count);
@@ -102,13 +108,8 @@ function keeper(keep) {
 const mergeable = o => o.isMesh && !o.isInstancedMesh && !o.isSkinnedMesh && !Array.isArray(o.material) && o.material
   && o.geometry && o.geometry.isBufferGeometry && o.geometry.attributes.position && Object.keys(o.geometry.morphAttributes).length === 0;
 
-/** Read one component the way the shader sees it (r128's getX does not undo `normalized`). */
-function reader(attr) {
-  if (!attr.normalized) return (i, c) => getComp(attr, i, c);
-  const a = attr.isInterleavedBufferAttribute ? attr.data.array : attr.array;
-  const max = a instanceof Int8Array ? 127 : a instanceof Uint8Array || a instanceof Uint8ClampedArray ? 255 : a instanceof Int16Array ? 32767 : a instanceof Uint16Array ? 65535 : a instanceof Int32Array ? 2147483647 : a instanceof Uint32Array ? 4294967295 : 1;
-  return (i, c) => Math.max(-1, getComp(attr, i, c) / max);
-}
+/** Read one component the way the shader sees it (r150+: getX undoes `normalized` itself). */
+const reader = attr => (i, c) => getComp(attr, i, c);
 function getComp(attr, i, c) {
   return c === 0 ? attr.getX(i) : c === 1 ? attr.getY(i) : c === 2 ? attr.getZ(i) : attr.getW(i);
 }
@@ -138,7 +139,7 @@ function mergeGeometries(meshes, inv) {
   let vo = 0, io = 0;
   for (const m of meshes) {
     let g = m.geometry;
-    if (!g.attributes.normal && sizes.has('normal')) { g = g.clone(); g.computeVertexNormals(); }
+    if (!g.attributes.normal && sizes.has('normal')) { g = copyOf(g); g.computeVertexNormals(); }
     mat.multiplyMatrices(inv, m.matrixWorld); nmat.getNormalMatrix(mat);
     const flip = mat.determinant() < 0, count = g.attributes.position.count;
     for (const [name, size] of sizes) {
@@ -358,7 +359,7 @@ export function bakeVertexColours(root, material, { skip = [], keepMapped = true
       const m = o.material;
       const bake = m.color && !m.isMeshBasicMaterial && !m.transparent && !(keepMapped && m.map) && o.geometry.attributes.position;
       if (bake) {
-        const g = o.geometry.clone(), n = g.attributes.position.count, out = new Float32Array(n * 3), had = m.vertexColors && g.attributes.color;
+        const g = copyOf(o.geometry), n = g.attributes.position.count, out = new Float32Array(n * 3), had = m.vertexColors && g.attributes.color;
         col.copy(m.color);
         for (let i = 0; i < n; i++) {
           out[i * 3] = col.r * (had ? had.getX(i) : 1); out[i * 3 + 1] = col.g * (had ? had.getY(i) : 1); out[i * 3 + 2] = col.b * (had ? had.getZ(i) : 1);

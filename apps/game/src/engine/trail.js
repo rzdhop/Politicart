@@ -26,7 +26,7 @@
 // (STAGE_POOL), spawned just often enough to fill it over a particle's
 // life, and a shorter laser (STAGE_REACH): a trail on a podium is a few
 // draw calls, not a race's worth, and stays on the podium.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { clamp } from './util.js';
 
@@ -111,7 +111,7 @@ const KINDS = {
   },
   confetti: {
     life: 1.1, alpha: 1,
-    build: mk => { const m = mk(0xffffff, { side: THREE.DoubleSide }); return { obj: new THREE.Mesh(geo().confetti, m), mats: [m] }; },
+    build: mk => { const m = mk(0xffffff, { side: THREE.DoubleSide, forceSinglePass: true }); return { obj: new THREE.Mesh(geo().confetti, m), mats: [m] }; },
     spawn: (p, k) => { p.paint(p.mats[0], pick(CONFETTI)); p.vel.set((Math.random() - 0.5) * 3, 1.5 + Math.random() * 2, (Math.random() - 0.5) * 3); p.spin.set(Math.random() * 8, Math.random() * 8, Math.random() * 8); p.obj.scale.setScalar(1); },
     move: (p, dt, f) => { p.vel.y -= 3 * dt; p.vel.x += Math.sin(p.age * 9) * 2 * dt; p.obj.position.addScaledVector(p.vel, dt); p.obj.rotation.x += p.spin.x * dt; p.obj.rotation.y += p.spin.y * dt; p.obj.rotation.z += p.spin.z * dt; fade(p, f); },
   },

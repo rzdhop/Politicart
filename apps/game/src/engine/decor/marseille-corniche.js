@@ -18,7 +18,7 @@
 // here and lay across the hillside in strips. What dresses the shore (rocks,
 // pines, the surf's anchors) finds the waterline by walking out from the
 // road until the drawn ground goes under.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cyl, sph } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';

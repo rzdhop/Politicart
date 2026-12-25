@@ -19,7 +19,7 @@
 // Like the crossings, they are simulation state: the game server steps them
 // and sends their positions in each snapshot (netstate.js); a networked
 // client only places the meshes (applyCyclists).
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { sfxFor } from './audio.js';
 import { say } from './events.js';

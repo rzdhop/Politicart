@@ -4,7 +4,7 @@
 // and roughness because the game builds thousands of meshes per track and
 // Three.js materials are expensive to duplicate; the cache is deliberately
 // never cleared, since the same handful of colours recur across every race.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { SHADOWS, seg } from './state.js';
 
@@ -44,5 +44,5 @@ export const signCount = () => signCache.size;
 
 // ---------- Image textures (used for player-uploaded liveries and posters) ----------
 const texCache = {};
-export function imgTex(url) { if (HEADLESS) return new THREE.Texture(); if (!texCache[url]) { const t = new THREE.TextureLoader().load(url); t.encoding = THREE.sRGBEncoding; texCache[url] = t; } return texCache[url]; }
+export function imgTex(url) { if (HEADLESS) return new THREE.Texture(); if (!texCache[url]) { const t = new THREE.TextureLoader().load(url); t.colorSpace = THREE.SRGBColorSpace; texCache[url] = t; } return texCache[url]; }
 export function imgPlane(w, h, url) { return new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: imgTex(url), side: THREE.DoubleSide })); }

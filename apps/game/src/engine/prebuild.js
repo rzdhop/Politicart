@@ -49,7 +49,7 @@
 //
 // Headless-safe: without a renderer the build phases run and the priming is
 // skipped; nothing here touches the DOM.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { applyClimate, lightLamps } from './climate.js';
 import { CHARACTERS, TRACKS } from './data.js';

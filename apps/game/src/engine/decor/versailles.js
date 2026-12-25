@@ -15,7 +15,7 @@
 // tapis vert. The trees, statues, vases, benches, balustrades and jets are
 // instanced (decor/instanced.js); the big still pieces are merged
 // (versailles-props.js merged()).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cyl, plane } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';

@@ -77,7 +77,7 @@ describe('applyClimate, headless', () => {
     expect(scene.background.getHex()).toBe(c.fog.color);
     const o = sunOffset(c.sun); expect(G.sunOffset).toEqual(o);
     expect(G.sun.position.toArray()).toEqual([o.x, o.y, o.z]);
-    expect(G.sun.color.getHex()).toBe(c.sun.color); expect(G.sun.intensity).toBe(c.sun.intensity);
+    expect(G.sun.color.getHex()).toBe(c.sun.color); expect(G.sun.intensity).toBe(c.sun.intensity * Math.PI);
     expect(named(scene, 'sky')).toHaveLength(1);
     expect(named(scene, 'disc')).toHaveLength(c.disc ? 1 : 0);
     expect(named(scene, 'cloud')).toHaveLength(c.clouds.count);

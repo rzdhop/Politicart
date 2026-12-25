@@ -59,12 +59,12 @@
 // dispose() frees them with every geometry. Everything is built through
 // primitives.canvasTexture (via fabric.js), so building it headless (Node
 // tests) works and draws nothing.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { fabric, hemicycleFloor } from './fabric.js';
 import { countTriangles } from './geo.js';
 import { canvasTexture } from './primitives.js';
-import { GOLD, linear, RIM, stageEnvironment, stageMat } from './stagelook.js';
+import { ENV_INTENSITY, GOLD, linear, RIM, stageEnvironment, stageMat } from './stagelook.js';
 
 /** Template units to game units: the template's podium (r 1.75) becomes the game kart's (r 2.8). */
 export const STAGE_SCALE = 1.6;
@@ -263,7 +263,7 @@ void main() {
 	col += step( 0.9975, s ) * 0.7 * ( 0.5 + 0.5 * sin( uTime * 1.7 + s * 80.0 ) ) * smoothstep( 0.1, 0.6, h );
 	gl_FragColor = vec4( col, 1.0 );
 	#include <tonemapping_fragment>
-	#include <encodings_fragment>
+	#include <colorspace_fragment>
 }`;
 
 /** The template's white gradients: radial (the pool) or rising (the cone), sRGB, `size` px; blank headless. */
@@ -275,7 +275,7 @@ function gradient(radial, size) {
     c.fillStyle = g; c.fillRect(0, 0, w, h);
   });
   t.name = radial ? 'stage:pool' : 'stage:cone';
-  t.encoding = THREE.sRGBEncoding;
+  t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
 
@@ -333,7 +333,7 @@ export function buildStageScene(tier = 'high', { renderer = null, tint = GOLD, s
   const scene = new THREE.Scene();
   scene.name = 'stage';
   scene.fog = new THREE.Fog(linear(COL.fog), 13 * S, 34 * S);
-  if (renderer) scene.environment = stageEnvironment(renderer);
+  if (renderer) { scene.environment = stageEnvironment(renderer); scene.environmentIntensity = ENV_INTENSITY[T === 'low' ? 'low' : 'high']; }   // r163+: materials' envMapIntensity no longer scales scene.environment
   /** Everything but the turntable, in template units. */
   const backdrop = new THREE.Group();
   backdrop.name = 'backdrop'; backdrop.scale.setScalar(S); scene.add(backdrop);
@@ -398,7 +398,7 @@ export function buildStageScene(tier = 'high', { renderer = null, tint = GOLD, s
   const pool = mesh(new THREE.CircleGeometry(4.2, C.pool), poolMat, backdrop);
   pool.name = 'pool'; pool.rotation.x = -Math.PI / 2; pool.position.y = 0.006;
   if (C.cone) {
-    const coneMat = mine(new THREE.MeshBasicMaterial({ name: 'stage-cone', map: tex(gradient(false, C.grad)), color: linear(COL.coneLight), transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false }));
+    const coneMat = mine(new THREE.MeshBasicMaterial({ name: 'stage-cone', map: tex(gradient(false, C.grad)), color: linear(COL.coneLight), transparent: true, opacity: 0.07, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.AdditiveBlending, fog: false }));
     const cone = mesh(new THREE.ConeGeometry(2.3, 8, C.pool, 1, true), coneMat, backdrop);
     cone.name = 'cone'; cone.position.y = 4.1;
   }

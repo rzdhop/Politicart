@@ -37,7 +37,7 @@
 // Headless (the game server, DEC-014: no DOM, no WebGL) nothing here builds:
 // createEmitter returns null unless a test switches the module on with
 // setParticlesHeadless(false). Simulation code never reads this module.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { canvasTexture } from './primitives.js';
 
@@ -207,7 +207,7 @@ void main() {
   vec4 tex = texture2D(uMap, vUv);
   vec4 c = vec4(vColor.rgb * tex.rgb, tex.a) * vColor.a;
   #ifdef USE_FOG
-    float fogFactor = smoothstep(fogNear, fogFar, fogDepth);
+    float fogFactor = smoothstep(fogNear, fogFar, vFogDepth);
     c.rgb = mix(c.rgb, fogColor * c.a * (1.0 - uAdditive), fogFactor);
   #endif
   c.a *= 1.0 - uAdditive;
@@ -239,7 +239,7 @@ function materialOf(spec) {
   const defines = { ['MODE_' + o.mode.toUpperCase()]: '' };
   if (o.stretch) defines.STRETCH = '';
   if (o.oneShot) defines.ONE_SHOT = '';
-  const m = new THREE.ShaderMaterial({ uniforms, defines, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, depthTest: true, fog: true, side: THREE.DoubleSide, blending: THREE.NormalBlending, premultipliedAlpha: true });
+  const m = new THREE.ShaderMaterial({ uniforms, defines, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, depthTest: true, fog: true, side: THREE.DoubleSide, forceSinglePass: true, blending: THREE.NormalBlending, premultipliedAlpha: true });
   m.name = 'particles:' + (spec.kind || o.mode);
   return m;
 }

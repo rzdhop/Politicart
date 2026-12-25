@@ -44,7 +44,7 @@ describe('instanced decor batches', () => {
     const m = new THREE.Matrix4(), p = new THREE.Vector3();
     for (const mesh of b.meshes) {
       expect(mesh.frustumCulled).toBe(true);
-      for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m); expect(mesh.geometry.boundingSphere.containsPoint(p)).toBe(true); }
+      for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, m); p.setFromMatrixPosition(m); expect(mesh.boundingSphere.containsPoint(p)).toBe(true); }
     }
     // the cells share the parts' buffers: one upload per part, not per cell
     const sameKind = b.meshes.filter(x => x.material === b.meshes[0].material);

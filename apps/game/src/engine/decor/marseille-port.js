@@ -7,7 +7,7 @@
 // The landmarks are each one merged mesh (geo.js, vertex colours on the
 // shared finishes), named 'marseille:<name>' for the tests. The fleet, the
 // stalls, the posts and the boules are instanced batches (decor/life.js).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { bakeVertexColours, finishOf, mergeByMaterial } from '../geo.js';
 import { box, cone, cyl, plane, sph, textPlane } from '../primitives.js';

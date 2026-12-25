@@ -21,7 +21,7 @@
 // unlit materials here, built once, so a race never compiles a program
 // mid-lap for them (prebuild.js primes one of each prop during the
 // countdown).
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
 import { G } from './state.js';
@@ -32,7 +32,7 @@ function glow(color, { opacity = 1, add = false } = {}) {
   const key = color + ':' + opacity + ':' + add;
   let m = glowCache.get(key);
   if (!m) {
-    m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1 || add, opacity, depthWrite: !(opacity < 1 || add), blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
+    m = new THREE.MeshBasicMaterial({ color, transparent: opacity < 1 || add, opacity, depthWrite: !(opacity < 1 || add), blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide, forceSinglePass: true });
     glowCache.set(key, m);
   }
   return m;

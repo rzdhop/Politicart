@@ -8,13 +8,13 @@ import { mat } from './primitives.js';
 import { ENV_INTENSITY, GOLD, injectRim, LOOK_FIELDS, linear, phys, RIM, setRimTint, STAGE_LOOK, stageMat, std, tintOf, withLook } from './stagelook.js';
 
 /** A stand-in for the renderer: withLook only reads and writes the four look fields. */
-const fakeRenderer = () => ({ toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, outputEncoding: THREE.LinearEncoding, physicallyCorrectLights: false });
+const fakeRenderer = () => ({ toneMapping: THREE.NoToneMapping, toneMappingExposure: 1, outputColorSpace: THREE.LinearSRGBColorSpace });
 const snapshot = r => LOOK_FIELDS.map(k => r[k]);
 const srgbToLinear = c => (c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4));
 
 describe('STAGE_LOOK', () => {
   it('is the template look in r128 terms', () => {
-    expect(STAGE_LOOK).toEqual({ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08, outputEncoding: THREE.sRGBEncoding, physicallyCorrectLights: true });
+    expect(STAGE_LOOK).toEqual({ toneMapping: THREE.ACESFilmicToneMapping, toneMappingExposure: 1.08, outputColorSpace: THREE.SRGBColorSpace });
     expect(Object.isFrozen(STAGE_LOOK)).toBe(true);
     expect([...LOOK_FIELDS].sort()).toEqual(Object.keys(STAGE_LOOK).sort());
   });
@@ -98,8 +98,9 @@ describe('the stage material factory', () => {
     expect(m.color.r).toBeCloseTo(half, 6);
     expect(m.emissive.r).toBeCloseTo(srgbToLinear(0x40 / 255), 6);
     // r184 sheen (a weight) x sheenColor becomes r128's one sheen Color
-    expect(m.sheen.r).toBeCloseTo(srgbToLinear(1) * 0.5, 6);
-    expect(m.sheen.g).toBeCloseTo(srgbToLinear(0x8f / 255) * 0.5, 6);
+    expect(m.sheen).toBe(0.5);
+    expect(m.sheenColor.r).toBeCloseTo(srgbToLinear(1), 6);
+    expect(m.sheenColor.g).toBeCloseTo(srgbToLinear(0x8f / 255), 6);
     expect(std({ color: 0x808080 }).color.r).toBeCloseTo(half, 6);
   });
 
@@ -115,7 +116,7 @@ describe('the stage material factory', () => {
     expect(m).toBeInstanceOf(THREE.MeshPhysicalMaterial);
     expect(m.clearcoat).toBe(1);
     expect(m.clearcoatRoughness).toBe(0.05);
-    expect(m.sheen).toBeInstanceOf(THREE.Color);
+    expect(m.sheen).toBe(1);
     expect(m.normalMap).toBe(n);
     expect(m.normalScale.toArray()).toEqual([0.75, 0.75]);
     expect(phys({ normalMap: n, normalScale: [1, -1] }).normalScale.toArray()).toEqual([1, -1]);
@@ -160,7 +161,8 @@ describe('the rim light', () => {
   };
 
   it('finds its anchor in r128\'s physical/standard fragment shader', () => {
-    expect(THREE.ShaderLib.physical.fragmentShader).toContain('gl_FragColor = vec4( outgoingLight, diffuseColor.a );');
+    expect(THREE.ShaderLib.physical.fragmentShader).toContain('#include <opaque_fragment>');
+    expect(THREE.ShaderChunk.opaque_fragment).toContain('gl_FragColor = vec4( outgoingLight, diffuseColor.a );');
     expect(THREE.ShaderLib.standard.fragmentShader).toBe(THREE.ShaderLib.physical.fragmentShader);
   });
 
@@ -168,7 +170,7 @@ describe('the rim light', () => {
     for (const m of [phys({ color: 0x334455 }), std({ color: 0x334455 })]) {
       const s = compile(m);
       expect(s.fragmentShader.startsWith('uniform vec3 uRimC;\nuniform float uRimS;\n')).toBe(true);
-      expect(s.fragmentShader).toMatch(/outgoingLight \+= uRimC \* rimF \* uRimS;\s*gl_FragColor = vec4\( outgoingLight, diffuseColor\.a \);/);
+      expect(s.fragmentShader).toMatch(/outgoingLight \+= uRimC \* rimF \* uRimS;\s*#include <opaque_fragment>/);
       expect(m.customProgramCacheKey()).toBe('stage-rim');
     }
   });
@@ -192,7 +194,7 @@ describe('the rim light', () => {
     expect(soft).not.toBe(full);
     expect(full.onBeforeCompile).toBe(injectRim);
     const s = compile(soft);
-    expect(s.fragmentShader).toMatch(/outgoingLight \+= uRimC \* rimF \* uRimS \* 0\.300;\s*gl_FragColor/);
+    expect(s.fragmentShader).toMatch(/outgoingLight \+= uRimC \* rimF \* uRimS \* 0\.300;\s*#include <opaque_fragment>/);
     expect(s.uniforms.uRimC).toBe(RIM.color);
     expect(s.uniforms.uRimS).toBe(RIM.strength);
     expect(soft.customProgramCacheKey()).toBe('stage-rim-0.300');

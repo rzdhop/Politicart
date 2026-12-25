@@ -58,7 +58,7 @@
 // Lifecycle: disposePilot() frees every geometry and the few per-pilot
 // materials (the gyrophare's and the barbecue's glows). Shared materials and
 // textures are cached by stagelook.js and fabric.js and are never freed.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { surfaceSpec, textureTier } from './fabric.js';
 import { bakeVertexColours, capsule, mergeByMaterial } from './geo.js';
@@ -180,7 +180,7 @@ function screen() {
     name: 'phone-screen', uniforms: { uTime: SCREEN_TIME },
     vertexShader: 'varying vec2 vUv;void main(){vUv=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
     fragmentShader: 'uniform float uTime;varying vec2 vUv;void main(){vec2 u=vUv;float w=sin(u.y*9.-uTime*3.)*.5+.5;vec3 a=vec3(.02,.85,.82),b=vec3(1.,.03,.1);vec3 c=mix(a,b,w);'
-      + 'float ring=smoothstep(.02,.0,abs(length((u-vec2(.5,fract(uTime*.35)))*vec2(1.,1.8))-.18));c+=ring*.8;c*=.8+.2*sin(u.y*120.);gl_FragColor=vec4(c*2.4,1.);\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n}',
+      + 'float ring=smoothstep(.02,.0,abs(length((u-vec2(.5,fract(uTime*.35)))*vec2(1.,1.8))-.18));c+=ring*.8;c*=.8+.2*sin(u.y*120.);gl_FragColor=vec4(c*2.4,1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
   });
   return screenMat;
 }
@@ -358,7 +358,7 @@ function context(def, spec, lod, opts, body) {
   /** A soft additive glow plane this pilot owns (the ring light's halo); none on race levels. */
   c.ownHalo = (color, opacity) => {
     if (race) return null;
-    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).convertSRGBToLinear(), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).convertSRGBToLinear(), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     m.name = 'own-glow'; c.owned.push(m); return m;
   };
   /** A woven look for straw and wicker: the wool twill map, as its albedo (stage only). */

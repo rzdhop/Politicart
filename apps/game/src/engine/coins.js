@@ -12,11 +12,12 @@
 //
 // One instanced mesh draws the coins (one draw); syncCoins() turns the ones
 // in view each drawn frame, the simulation only flips `active`.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { sfxFor } from './audio.js';
 import { tally } from './goals.js';
 import { derive, mulberry32 } from './seed.js';
+import { uploadFirst } from './geo.js';
 import { G, disposable, getPoly } from './state.js';
 
 /** The salt of the coins' layout from the race seed. */
@@ -128,5 +129,5 @@ export function syncCoins(dt, seen = null) {
     M.compose(P, Q, S); mesh.setMatrixAt(n++, M);
   }
   mesh.count = n;
-  if (n) { mesh.instanceMatrix.updateRange.count = n * 16; mesh.instanceMatrix.needsUpdate = true; }
+  if (n) { uploadFirst(mesh.instanceMatrix, n * 16); }
 }

@@ -19,7 +19,7 @@
 // Colours: the fixed ones the descriptions name (pearls, gold, hi-vis,
 // tricolore), or the candidate's own (look.tie, the kart colour), never
 // another candidate's. Headless-safe: pure geometry, no DOM.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 const TAU = Math.PI * 2;
 const V3 = THREE.Vector3;

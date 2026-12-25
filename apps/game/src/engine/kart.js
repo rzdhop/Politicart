@@ -60,7 +60,7 @@
 // anchor's place as it is: one wheel, the hands on it, scaled once. The
 // kart's own template steering (`steering: true`, the default) is only for a
 // kart shown without any pilot.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { surfaceSpec, textureTier } from './fabric.js';
 import { bakeVertexColours, finishOf, mergeByMaterial } from './geo.js';
@@ -218,7 +218,7 @@ const STUB = new Map([
   [THREE.SphereGeometry, (radius = 1, widthSegments = 8, heightSegments = 6, phiStart = 0, phiLength = TAU, thetaStart = 0, thetaLength = Math.PI) => new GeometryStub('SphereGeometry', { radius, widthSegments, heightSegments, phiStart, phiLength, thetaStart, thetaLength })],
   [THREE.CylinderGeometry, (radiusTop = 1, radiusBottom = 1, height = 1, radialSegments = 8, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU) => new GeometryStub('CylinderGeometry', { radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength })],
   [THREE.ConeGeometry, (radius = 1, height = 1, radialSegments = 8, heightSegments = 1, openEnded = false, thetaStart = 0, thetaLength = TAU) => new GeometryStub('ConeGeometry', { radius, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength })],
-  [THREE.TorusGeometry, (radius = 1, tube = 0.4, radialSegments = 8, tubularSegments = 6, arc = TAU) => new GeometryStub('TorusGeometry', { radius, tube, radialSegments, tubularSegments, arc })],
+  [THREE.TorusGeometry, (radius = 1, tube = 0.4, radialSegments = 12, tubularSegments = 48, arc = TAU, thetaStart = 0, thetaLength = TAU) => new GeometryStub('TorusGeometry', { radius, tube, radialSegments, tubularSegments, arc, thetaStart, thetaLength })],
   [THREE.PlaneGeometry, (width = 1, height = 1, widthSegments = 1, heightSegments = 1) => new GeometryStub('PlaneGeometry', { width, height, widthSegments, heightSegments })],
   [THREE.CircleGeometry, (radius = 1, segments = 8, thetaStart = 0, thetaLength = TAU) => new GeometryStub('CircleGeometry', { radius, segments, thetaStart, thetaLength })],
 ]);
@@ -469,7 +469,7 @@ const psph = (r, m, x, y, z, s) => put(geom(THREE.SphereGeometry, r, s || seg(),
 const pcyl = (rt, rb, h, m, x, y, z, s) => put(geom(THREE.CylinderGeometry, rt, rb, h, s || seg()), m, x, y, z);
 const pcone = (r, h, m, x, y, z, s) => put(geom(THREE.ConeGeometry, r, h, s || seg()), m, x, y, z);
 const ptorus = (r, t, m, x, y, z) => put(geom(THREE.TorusGeometry, r, t, Math.max(6, seg() / 2), seg() * 2), m, x, y, z);
-const chromePipe = (r, len, x, y, z, P, s) => { const p = tag(new THREE.Mesh(geom(THREE.CylinderGeometry, r, r, len, s), P.m('chrome', CHROME, 0.2))); p.position.set(x, y, z); return p; };
+const chromePipe = (r, len, x, y, z, P, s) => { const p = tag(new THREE.Mesh(geom(THREE.CylinderGeometry, r, r, len, s ?? 8), P.m('chrome', CHROME, 0.2))); p.position.set(x, y, z); return p; };
 
 /**
  * The exhaust pipes, chrome, at the rear. `rear` = { x, y, z } for the

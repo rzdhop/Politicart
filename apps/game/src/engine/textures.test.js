@@ -67,7 +67,7 @@ describe('textures(), headless', () => {
     expect(TEX.ready).toBe(true); expect(TEX.tier).toBe('high'); expect(raceTextureTier()).toBe('high');
     for (const kind of SURFACES) {
       const s = surface(kind);
-      expect(s.map).toBeInstanceOf(THREE.Texture); expect(s.map.image).toBeUndefined();   // a stub: nothing drawn
+      expect(s.map).toBeInstanceOf(THREE.Texture); expect(s.map.image).toBeNull();   // a stub: nothing drawn
       expect(s.map.name).toBe('tex:' + kind); expect(s.map.wrapS).toBe(THREE.RepeatWrapping);
       expect(s.normalMap).toBeInstanceOf(THREE.Texture); expect(s.normalMap.name).toBe('tex:' + kind + ':normal');
       expect(s.roughnessMap === null).toBe(!ROUGH.includes(kind));

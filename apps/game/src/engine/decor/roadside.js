@@ -15,7 +15,7 @@
 // "Détaillés" only: every prop here is an instanced batch (decor/life.js), a
 // few draws per 200 m cell whatever the number of copies, and "légers" -- the
 // phones' tier -- keeps the scene it had (dressRoadside returns at once).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cone, cyl, mat, sph } from '../primitives.js';
 import { G, getPoly } from '../state.js';

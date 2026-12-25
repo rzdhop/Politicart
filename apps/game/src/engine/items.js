@@ -17,7 +17,7 @@
 // hears it, the drivers it hits hear the hit, nobody else hears anything
 // (DEC-029). A god kart (DEC-030) is never stunned, never caught by a hazard
 // or a projectile: creative mode.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { sfxFor } from './audio.js';
 import { ITEMS, itemTier, itemUses, REAR_GUARDS, rollItem } from './data.js';

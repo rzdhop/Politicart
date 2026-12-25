@@ -13,7 +13,7 @@
 // pylons with gilded statues), the quai's straight dives into a short
 // tunnel under the upper promenade with a band of haze inside, and
 // Haussmann blocks line both sides wherever the river is not.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { cone, cyl, mat, textPlane } from '../primitives.js';
 import { finishOf } from '../geo.js';
@@ -270,7 +270,7 @@ export function* buildBourbon(scene, world) {
     TM.into(t); world.add(t); still(t);
     yield;
     // the band of haze: three veils across the road inside, thicker at dawn
-    const veil = new THREE.MeshBasicMaterial({ color: 0xdfe4ea, transparent: true, opacity: G.layout?.climate === 'dawn' ? 0.22 : 0.12, depthWrite: false, side: THREE.DoubleSide });
+    const veil = new THREE.MeshBasicMaterial({ color: 0xdfe4ea, transparent: true, opacity: G.layout?.climate === 'dawn' ? 0.22 : 0.12, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true });
     for (const f of [0.3, 0.5, 0.7]) { const s = G.samples[Math.floor(T0 + (T1 - T0) * f)], v = new THREE.Mesh(new THREE.PlaneGeometry(2 * (s.hw + 6.5), 12.4), veil); v.name = 'bourbon:tunnel:haze'; v.position.set(s.x, s.y + 6.2, s.z); v.rotation.y = Math.atan2(s.tx, s.tz); world.add(v); }
     // the upper promenade on the slab: trees, lamps, strollers
     for (let i = T0 + 4; i < T1 - 2; i += high() ? 6 : 12) for (const sg of [1, -1]) { const s = G.samples[i], l = sg * (s.hw + 3); tree('curtain', s.x + s.sx * l, s.z + s.sz * l, s.y + 14.4); }

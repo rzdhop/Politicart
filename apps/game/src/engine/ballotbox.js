@@ -17,9 +17,10 @@
 // The fake box (Sondage truqué, Fake news) is drawn by buildFakeBallotBox():
 // the same urne with a tell for a sharp eye -- its "?" is upside down and it
 // tilts as it turns.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { canvasTexture } from './primitives.js';
+import { uploadFirst } from './geo.js';
 import { G, disposable, getPoly } from './state.js';
 
 /** The urne's outer size (m): width and depth, height. */
@@ -84,7 +85,7 @@ function envelopeTexture(fake) {
 function materials(fake = false) {
   return {
     frame: new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.45, metalness: 0.25 }),
-    glass: new THREE.MeshStandardMaterial({ color: 0xd8ecff, emissive: 0x5a4410, transparent: true, opacity: 0.38, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide }),
+    glass: new THREE.MeshStandardMaterial({ color: 0xd8ecff, emissive: 0x5a4410, transparent: true, opacity: 0.38, roughness: 0.05, metalness: 0.1, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true }),
     envelope: new THREE.MeshStandardMaterial({ map: envelopeTexture(fake), emissive: 0x806020, emissiveIntensity: 0.9, roughness: 0.6, side: THREE.DoubleSide }),
     glow: new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.55, depthWrite: false }),
   };
@@ -155,7 +156,7 @@ export function syncBallotBoxes(dt, seen = null) {
     M.compose(P, Q, S); b.glow.setMatrixAt(n, M);
     n++;
   }
-  for (const name of PARTS) { const mesh = b[name]; mesh.count = n; if (n) { mesh.instanceMatrix.updateRange.count = n * 16; mesh.instanceMatrix.needsUpdate = true; } }
+  for (const name of PARTS) { const mesh = b[name]; mesh.count = n; if (n) { uploadFirst(mesh.instanceMatrix, n * 16); } }
 }
 
 /** The fake urne's materials, shared by every fake box of every race (a handful at most are ever on the road). */

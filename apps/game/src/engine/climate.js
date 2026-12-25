@@ -22,7 +22,7 @@
 //   DOM is touched, and the glows are plain meshes the server never sees.
 // - What it allocates per race is registered with disposable(), so
 //   race.js disposeScene frees it with the scene.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { mergeByMaterial } from './geo.js';
 import { canvasTexture } from './primitives.js';
@@ -98,15 +98,17 @@ export function sunOffset(sun) {
  * G.sunOffset (updateCamera keeps the sun that far from the point its shadow box is aimed at, aimSun) and
  * G.climate. Returns { sun, id, preset }. An unknown id is noon.
  */
+/** The presets' intensities are r128's legacy units: r155+ wants them times pi for the same picture. */
+export const LEGACY = Math.PI;
 export function applyClimate(scene, track, climateId = pickClimate(track)) {
   const id = CLIMATES[climateId] ? climateId : 'noon', c = CLIMATES[id];
   scene.background = new THREE.Color(c.fog.color); scene.fog = new THREE.Fog(c.fog.color, c.fog.near, c.fog.far);
   // A circuit of pale surfaces (Versailles' raked gravel and lawns) burns out under a preset tuned on asphalt:
   // `track.dim[id]` scales the three lights of that climate there, and leaves the sky and the fog alone.
   const dim = track?.dim?.[id] ?? 1;
-  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim));
-  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim));
-  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity * dim), off = sunOffset(c.sun);
+  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim * LEGACY));
+  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim * LEGACY));
+  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity * dim * LEGACY), off = sunOffset(c.sun);
   sun.position.set(off.x, off.y, off.z); scene.add(sun); scene.add(sun.target);
   sun.castShadow = SHADOWS(); sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP); const sc = sun.shadow.camera; sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 10; sc.far = 500; sun.shadow.bias = -0.0006;
   G.sun = sun; G.sunOffset = off; G.climate = { id, ...c };
@@ -182,7 +184,7 @@ export function lightLamps(scene) {
     const y = p.y - rise + 0.42;
     quad(pp, pu, pi, [p.x - S, y, p.z + S], [p.x + S, y, p.z + S], [p.x + S, y, p.z - S], [p.x - S, y, p.z - S]);
   }
-  const heads = new THREE.Mesh(geometryOf(hp, hu, hi), glowMat(0xffe2a0, 0.85)); heads.material.side = THREE.DoubleSide; heads.name = 'lampGlow'; scene.add(heads);
+  const heads = new THREE.Mesh(geometryOf(hp, hu, hi), glowMat(0xffe2a0, 0.85)); heads.material.side = THREE.DoubleSide; heads.material.forceSinglePass = true; heads.name = 'lampGlow'; scene.add(heads);
   const pools = new THREE.Mesh(geometryOf(pp, pu, pi), glowMat(0xffd080, 0.35)); pools.name = 'lampPool'; scene.add(pools);
 }
 
@@ -220,7 +222,7 @@ function rain(scene) {
   if (drops) { scene.add(drops); return; }
   const t = disposable(canvasTexture(256, 256, (c, w, h) => { c.clearRect(0, 0, w, h); let s = 3; const nx = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; }; for (let i = 0; i < 90; i++) { const x = nx() * w, y = nx() * h, l = 20 + nx() * 40; c.fillStyle = 'rgba(220,230,240,' + (0.25 + nx() * 0.4).toFixed(2) + ')'; c.fillRect(x, y, 1, l); if (y + l > h) c.fillRect(x, 0, 1, y + l - h); } }));
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(8, 3);
-  const g = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 40, 24, 1, true), disposable(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, side: THREE.DoubleSide, depthWrite: false, fog: false })));
+  const g = new THREE.Mesh(new THREE.CylinderGeometry(28, 28, 40, 24, 1, true), disposable(new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.6, side: THREE.DoubleSide, forceSinglePass: true, depthWrite: false, fog: false })));
   g.name = 'rain'; g.frustumCulled = false; scene.add(g);
   G.animated.push(dt => { t.offset.y -= dt * 1.6; if (G.player) g.position.set(G.player.pos.x, 12, G.player.pos.z); });
 }

@@ -20,7 +20,7 @@
 //
 // Instanced meshes are never marked still: the "légers" fold leaves them as
 // they are (geo.js mergeable), and they already cost one draw per cell.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { bakeVertexColours, finishOf, mergeByMaterial } from '../geo.js';
 import { G } from '../state.js';
@@ -123,10 +123,9 @@ export function instanced(build, { world = false, tint = false, pad = 2, cell = 
           const sphere = box.getBoundingSphere(new THREE.Sphere());
           const reach = part.radius * Math.max(...group.map(c => c.scale)) + pad;
           sphere.radius += reach;
-          g.boundingSphere = sphere;
           const mesh = new THREE.InstancedMesh(g, tint ? tintedOf(part.material) : part.material, group.length);
           mesh.castShadow = part.cast; mesh.receiveShadow = part.receive;
-          mesh.frustumCulled = true;   // r128 turns it off for instanced meshes; the cell's own bounds make it right
+          mesh.boundingSphere = sphere; mesh.frustumCulled = true;   // r128 turns it off for instanced meshes; the cell's own bounds make it right
           mesh.name = 'instanced:' + (part.material.name || part.material.type);
           mesh.userData.top = box.max.y + reach;   // the cell's highest point, for the far decor's culling (race.js cullDecor)
           return mesh;

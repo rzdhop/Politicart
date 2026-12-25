@@ -11,7 +11,7 @@
 // WebGL: importing this module there must not touch the DOM, and nothing on
 // the server ever asks for the renderer. In the browser the first caller is
 // the menu's preview, a frame after load, so the canvas is sized as before.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { $ } from './util.js';
 
@@ -27,7 +27,8 @@ export function getRenderer() {
   // Phones have 3x screens and mobile GPUs: 1.5x is sharp enough and keeps the frame rate.
   const phone = typeof matchMedia === 'function' && matchMedia('(hover: none) and (pointer: coarse)').matches;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, phone ? 1.5 : 2));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.outputColorSpace = THREE.LinearSRGBColorSpace;   // the race's look: r128 wrote its colours unconverted
   window.addEventListener('resize', resize); resize();
   return renderer;
 }

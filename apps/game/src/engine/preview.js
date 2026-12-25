@@ -75,7 +75,7 @@
 //
 // Time (PLAN 1.2 A.1): the stage's own clock clamps its step to
 // [0, MAX_DT], whatever the caller passes.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { CHARACTERS } from './data.js';
 import { textureTier } from './fabric.js';
@@ -392,19 +392,17 @@ function teardown() {
   dropBackground();
   ST.stage.dispose();
   unpinPrograms(getRenderer());
-  ST.stage = null; G.previewScene = null; ST.drawn = false; ST.warm = null; ST.job = null; ST.prime = null; PT.primed = null;
+  ST.stage = null; G.previewScene = null; ST.drawn = false; ST.warm = null; ST.job = null; ST.prime = null; ST.last = null;
 }
 
 /**
  * Free what the stage holds on the GPU only to draw itself, while a race is on screen instead: the key light's shadow
- * map (hemicycle.js rest) and the portraits' render target. The stage, its rigs and its programs stay: coming back to
- * a menu costs no build and no compile, the renderer makes the shadow map again at the stage's next frame and
- * portraitTarget the target at the next portrait. Returns what it freed, for the tests.
+ * map (hemicycle.js rest). The portraits hold nothing: they are drawn through the canvas. The stage, its rigs and its
+ * programs stay: coming back to a menu costs no build and no compile, the renderer makes the shadow map again at the
+ * stage's next frame. Returns what it freed, for the tests.
  */
 export function restStage() {
-  const freed = { shadow: !!ST.stage && ST.stage.rest(), portraits: !!portraitRT };
-  if (portraitRT) { portraitRT.dispose(); portraitRT = null; }
-  return freed;
+  return { shadow: !!ST.stage && ST.stage.rest(), portraits: false };
 }
 
 /** Whether the stage exists yet, so that a roster or style change knows to rebuild what it shows. */
@@ -845,7 +843,7 @@ function draw(r, st, f, W, H, view) {
   if (LAUNCH.rig) drawFade(r, launchPose(LAUNCH.t).fade);
   else if (moving()) compileFade(r);   // ready before any launch: a stage that moves can afford it on its first frame
   st.turntable.visible = true;
-  ST.drawn = true; ST.drewIn = getState(); ST.view = view; ST.drawnYaw = ST.yaw; ST.warm = ST.tier; ST.prime = null;   // a whole frame primes the canvas
+  ST.drawn = true; ST.drewIn = getState(); ST.view = view; ST.last = { f, W, H, view }; ST.drawnYaw = ST.yaw; ST.warm = ST.tier; ST.prime = null;   // a whole frame primes the canvas
   GOV.drew = true;
   if (r.info.programs.length !== programs) GOV.clean = false;   // a compile is no measure of the frame
   pinPrograms(r);
@@ -1225,7 +1223,7 @@ function backgroundFrame() {
     const r = getRenderer();
     if (!BG.job) BG.job = nextJob(state);
     const job = BG.job;
-    if (job && job.kind === 'prime') { if (primeSome(r, job.prime, portraitTarget())) { BG.job = null; PT.primed = ST.tier; } }
+    if (job && job.kind === 'prime') { const done = primeSome(r, job.prime); restoreCanvas(r); if (done) { BG.job = null; ST.warm = ST.tier; } }
     else if (job && compileSome(r, job.compile)) { BG.job = null; finish(r, job); }
     GOV.clean = false;
   }
@@ -1241,8 +1239,8 @@ function nextJob(state) {
     const trail = buildTrail(style.trail, { stage: true });
     return { kind: 'parts', root: kart, trail, compile: compileJob([kart, trail && trail.group]) };
   }
-  // the portraits' target is primed first, as the canvas is (primeSome), once per tier
-  if (PT.queue.length && PT.primed !== ST.tier) return { kind: 'prime', prime: primeJob(ST.stage.scene) };
+  // the portraits are drawn through the canvas: it is primed first (primeSome), once per tier, unless the stage did it
+  if (PT.queue.length && ST.warm !== ST.tier) return { kind: 'prime', prime: primeJob(ST.stage.scene) };
   while (PT.queue.length) {
     const id = PT.queue.shift(), def = CHARACTERS.find(c => c.id === id);
     if (!def) continue;
@@ -1307,17 +1305,17 @@ function planParts() {
   schedule();
 }
 
-let portraitRT = null, portraitCanvas = null;
+let portraitCanvas = null;
 
-/** The portraits' render target for the current tier: twice the portrait's size, sRGB (stage notes). */
-function portraitTarget() {
-  const big = (PORTRAIT_PX[ST.tier] || 256) * 2;
-  if (!portraitRT || portraitRT.width !== big) {
-    if (portraitRT) portraitRT.dispose();
-    portraitRT = new THREE.WebGLRenderTarget(big, big);
-    portraitRT.texture.encoding = THREE.sRGBEncoding;
-  }
-  return portraitRT;
+/**
+ * Put the canvas back after a portrait or a priming draw went through it: the stage as it was last drawn where a
+ * stage is on screen, the plain background elsewhere (game.js clears it every frame there anyway). In the same task
+ * as the draw, so the player never sees the portrait's frame.
+ */
+function restoreCanvas(r) {
+  const last = ST.last;
+  if (ST.stage && ST.drawn && last && drawsStage(getState())) draw(r, ST.stage, last.f, last.W, last.H, last.view);
+  else clearCanvas();
 }
 
 /**
@@ -1325,14 +1323,18 @@ function portraitTarget() {
  * rig (default kart style, built by the job, its programs compiled; the
  * caller frees it) alone on the podium, turned PORTRAIT_YAW, the
  * stage jumped to their tint, seen from the template's portrait camera
- * placed on their head, into a render target twice the portrait's size
- * (sRGB, stage notes) read back and filtered down. Whatever was on the
- * podium, the podium's turn and the stage's tint are put back afterwards.
+ * placed on their head, into a corner of the canvas twice the portrait's
+ * size (or what the drawing buffer has), read back and filtered down, the
+ * canvas then put back (restoreCanvas). Through the canvas, not a render
+ * target: since r152 a target is drawn without tone mapping and in linear
+ * colours, which both changes the picture and compiles every stage material
+ * a second time (29 programs became 73). Whatever was on the podium, the
+ * podium's turn and the stage's tint are put back afterwards.
  */
 function renderPortrait(rig) {
-  const r = getRenderer(), st = ST.stage, size = PORTRAIT_PX[ST.tier] || 256, big = size * 2;
+  const r = getRenderer(), st = ST.stage, size = PORTRAIT_PX[ST.tier] || 256, gl = r.getContext();
+  const big = Math.max(1, Math.min(size * 2, gl.drawingBufferWidth, gl.drawingBufferHeight)), ratio = r.getPixelRatio();
   const def = CHARACTERS.find(c => c.id === rig.userData.id) || CHARACTERS[0];
-  const target = portraitTarget();
   const hidden = [...st.turntable.children].filter(o => o.name.startsWith('rig:') && o.visible);
   hidden.forEach(o => { o.visible = false; });
   const yaw = st.turntable.rotation.y, cone = st.scene.getObjectByName('cone');
@@ -1347,9 +1349,11 @@ function renderPortrait(rig) {
   cam.lookAt(head.x + PORTRAIT_LOOK[0], head.y + PORTRAIT_LOOK[1], head.z + PORTRAIT_LOOK[2]);
   const px = new Uint8Array(big * big * 4);
   withLook(r, STAGE_LOOK, () => {
-    r.setRenderTarget(target); r.clear(); r.render(st.scene, cam);
-    r.readRenderTargetPixels(target, 0, 0, big, big, px);
     r.setRenderTarget(null);
+    r.setViewport(0, 0, big / ratio, big / ratio); r.setScissor(0, 0, big / ratio, big / ratio); r.setScissorTest(true);
+    r.clear(); r.render(st.scene, cam);
+    gl.readPixels(0, 0, big, big, gl.RGBA, gl.UNSIGNED_BYTE, px);   // straight after the draw: the buffer is not kept past this task
+    r.setScissorTest(false);
   });
   pinPrograms(r);
   // put the podium back as it was
@@ -1358,6 +1362,7 @@ function renderPortrait(rig) {
   st.turntable.rotation.y = yaw;
   if (cone) cone.visible = true;
   st.setTint(was, true); if (ST.tint != null) st.setTint(ST.tint);
+  restoreCanvas(r);
   return encodePortrait(px, big, size);
 }
 

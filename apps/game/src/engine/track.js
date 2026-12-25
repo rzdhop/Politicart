@@ -24,7 +24,7 @@
 // builders also register into G.animated, G.crowd, G.itemBoxes, G.ramps,
 // G.pits, G.pads, G.crossings and G.hazards as a side effect of building,
 // which is how the physics step later finds them.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { getCustom } from './custom.js';
 import { box, canvasTexture, cone, cyl, mat, tag, textPlane } from './primitives.js';
@@ -634,7 +634,7 @@ function* spreadDecor(decor, world, S) {
   const size = new THREE.Vector3(), centre = new THREE.Vector3(), bb = new THREE.Box3();
   let n = 0;
   for (const child of [...decor.children]) {
-    bb.setFromObject(child).getSize(size); bb.getCenter(centre);
+    bb.setFromObject(child, true).getSize(size); bb.getCenter(centre);
     if (Math.max(size.x, size.z) < 14) { child.position.x *= S; child.position.z *= S; child.position.y += yAt(child.position.x, child.position.z); world.add(child); }
     else child.position.y += yAt(centre.x * S, centre.z * S);
     if (++n % SLICE_CHILDREN === 0) yield;

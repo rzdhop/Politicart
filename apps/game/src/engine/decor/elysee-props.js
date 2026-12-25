@@ -18,7 +18,7 @@
 // The people and the pigeons are street.js's instanced crowd and flocks.
 // Everything here is cosmetic and draws on Math.random (util.js), never on
 // the race's seeded streams.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { CLIMATES } from '../climate.js';
 import { bakeVertexColours, finishOf, mergeByMaterial } from '../geo.js';
@@ -69,7 +69,7 @@ export function compact(g, keep = () => false) {
  * hundredths of a millimetre, enough to warp a rifle's thin faces. Returns g.
  */
 export function centred(g) {
-  const c = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()); c.y = 0;
+  const c = new THREE.Box3().setFromObject(g, true).getCenter(new THREE.Vector3()); c.y = 0;
   for (const o of g.children) o.position.sub(c);
   g.position.add(c);
   return g;

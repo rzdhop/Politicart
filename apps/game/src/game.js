@@ -301,4 +301,4 @@ requestAnimationFrame(frame);
 // stream() is read-only: what a race that started before its decor was built still has to build and prime, null once done.
 // drawn() is read-only: the last frame's draw calls and triangles.
 // thumbs() is read-only: the circuits' thumbnails (thumbs.js thumbStatus): how many are rendered, the slices' cost.
-window.__kr = { endRace, karts: () => (G.karts || []).map(k => ({ charId: k.def.id, style: { ...k.style } })), stage: () => stageInfo(), prebuild: () => prebuildStatus(), stream: () => streamStatus(), drawn: () => { const { calls, triangles } = getRenderer().info.render; return { calls, triangles }; }, thumbs: () => thumbStatus() };
+window.__kr = { programs: () => getRenderer().info.programs.map(p => p.name + ' x' + p.usedTimes + ' ' + p.cacheKey.length), endRace, karts: () => (G.karts || []).map(k => ({ charId: k.def.id, style: { ...k.style } })), stage: () => stageInfo(), prebuild: () => prebuildStatus(), stream: () => streamStatus(), drawn: () => { const { calls, triangles } = getRenderer().info.render; return { calls, triangles }; }, thumbs: () => thumbStatus() };

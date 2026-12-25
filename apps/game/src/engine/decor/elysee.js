@@ -14,7 +14,7 @@
 // between gilded gates, the pad by the palace a red carpet, and the crossing's
 // berline rides between two horsemen. At night the shop windows and some
 // flats are lit (elysee-props.js kit, litWindows).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { cyl, mat, tag, textPlane } from '../primitives.js';
 import { G, disposable } from '../state.js';

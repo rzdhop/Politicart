@@ -36,7 +36,7 @@
 // Headless-safe: without a document the steps still build (the tests time
 // them in Node) and every thumbnail ends 'static'; nothing touches the DOM
 // at import.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { CLIMATES } from './climate.js';
 import { TRACKS } from './data.js';

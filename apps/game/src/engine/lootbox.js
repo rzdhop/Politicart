@@ -46,7 +46,7 @@
 // stopOpening() (the player left) disposes all of it: the stage, the urn,
 // the sparks, the prize. The urn is built from stage materials (stagelook
 // stageMat), so the race never draws what the box draws (DEC-043).
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { sfx } from './audio.js';
 import { parsePartKey } from './catalog.js';

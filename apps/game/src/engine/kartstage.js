@@ -20,7 +20,7 @@
 // Headless-safe like the rest of the engine: no DOM, every texture goes
 // through primitives.canvasTexture or fabric.js, which are blank on the
 // server, and the raycasts that seat decals on the hull are pure geometry.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { fabric, roundel, surfaceSpec } from './fabric.js';
 import { capsule } from './geo.js';
@@ -58,7 +58,7 @@ const textures = new Map();
  */
 export function stageTexture(key, make) {
   let t = textures.get(key);
-  if (!t) { t = make(); t.encoding = THREE.sRGBEncoding; textures.set(key, t); }
+  if (!t) { t = make(); t.colorSpace = THREE.SRGBColorSpace; textures.set(key, t); }
   return t;
 }
 

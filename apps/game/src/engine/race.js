@@ -14,7 +14,7 @@
 // (countdown or race), drains the events, renders the payload and then asks
 // renderRace() to draw the scene. While paused or on the results it still
 // calls renderRace() so the scene stays on screen, but not stepRace.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
@@ -366,8 +366,8 @@ const SKYLINE = 0.03;
 /** A decor piece's reach, measured once: its centre as an offset from its own origin (so a piece that moves is followed), its radius, its top. */
 function reachOf(o) {
   const e = o.matrixWorld.elements;
-  if (o.isInstancedMesh) { const s = o.geometry.boundingSphere; return { x: s.center.x - e[12], y: s.center.y - e[13], z: s.center.z - e[14], r: s.radius, top: o.userData.top - e[13], hidden: false }; }
-  BOX.setFromObject(o); BOX.getCenter(CENTRE); BOX.getSize(SIZE);
+  if (o.isInstancedMesh) { const s = o.boundingSphere; return { x: s.center.x - e[12], y: s.center.y - e[13], z: s.center.z - e[14], r: s.radius, top: o.userData.top - e[13], hidden: false }; }
+  BOX.setFromObject(o, true); BOX.getCenter(CENTRE); BOX.getSize(SIZE);
   return { x: CENTRE.x - e[12], y: CENTRE.y - e[13], z: CENTRE.z - e[14], r: SIZE.length() / 2, top: BOX.max.y - e[13], hidden: false };
 }
 /**

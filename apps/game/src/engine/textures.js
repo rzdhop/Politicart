@@ -24,7 +24,7 @@
 // - In r128 every map of a material shares the colour map's offset and
 //   repeat (one uvTransform), so a builder that needs its own repeat clones
 //   the map alone and keeps the shared normal map.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { cellBump, fbm, hash2, smooth, textureTier } from './fabric.js';
 import { canvasTexture } from './primitives.js';
