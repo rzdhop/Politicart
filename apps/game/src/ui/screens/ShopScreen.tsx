@@ -93,7 +93,8 @@ const TRAILS = (TRAIL_OPTIONS as readonly string[]).filter(t => t !== 'none');
 export function collectionOf(owned: Owned | null) {
   const count = new Map<Grade, { have: number; total: number }>(GRADE_ORDER.map(g => [g, { have: 0, total: 0 }]));
   const add = (grade: Grade, have: boolean) => { const c = count.get(grade)!; c.total++; if (have) c.have++; };
-  for (const c of CHARS) add(CHAR_GRADES[c.id] ?? 'common', ownsChar(owned, c.id));
+  // The starters are everyone's from the first visit: they are not part of a collection (the account screen counts the same way).
+  for (const c of CHARS) if (!(STARTERS as readonly string[]).includes(c.id)) add(CHAR_GRADES[c.id] ?? 'common', ownsChar(owned, c.id));
   for (const [cat, v] of SELLABLE_PARTS) add(PART_GRADES[cat]![v]!, ownsPart(owned, cat, v));
   for (const t of TRAILS) add(TRAIL_GRADES[t]!, ownsTrail(owned, t));
   const shares: CollectionShare[] = GRADE_ORDER.map(g => ({ grade: g, ...count.get(g)!, label: GRADE_LABELS[g] + ' : ' + count.get(g)!.have + ' sur ' + count.get(g)!.total }));

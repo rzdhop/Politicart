@@ -6,6 +6,9 @@
 // { ok, status, ...body }, where a failed call carries `error`, a French
 // sentence ready to show. Keeping the token is the caller's business.
 
+/** How long a call may take before it is given up as « Serveur injoignable. »; an upload (the Workshop's images) gets longer. */
+const TIMEOUT_MS = 15_000, SLOW_MS = 30_000;
+
 async function call(fetchImpl, base, method, path, { token, body } = {}) {
   if (typeof fetchImpl !== 'function') return { ok: false, status: 0, error: 'Serveur injoignable.' };
   const url = (base ? base.replace(/\/+$/, '') : '.') + path;
@@ -13,7 +16,9 @@ async function call(fetchImpl, base, method, path, { token, body } = {}) {
   if (body) headers['content-type'] = 'application/json';
   if (token) headers.authorization = 'Bearer ' + token;
   try {
-    const r = await fetchImpl(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    // A server that never answers would leave every button that waits on this call disabled for good.
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(method === 'PUT' ? SLOW_MS : TIMEOUT_MS) : undefined;
+    const r = await fetchImpl(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store', signal });
     let j = {}; try { j = await r.json(); } catch { /* an empty or non-JSON answer */ }
     return { ok: r.ok, status: r.status, ...j, error: r.ok ? undefined : j.error || 'Erreur du serveur (' + r.status + ').' };
   } catch {

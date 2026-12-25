@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, memo, Suspense, useEffect, type ReactNode } from 'react';
 import { NoteBanner, Skeleton } from '@politikart/ui';
 
 import { AccountScreen } from './screens/AccountScreen';
@@ -13,7 +13,7 @@ import { TitleScreen } from './screens/TitleScreen';
 import { TracksScreen } from './screens/TracksScreen';
 import { Hud } from './Hud';
 import { InviteBanner } from './InviteBanner';
-import { actions, isAdmin, useUi } from './store';
+import { actions, isAdmin, useUi, type UiSnapshot } from './store';
 import { useTouchMode } from './TouchControls';
 
 // The admin's screens are a chunk of their own (DEC-055, vite.config.js
@@ -66,22 +66,22 @@ export function App() {
   useSplashRemoval();
   return (
     <>
-      <TitleScreen ui={ui} />
+      <Gate C={TitleScreen} ui={ui} shown={ui.state === 'title'} />
       {/* The Workshop and the dashboard exist only inside the admin's session; they go with a logout or an expired token. */}
       {isAdmin(ui) && <Suspense fallback={<LazyScreen id="s-admin" shown={ui.state === 'admin'} />}><AdminScreen ui={ui} /></Suspense>}
       {isAdmin(ui) && <Suspense fallback={<LazyScreen id="s-dashboard" shown={ui.state === 'dashboard'} />}><DashboardScreen ui={ui} /></Suspense>}
-      <SelectScreen ui={ui} />
-      <GarageScreen ui={ui} />
-      <TracksScreen ui={ui} />
+      <Gate C={SelectScreen} ui={ui} shown={ui.state === 'select'} />
+      <Gate C={GarageScreen} ui={ui} shown={ui.state === 'garage'} />
+      <Gate C={TracksScreen} ui={ui} shown={ui.state === 'tracks'} />
       <Hud />
       {ui.raceLoading && <RaceLoading />}
-      <PauseScreen ui={ui} />
-      <ResultsScreen ui={ui} />
-      <LobbyScreen ui={ui} />
-      <AccountScreen ui={ui} />
+      <Gate C={PauseScreen} ui={ui} shown={ui.state === 'paused'} />
+      <Gate C={ResultsScreen} ui={ui} shown={ui.state === 'results'} />
+      <Gate C={LobbyScreen} ui={ui} shown={ui.state === 'lobby'} />
+      <Gate C={AccountScreen} ui={ui} shown={ui.state === 'account'} />
       {/* The Boutique and the Politibox exist only where a game server runs the economy (DEC-035). */}
-      {ui.netAvailable && <ShopScreen ui={ui} />}
-      {ui.netAvailable && <LootboxScreen ui={ui} />}
+      {ui.netAvailable && <Gate C={ShopScreen} ui={ui} shown={ui.state === 'shop'} />}
+      {ui.netAvailable && <Gate C={LootboxScreen} ui={ui} shown={ui.state === 'lootbox'} />}
       <InviteBanner ui={ui} />
       <NoteBanner id="note" hidden={ui.noteHidden}>
         <span>{touch ? 'Tactile : le kart accélère tout seul, ◀ ▶ pour tourner. Jouable en paysage comme en portrait.' : 'Au clavier sur ordinateur, au doigt sur téléphone.'}</span>
@@ -91,6 +91,24 @@ export function App() {
     </>
   );
 }
+
+/**
+ * A screen that sits out the store's changes while it is hidden.
+ *
+ * Every screen stays mounted, with its ids, and hides itself; but a store
+ * change used to render all of them, so a friend coming online in the middle
+ * of a race cost a render of the whole Boutique. A screen hidden before and
+ * after a change keeps its last tree; it renders again on the change that
+ * shows it, on every change while it shows, and on the one that hides it.
+ * A change of account (a login, a logout, an expired session, a purchase)
+ * renders them all, so no hidden screen keeps a button the account lost.
+ * The admin's two screens are left out: they are the admin's alone, and the
+ * Workshop's form follows the draft while it is hidden.
+ */
+const Gate = memo(
+  function Gate({ C, ui }: { C: (p: { ui: UiSnapshot }) => ReactNode; ui: UiSnapshot; shown: boolean }) { return <C ui={ui} />; },
+  (a, b) => !a.shown && !b.shown && a.C === b.C && a.ui.account === b.ui.account,
+);
 
 /** Take down the splash index.html painted before the scripts arrived (DEC-055), once the screens are in the DOM. */
 function useSplashRemoval() {
