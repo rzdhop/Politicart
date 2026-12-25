@@ -22,7 +22,7 @@ let ws = null;
  * are equal). /api/kr gives the server's; a page that finds another number is not the server's build, and looks for a
  * newer one (src/update.js).
  */
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 
 let view = Object.freeze({ status: 'idle', id: null, room: null, error: null, friends: [], invite: null, notice: null });
 const viewListeners = new Set();

@@ -125,3 +125,11 @@ function wetAt(keys, time) {
   }
   return wet;
 }
+
+/**
+ * What a wet road takes from the grip (owner decision D14: a little, for
+ * the spice, not a different game): at its wettest a kart turns WET_TURN
+ * less and a drift slides WET_SLIDE wider. The physics scales both by the
+ * road's wetness (physics.js updateKart), on the server as on the clients.
+ */
+export const WET_TURN = 0.06, WET_SLIDE = 0.18;

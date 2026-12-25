@@ -68,7 +68,7 @@ const MIME = {
 
 // 2 since DEC-049: the race start message carries the seed, and a client refuses one without it.
 // 3 since DEC-052: inputs are numbered, a player's snapshot carries ack/n/me, HUD-only kart fields travel in me alone.
-export const PROTOCOL = 4;
+export const PROTOCOL = 5;
 /** A connection whose page is hidden is sent one race snapshot in this many. */
 const HIDDEN_EVERY = 15;
 /** What a page built for another protocol is told; every version of the client shows an error's text. */

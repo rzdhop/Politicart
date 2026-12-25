@@ -73,7 +73,7 @@ async function account(prefix = 'Dash') {
 }
 async function adminToken() { return (await (await post('/api/login', { name: 'rida', password: adminPw })).json()).token; }
 async function hello(token) {
-  const c = client(srv.port); await c.open; c.send({ t: 'hello', protocol: 4, token }); c.welcome = await c.next(m => m.t === 'welcome'); return c;
+  const c = client(srv.port); await c.open; c.send({ t: 'hello', protocol: 5, token }); c.welcome = await c.next(m => m.t === 'welcome'); return c;
 }
 
 describe('who may use the dashboard', () => {
@@ -276,7 +276,7 @@ describe('absolute power over any room (DEC-031)', () => {
     const hostAcc = await account('Lazy');
     const h = await hello(hostAcc.token); h.send({ t: 'create' });
     const { room } = await h.next(isRoom(r => r.players.length === 1));
-    const guest = client(srv.port); await guest.open; guest.send({ t: 'hello', protocol: 4, name: 'Invité' }); await guest.next(m => m.t === 'welcome');
+    const guest = client(srv.port); await guest.open; guest.send({ t: 'hello', protocol: 5, name: 'Invité' }); await guest.next(m => m.t === 'welcome');
     guest.send({ t: 'join', code: room.code });
     const both = await h.next(isRoom(r => r.players.length === 2));
     const guestId = both.room.players[1].id;

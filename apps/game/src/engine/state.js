@@ -88,6 +88,7 @@ export const G = {
   climate: null, sunOffset: null, lamps: [], disposables: [],
   // The weather as the scene shows it now (climate.js updateWeather), and the ground materials the rain darkens (track.js).
   weather: null, wetMats: [], nightMats: [], hazeMats: [],
+  wet: 0,   // how wet the road is at this instant of the race, 0..1 (race.js simStep, from the layout's weather): the physics reads it
   // True while a networked client re-simulates its own kart (predict.js, DEC-052): messages, sounds, laps,
   // the item roll and the mesh's pose are the server's word or the frame's, so the step leaves them alone.
   replaying: false,

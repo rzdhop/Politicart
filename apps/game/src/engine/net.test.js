@@ -45,8 +45,8 @@ describe('net client', () => {
   });
 
   it('tells a game server from a page without one and from a host that does not answer', async () => {
-    const up = { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 4 }) };
-    expect(await probe(async () => up)).toEqual({ status: 'up', protocol: 4 });
+    const up = { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 5 }) };
+    expect(await probe(async () => up)).toEqual({ status: 'up', protocol: 5 });
     expect(await probe(async () => ({ ok: true, status: 200, json: async () => ({ kr: 'server' }) }))).toEqual({ status: 'up', protocol: 0 });
     // The static build's host answers 404, a dev server answers its HTML: no game server, and asking again would not help.
     expect((await probe(async () => ({ ok: false, status: 404 }))).status).toBe('absent');
@@ -78,14 +78,14 @@ describe('net client', () => {
 
   it('asks a sleeping host again with a growing pause until it wakes, and says once that it is slow', async () => {
     const clock = fakeClock(); let asked = 0, slow = 0;
-    const fetchImpl = async () => { asked++; if (asked < 4) throw new Error('refused'); return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 4 }) }; };
+    const fetchImpl = async () => { asked++; if (asked < 4) throw new Error('refused'); return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 5 }) }; };
     const waiting = waitForServer({ fetchImpl, onSlow: () => { slow++; }, timers: clock.timers });
     for (let i = 0; i < 10; i++) await Promise.resolve();
     expect(asked).toBe(1);
     await clock.run(PROBE_BACKOFF[0]); expect(asked).toBe(2); expect(slow).toBe(0);
     await clock.run(PROBE_BACKOFF[1]); expect(asked).toBe(3); expect(slow).toBe(1);   // 3 s in: past the 1.5 s notice
     await clock.run(PROBE_BACKOFF[2]); expect(asked).toBe(4);
-    expect(await waiting).toEqual({ status: 'up', protocol: 4 });
+    expect(await waiting).toEqual({ status: 'up', protocol: 5 });
     expect(slow).toBe(1);
     expect(clock.pending()).toBe(0);                                                  // no timer left behind
   });
@@ -111,7 +111,7 @@ describe('net client', () => {
     const clock = fakeClock(); const signals = [];
     const fetchImpl = (u, init) => new Promise((ok, fail) => {
       signals.push(init.signal);
-      if (signals.length === 2) ok({ ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 4 }) });
+      if (signals.length === 2) ok({ ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 5 }) });
       else init.signal.addEventListener('abort', () => fail(new Error('aborted')));
     });
     const waiting = waitForServer({ fetchImpl, timers: clock.timers, attemptMs: 5000 });
@@ -137,7 +137,7 @@ describe('net client', () => {
       vi.advanceTimersByTime(800);
       const third = FakeSocket.last; expect(third).not.toBe(second);
       third.open();
-      expect(third.sent[0]).toEqual({ t: 'hello', name: 'Alice', protocol: 4, resume: 'tok-1' });
+      expect(third.sent[0]).toEqual({ t: 'hello', name: 'Alice', protocol: 5, resume: 'tok-1' });
       third.serve({ t: 'welcome', id: 'me', resume: 'tok-2', resumed: true });
       third.serve({ t: 'room', room: { code: 'ABCD', phase: 'race', players: [] } });
       expect(getNet()).toMatchObject({ status: 'open', id: 'me', room: { code: 'ABCD' } });
@@ -173,7 +173,7 @@ describe('net client', () => {
     const s = FakeSocket.last;
     expect(getNet().status).toBe('connecting');
     s.open();
-    expect(s.sent[0]).toEqual({ t: 'hello', name: 'Alice', protocol: 4 });
+    expect(s.sent[0]).toEqual({ t: 'hello', name: 'Alice', protocol: 5 });
     s.serve({ t: 'welcome', id: 'me' });
     s.serve({ t: 'room', room: { code: 'ABCD', players: [] } });
     expect(getNet()).toMatchObject({ status: 'open', id: 'me', room: { code: 'ABCD' } });
@@ -221,9 +221,9 @@ describe('net client', () => {
 describe('the social side of the connection', () => {
   it('says hello with the session token, and again when it changes', () => {
     connect('ws://x/ws', 'Guest', 'tok1'); const sock = FakeSocket.last; sock.open();
-    expect(sock.sent[0]).toEqual({ t: 'hello', name: 'Guest', token: 'tok1', protocol: 4 });
+    expect(sock.sent[0]).toEqual({ t: 'hello', name: 'Guest', token: 'tok1', protocol: 5 });
     connect('ws://x/ws', 'Guest', null);
-    expect(sock.sent.at(-1)).toEqual({ t: 'hello', name: 'Guest', protocol: 4 });
+    expect(sock.sent.at(-1)).toEqual({ t: 'hello', name: 'Guest', protocol: 5 });
   });
 
   it('hands profiles to the store and asks for the friends of an account', () => {

@@ -33,6 +33,7 @@ import { G, hazardRoad, DRIFT } from './state.js';
 import { isFoe } from './teams.js';
 import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle, slow } from './util.js';
 import { spawnVfx } from './vfx.js';
+import { WET_SLIDE, WET_TURN } from './weather.js';
 
 // ---------- Progress & ranking ----------
 export function updateProgress(k) {
@@ -157,10 +158,11 @@ export function updateKart(k, dt) {
   // its last 0.4 s, so it never comes out of a spin facing the wrong way.
   if (k.stun > 0) { if (k.stun > 0.4) turnRate = 11; else { turnRate = 0; k.heading += wrapAngle(Math.atan2(s.tx, s.tz) - k.heading) * (1 - Math.exp(-dt * 14)); } }
   if (k.air) turnRate *= 0.45;
+  else if (G.wet > 0 && k.stun <= 0) turnRate *= 1 - WET_TURN * G.wet;   /* a wet road grips a little less (weather.js) */
   if (k.slip > 0 && k.stun <= 0) { turnRate *= 0.3; k.heading += Math.sin(G.time * 13) * 0.7 * dt; k.speed *= Math.exp(-dt * 0.6); }
   k.heading -= turnRate * dt;
 
-  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * DRIFT.slip;
+  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * DRIFT.slip * (1 + WET_SLIDE * G.wet);
   k.pos.x += Math.sin(moveDir) * k.speed * dt; k.pos.z += Math.cos(moveDir) * k.speed * dt;
   // knock-back from a kart-on-kart contact: a sideways shove that dies out in a fraction of a second
   if (k.kx || k.kz) { k.pos.x += k.kx * dt; k.pos.z += k.kz * dt; const f = Math.exp(-dt * 7); k.kx *= f; k.kz *= f; if (Math.abs(k.kx) + Math.abs(k.kz) < 0.05) { k.kx = 0; k.kz = 0; } }

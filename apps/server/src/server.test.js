@@ -85,7 +85,7 @@ async function account(prefix = 'User') {
 /** An open socket that said hello, as an account (token) or a guest (name). */
 async function hello(who) {
   const c = client(srv.port); await c.open;
-  c.send({ t: 'hello', protocol: 4, ...(typeof who === 'string' ? { name: who } : { token: who.token }) });
+  c.send({ t: 'hello', protocol: 5, ...(typeof who === 'string' ? { name: who } : { token: who.token }) });
   c.welcome = await c.next(m => m.t === 'welcome');
   return c;
 }
@@ -94,7 +94,7 @@ describe('http', () => {
   it('answers the probe the client uses to show the Multijoueur button', async () => {
     const r = await fetch(url('/api/kr'));
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ kr: 'server', protocol: 4 });
+    expect(await r.json()).toMatchObject({ kr: 'server', protocol: 5 });
   });
 
   it('lets a page on another origin read the probe', async () => {
@@ -152,7 +152,7 @@ describe('http', () => {
       expect(await closed(second)).toBe(1013);                              // full: the second socket is turned away
       const said = t => new Promise(ok => first.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === t) ok(m); }));
       const reg = await (await fetch(`http://127.0.0.1:${small.port}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Plein', password: 'secret1' }) })).json();
-      const room = said('room'); first.send(JSON.stringify({ t: 'hello', protocol: 4, token: reg.token })); first.send(JSON.stringify({ t: 'create' })); await room;
+      const room = said('room'); first.send(JSON.stringify({ t: 'hello', protocol: 5, token: reg.token })); first.send(JSON.stringify({ t: 'create' })); await room;
       const error = said('error'); first.send(JSON.stringify({ t: 'set', ready: true })); first.send(JSON.stringify({ t: 'start' }));
       expect((await error).msg).toMatch(/serveur est plein/);
       first.close();
@@ -285,11 +285,11 @@ describe('lobby over WebSocket', () => {
 
   it('rejects an unknown code and ignores garbage', async () => {
     const c = client(srv.port); await c.open;
-    c.send({ t: 'hello', protocol: 4, name: 'Zoé' }); await c.next(m => m.t === 'welcome');
+    c.send({ t: 'hello', protocol: 5, name: 'Zoé' }); await c.next(m => m.t === 'welcome');
     c.send({ t: 'join', code: 'ZZZZ' });
     expect((await c.next(m => m.t === 'error')).msg).toMatch(/Aucune salle/);
     c.send({ t: '__proto__' }); c.send({ t: 'constructor' });
-    c.send({ t: 'hello', protocol: 4, name: 'Zoé' }); await c.next(m => m.t === 'welcome');   // still alive
+    c.send({ t: 'hello', protocol: 5, name: 'Zoé' }); await c.next(m => m.t === 'welcome');   // still alive
     c.close();
   });
 
@@ -576,7 +576,7 @@ describe('race traffic', () => {
     const r = await fetch(`http://127.0.0.1:${own.port}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pilote' + (++seq), password: 'secret1' }) });
     const { token } = await r.json();
     const c = client(own.port); await c.open;
-    c.send({ t: 'hello', protocol: 4, token }); const welcome = await c.next(m => m.t === 'welcome', 5000);
+    c.send({ t: 'hello', protocol: 5, token }); const welcome = await c.next(m => m.t === 'welcome', 5000);
     c.send({ t: 'create' }); await c.next(isRoom(() => true));
     c.send({ t: 'start' }); await c.next(isRoom(room => room.phase === 'race'));
     return { own, c, token, welcome, race: races.at(-1) };
@@ -595,7 +595,7 @@ describe('race traffic', () => {
     const { own, c, token, race } = await racing({ store });
     try {
       slow = true;
-      c.send({ t: 'hello', protocol: 4, token });                                    // a re-login: the store takes 400 ms
+      c.send({ t: 'hello', protocol: 5, token });                                    // a re-login: the store takes 400 ms
       c.send({ t: 'input', seq: 1, c: { throttle: true } });
       c.send({ t: 'ping', n: 1, at: 1 });
       await c.next(m => m.t === 'pong', 300);                           // well before the hello's answer
@@ -646,12 +646,12 @@ describe('race traffic', () => {
       expect(own.rooms.size).toBe(1);
       // somebody else's token, or another account with the right token, does not get the seat
       const thief = client(own.port); await thief.open;
-      thief.send({ t: 'hello', protocol: 4, name: 'Voleur', resume: welcome.resume });
+      thief.send({ t: 'hello', protocol: 5, name: 'Voleur', resume: welcome.resume });
       expect((await thief.next(m => m.t === 'welcome')).resumed).toBeUndefined();
       thief.close();
       // the same account on a new socket: the same player id, the room as it is, the race told
       const back = client(own.port); await back.open;
-      back.send({ t: 'hello', protocol: 4, token, resume: welcome.resume });
+      back.send({ t: 'hello', protocol: 5, token, resume: welcome.resume });
       const again = await back.next(m => m.t === 'welcome');
       expect(again).toMatchObject({ id: welcome.id, resumed: true });
       expect(again.resume).not.toBe(welcome.resume);                    // a token serves once
@@ -675,7 +675,7 @@ describe('race traffic', () => {
       expect(held.race.left).toEqual([held.welcome.id]);
       expect(held.own.rooms.size).toBe(0);
       const late = client(held.own.port); await late.open;
-      late.send({ t: 'hello', protocol: 4, token: held.token, resume: held.welcome.resume });
+      late.send({ t: 'hello', protocol: 5, token: held.token, resume: held.welcome.resume });
       expect((await late.next(m => m.t === 'welcome')).resumed).toBeUndefined();
       late.close();
     } finally { await held.own.close(); }

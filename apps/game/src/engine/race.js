@@ -18,6 +18,7 @@ import * as THREE from './three.js';
 
 import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
+import { weatherAt } from './weather.js';
 import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone, updateWeather } from './climate.js';
 import { CHARACTERS, TRACKS, difficultyOf } from './data.js';
 import { updateCyclists } from './cyclists.js';
@@ -121,7 +122,7 @@ export function startField(slots, { seed = 0, decor = true, difficulty = 'normal
   // DEC-055: the circuit built ahead while the player chose (prebuild.js), when it is this one at this detail and seed; else built below as before.
   const pre = takePrebuilt({ trackIdx: G.trackIdx, seed });
   const scene = pre ? pre.scene : new THREE.Scene();
-  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.nightMats = []; G.hazeMats = []; G.weather = null;
+  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.nightMats = []; G.hazeMats = []; G.weather = null; G.wet = 0;
   G.entitySeq = 0;   // before the track: its static obstacles take the first ids, the same on every side
   let rest = pre ? pre.gen : null;   // what a streamed race still has to build
   if (pre) applyPrebuilt(pre);
@@ -353,6 +354,8 @@ export function simStep(dt) {
     if (G.countdown <= 0) { transition('race'); sfx('go'); G.karts.forEach(k => { k.lapStart = 0; launch(k); }); }
     else if (before !== after) sfx('count');
   } else G.time += dt;
+  // the road's wetness at this instant, from the race's weather: the same number on the server and on every client
+  G.wet = G.layout?.weather?.needs.rain ? weatherAt(G.layout.weather, G.time).wet : 0;
 
   for (const k of G.karts) updateKart(k, dt);
   kartCollisions(); updateDraft(dt); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);

@@ -81,8 +81,13 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
      and Bourbon from an atlas (their one façade tile repeats), a brighter
      Versailles hedge, `streetwall.open` stretches chosen by eye for the
      views that matter (none set yet), ambient particles that follow a
-     weather change, the roadside relief. Open question for the owner:
-     does rain change grip (protocol bump) or stay visual (it is visual).
+     weather change, the roadside relief. **Owner's answers (2026-12-25):**
+     the walls stay where they stand (no stretch forced open for now); rain
+     takes a little grip, not much: at its wettest a kart turns 6 % less
+     and a drift slides 18 % wider (`weather.js WET_TURN, WET_SLIDE`;
+     `G.wet` set by `race.js simStep` from the layout's weather, read by
+     `physics.js updateKart`, the same on the server and the clients).
+     PROTOCOL is 5 for it (client `engine/net.js`, server `server.js`).
      Capture switch for visual checks: `?weathercapture=1` with
      `window.__weather = { keys, t }`.
   4. Server leftovers: binary snapshots, inputs on change, WebSocket Origin
@@ -90,7 +95,7 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
      stale-chunk handling after a deploy, Docker build in CI, SRV-6.
   5. Interface: PT-8, PT-9, PT-13, sticky foot on select/tracks, dashboard
      confirmations, InviteBanner in garage/shop/lootbox.
-- **Checks after the maps work:** game 1,465 unit tests (76 files), server
+- **Checks after the maps work:** game 1,468 unit tests (77 files), server
   241, typecheck clean, build about 457 kB brotli. The browser race tests
   (`e2e/game.spec.ts`) time out on the countdown in this container (22.5 s
   against a 20 s limit); the sources from before the maps work take 21.6 to

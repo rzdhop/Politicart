@@ -94,7 +94,7 @@ describe('the Multijoueur button', () => {
       vi.stubGlobal('fetch', vi.fn(async (url: string) => {
         if (!String(url).endsWith('/api/kr')) return { ok: true, status: 200, json: async () => ({ chars: {}, ads: [] }) };
         if (++asked < 3) throw new Error('refused');
-        return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 4 }) };
+        return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 5 }) };
       }));
       await act(async () => { actions.detectServer(); await vi.advanceTimersByTimeAsync(1000); });
       expect(container.querySelectorAll('.menu-cards .skeleton[aria-busy="true"]')).toHaveLength(3);
@@ -134,7 +134,7 @@ describe('the lobby', () => {
     expect(container.querySelector('#acc-level')?.textContent).toBe('Alice · niveau 2');
     const sock = FakeSocket.last!;          // logging in opens the socket, so friends see us online
     act(() => { sock.open(); sock.serve({ t: 'welcome', id: 'me', profile: PROFILE }); });
-    expect(sock.sent[0]).toEqual({ t: 'hello', name: 'Alice', token: 'tok', protocol: 4 });
+    expect(sock.sent[0]).toEqual({ t: 'hello', name: 'Alice', token: 'tok', protocol: 5 });
     fireEvent.click(container.querySelector('#b-acc-back')!);
     expect(container.querySelector('#b-account .mc-sub')?.textContent).toBe('Alice · niv. 2');
     // signed in, the account stays a card: « Jouer » is the title's one hero button (DEC-070)
@@ -149,7 +149,7 @@ describe('the lobby', () => {
     expect(primaries(container, '#s-lobby')).toEqual([['b-mp-create']]);   // an account creates; joining is the ghost
 
     fireEvent.click(container.querySelector('#b-mp-create')!);
-    expect(sock.sent.at(-2)).toEqual({ t: 'hello', name: 'Alice', token: 'tok', protocol: 4 });
+    expect(sock.sent.at(-2)).toEqual({ t: 'hello', name: 'Alice', token: 'tok', protocol: 5 });
     // The player's Garage edits ride along (none here), so others draw their kart as styled.
     expect(sock.sent.at(-1)).toEqual({ t: 'create', style: {} });
 
