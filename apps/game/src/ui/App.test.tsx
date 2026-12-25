@@ -115,7 +115,7 @@ const STARTER_IDS = ['victor', 'gege', 'maurice', 'capucine'];
 const profileOf = (who: Who, o: { coins?: number; owned?: Owned; stats?: Record<string, unknown> } = {}) => ({
   id: who === 'admin' ? 'u-admin' : 'u-player', name: who === 'admin' ? 'rida' : 'Marianne', xp: 0, level: 1, xpInto: 0, xpNext: 120,
   reachable: [...STARTER_IDS, 'lucie'], unlocked: [...STARTER_IDS, ...(o.owned?.chars ?? [])], coins: o.coins ?? 0,
-  owned: o.owned ?? { chars: [], parts: [], trails: [] }, stats: o.stats ?? {},
+  owned: o.owned ?? { chars: [], parts: [], trails: [] }, stats: o.stats ?? { boxes: 1 },   // past the free first Politibox (catalog.js boxPrice), unless a test says otherwise
   ...(who === 'admin' ? { admin: true as const } : {}),
 });
 
@@ -1282,7 +1282,7 @@ describe('the Boutique and the Politibox (DEC-032..037)', () => {
     // the shop: the odds as the library's table, the bundle button at its price, the history
     expect(container.querySelector('#box-odds')?.className).toBe('odds-table');
     expect(container.querySelector('#box-odds caption')?.textContent).toContain('cinq pour 550');
-    expect([...container.querySelectorAll('#box-odds tbody tr')].map(r => r.textContent)).toEqual(['Candidat·e2 %', 'Pièce ou traînée4 %', 'Politicoins94 %', '5 politicoins40 %', '10 politicoins30 %', '50 politicoins16 %', '100 politicoins6 %', '500 politicoins2 %']);
+    expect([...container.querySelectorAll('#box-odds tbody tr')].map(r => r.textContent)).toEqual(['Candidat·e2 %', 'Pièce ou traînée4 %', 'Politicoins94 %', '30 politicoins40 %', '40 politicoins30 %', '60 politicoins16 %', '120 politicoins6 %', '500 politicoins2 %']);
     expect($(container, 'b-open-box-five')?.textContent).toBe('Ouvrir ×5 · 550');
     expect(disabled(container, 'b-open-box-five')).toBe(false);
     expect([...container.querySelectorAll('#shop-history .drop-chip')].map(c => c.textContent + '|' + c.getAttribute('data-grade'))).toEqual(['10 politicoins|common', 'Roues dorées|mythic', 'Laser|incredible']);
@@ -1314,6 +1314,29 @@ describe('the Boutique and the Politibox (DEC-032..037)', () => {
     fireEvent.click($(container, 'b-box-back')!);
     expect(getState()).toBe('shop');
     expect(getSnapshot().shop.drops).toEqual([]);
+  });
+
+  it('offer an account its first Politibox, show the guarantee’s countdown, and sell the trails at their price (D11)', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'player', coins: 1600, stats: { boxes: 0, pity: 9 } });
+    fireEvent.click($(container, 'b-shop')!);
+    expect($(container, 'b-open-box')?.textContent).toBe('Ouvrir votre première Politibox · offerte');
+    expect(disabled(container, 'b-open-box')).toBe(false);
+    expect($(container, 'box-pity')?.textContent).toBe('Garantie : une pièce ou une traînée que vous n’avez pas dans 3 urnes au plus.');
+    expect(container.querySelector('#box-odds caption')?.textContent).toContain('Aucune urne ne rend moins de 30 politicoins');
+    fireEvent.click($(container, 'shop-tab-parts')!);
+    expect($(container, 'shop-trail-ribbon')?.textContent?.replace(/\s/g, ' ')).toContain('1 500');
+    expect(disabled(container, 'b-trail-ribbon')).toBe(false);          // 1,600 politicoins buy a rare trail
+    expect(disabled(container, 'b-trail-laser')).toBe(true);            // not the laser, at 4,000
+    fireEvent.click($(container, 'b-trail-ribbon')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/shop/part')?.body).toEqual({ category: 'trail', value: 'ribbon' });
+  });
+
+  it('say when the next Politibox is the guaranteed one', async () => {
+    const { container } = await renderServed({ server: true, who: 'player', coins: 500, stats: { boxes: 30, pity: 11 } });
+    fireEvent.click($(container, 'b-shop')!);
+    expect($(container, 'box-pity')?.textContent).toBe('Garantie : votre prochaine urne contient une pièce ou une traînée que vous n’avez pas.');
+    expect($(container, 'b-open-box')?.textContent).toBe('Ouvrir une Politibox · 120');
   });
 
   it('keep "Encore une !" disabled under the price of a box', async () => {
@@ -1390,7 +1413,8 @@ describe('the fitting room and the Garage everywhere (DEC-072, DEC-073)', () => 
     fireEvent.click($(container, 'shop-tab-parts')!);
     fireEvent.click($(container, 'b-try-trail-laser')!);
     expect(myStyle(CHARACTERS[G.charIdx]!).trail).toBe('laser');
-    expect($(container, 'b-fit-box')?.textContent).toBe('Tenter la Politibox');   // trails are won, never sold
+    expect($(container, 'b-fit-box')).toBeNull();
+    expect($(container, 'b-fit-buy')?.textContent?.replace(/\s/g, ' ')).toBe('Encore 4 000 politicoins');   // trails are sold (D11): the laser costs 4,000
     fireEvent.click($(container, 'b-try-trail-laser')!);                          // the same again takes it off
     expect(getSnapshot().tryOn).toBeNull();
     fireEvent.click($(container, 'b-try-part-exhaust-turbine')!);

@@ -24,16 +24,25 @@ export const GRADES = Object.freeze(['common', 'rare', 'mythic', 'incredible']);
 export const GRADE_LABEL = Object.freeze({ common: 'Commun', rare: 'Rare', mythic: 'Mythique', incredible: 'Incroyable' });
 export const CHAR_PRICE = Object.freeze({ common: 300, rare: 800, mythic: 2000, incredible: 5000 });
 export const PART_PRICE = Object.freeze({ common: 0, rare: 150, mythic: 400, incredible: 1000 });
+/** What a trail costs in the shop (owner decision D11: trails are sold, not only drawn). */
+export const TRAIL_PRICE = Object.freeze({ common: 0, rare: 1500, mythic: 2500, incredible: 4000 });
 /** What a duplicate Politibox drop pays back, by grade. */
 export const REFUND = Object.freeze({ common: 50, rare: 150, mythic: 400, incredible: 1000 });
 
 export const BOX_PRICE = 120;
+/** An account's very first Politibox, opened alone, is free (D11): the first win pays 110, ten short of one. */
+export const boxPrice = (count, opened) => (count === 1 ? (opened > 0 ? BOX_PRICE : 0) : BOX_BUNDLE.price);
+/**
+ * The guarantee (D11): after PITY_AT - 1 openings in a row that gave only politicoins, the next one gives a part or a
+ * trail, and one the account does not own as long as any is left.
+ */
+export const PITY_AT = 12;
 /** The bundle: five openings for one price (owner's answer Q5: about 8 % off five boxes), the same odds for each. */
 export const BOX_BUNDLE = Object.freeze({ count: 5, price: 550 });
 /** Odds of the first draw: a candidate, a part or trail, and the rest is coins. */
 export const BOX_ODDS = Object.freeze({ char: 0.02, part: 0.04 });
 /** [amount, odds] of each coin drop, as a share of every opening: together they are the coins share, 1 - char - part. */
-export const COIN_DROPS = Object.freeze([[5, .40], [10, .30], [50, .16], [100, .06], [500, .02]]);
+export const COIN_DROPS = Object.freeze([[30, .40], [40, .30], [60, .16], [120, .06], [500, .02]]);   // the floor is 30 (D11): no opening gives back less than a quarter of its price
 /** Politicoins per finishing place, the last entry for every place beyond it. */
 export const RACE_COINS = Object.freeze([60, 45, 35, 25, 18, 12]);
 export const DNF_COINS = 5;
@@ -60,8 +69,12 @@ export const PICKUP_CAP = 60;
 export const STREAK_STEP = 0.2, STREAK_MAX = 5;
 /** The streak bonus on `base` politicoins (the place's) for a podium streak of `streak` races (this one included). */
 export const streakCoins = (base, streak) => (streak >= 2 ? Math.round(base * STREAK_STEP * Math.min(STREAK_MAX, streak - 1)) : 0);
-/** The bonus for reaching `level`. */
-export const levelUpCoins = level => 100 * level;
+/**
+ * The bonus for reaching a level: the same at every level (D11). It was 100 x level, which paid 46,400 politicoins from
+ * level 2 to 30, more than the whole shop costs.
+ */
+export const LEVEL_UP_COINS = 150;
+export const levelUpCoins = () => LEVEL_UP_COINS;
 
 export const CHAR_GRADE = Object.freeze({
   victor: 'common', gege: 'common', maurice: 'common', capucine: 'common', lucie: 'common',
@@ -118,11 +131,11 @@ export function gradeOf({ kind, id } = {}) {
   return null;
 }
 
-/** What the shop charges for an item, or null when it is unknown or never sold (trails). */
+/** What the shop charges for an item, or null when it is unknown. */
 export function priceOf(item) {
   const grade = gradeOf(item);
-  if (grade === null || item.kind === 'trail') return null;
-  return item.kind === 'char' ? CHAR_PRICE[grade] : PART_PRICE[grade];
+  if (grade === null) return null;
+  return item.kind === 'char' ? CHAR_PRICE[grade] : item.kind === 'trail' ? TRAIL_PRICE[grade] : PART_PRICE[grade];
 }
 
 /** What a duplicate drop of an item refunds, or null when it is unknown. */
@@ -185,11 +198,12 @@ export function canBuyChar(id, { level = 0, owned = null, coins = 0 } = {}) {
 
 /** Why option `value` of part `category` cannot be bought, or null: 'unknown', 'common' (free already), 'owned' or 'coins'. */
 export function canBuyPart(category, value, { owned = null, coins = 0 } = {}) {
-  const grade = gradeOf({ kind: 'part', id: partKey(category, value) });
+  const trail = category === 'trail';   // a trail is bought like a part, at TRAIL_PRICE (D11)
+  const grade = trail ? gradeOf({ kind: 'trail', id: value }) : gradeOf({ kind: 'part', id: partKey(category, value) });
   if (grade === null) return 'unknown';
   if (grade === 'common') return 'common';
-  if (ownsPart(owned, category, value)) return 'owned';
-  return coins < PART_PRICE[grade] ? 'coins' : null;
+  if (trail ? ownsTrail(owned, value) : ownsPart(owned, category, value)) return 'owned';
+  return coins < (trail ? TRAIL_PRICE : PART_PRICE)[grade] ? 'coins' : null;
 }
 
 /**
@@ -236,20 +250,36 @@ const owns = (owned, { kind, id }) =>
  * kind (BOX_ODDS, the rest coins), the second picks uniformly inside the
  * pool, or walks COIN_DROPS over the coins share (so each tier lands on its
  * share of every opening). A `duplicate` is something `owned` already has,
- * refunded REFUND[grade]. Pure and deterministic given `rng`; the caller
- * charges, grants and refunds.
+ * refunded REFUND[grade].
+ *
+ * `pity` is how many openings in a row gave only politicoins before this
+ * one. At PITY_AT - 1, an opening that would give coins gives a part or a
+ * trail instead (`guaranteed: true`), picked among those `owned` lacks, or
+ * among all of them once it has every one (then a refunded duplicate).
+ * nextPity() gives the counter after a drop.
+ *
+ * Pure and deterministic given `rng`; the caller charges, grants and refunds.
  */
-export function rollBox(rng, owned) {
+export function rollBox(rng, owned, { pity = 0 } = {}) {
   const u = unit(rng);
-  if (u < BOX_ODDS.char + BOX_ODDS.part) {
-    const item = pick(rng, u < BOX_ODDS.char ? CHAR_POOL : PART_POOL);
+  const item = u < BOX_ODDS.char + BOX_ODDS.part ? pick(rng, u < BOX_ODDS.char ? CHAR_POOL : PART_POOL) : pity >= PITY_AT - 1 ? pickMissing(rng, owned) : null;
+  if (item) {
     const grade = gradeOf(item), duplicate = owns(owned, item);
-    return { kind: item.kind, id: item.id, grade, duplicate, refund: duplicate ? REFUND[grade] : 0 };
+    const drop = { kind: item.kind, id: item.id, grade, duplicate, refund: duplicate ? REFUND[grade] : 0 };
+    if (u >= BOX_ODDS.char + BOX_ODDS.part) drop.guaranteed = true;
+    return drop;
   }
   const v = unit(rng) * COINS_SHARE;
   const tier = COIN_CUM.findIndex(cum => v < cum);   // -1 only by rounding at the very top: the last tier
   return { kind: 'coins', amount: COIN_DROPS[tier < 0 ? COIN_DROPS.length - 1 : tier][0] };
 }
+/** A part or a trail `owned` lacks, or any of them when it has them all. */
+function pickMissing(rng, owned) {
+  const missing = PART_POOL.filter(item => !owns(owned, item));
+  return pick(rng, missing.length ? missing : PART_POOL);
+}
+/** The pity counter after `drop`: back to 0 on anything but politicoins. */
+export const nextPity = (pity, drop) => (drop.kind === 'coins' ? Math.min(PITY_AT - 1, Math.max(0, Math.floor(pity) || 0) + 1) : 0);
 
 /** How much of the catalogue `owned` holds: non-starter candidates, non-common parts and trails. */
 export function collection(owned) {

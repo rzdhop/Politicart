@@ -65,8 +65,8 @@ TAG=$(git rev-parse --short HEAD) docker compose up -d --build
 
 On the stop, the server refuses new races and new connections, gives the
 races under way 60 seconds to finish (`POLITIKART_DRAIN_S`), then closes
-every connection. Players in a room are sent back to the title: reconnecting
-by itself is not built yet. To go back: `TAG=<previous sha> docker compose up -d`.
+every connection. The pages reconnect by themselves within seconds, but the
+rooms are gone with the old process: players find themselves in the lobby. To go back: `TAG=<previous sha> docker compose up -d`.
 
 A restart does lose two things, both in memory: the solo races being played at
 that moment are not paid (their start tickets are gone; the game says so on

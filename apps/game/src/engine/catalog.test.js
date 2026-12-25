@@ -6,7 +6,7 @@ import {
   BOX_BUNDLE, BOX_ODDS, BOX_PRICE, canBuyChar, canBuyPart, CHAR_GRADE, CHAR_PRICE, cleanOwned, COIN_DROPS, coinsForRace, collection, DAILY_COINS,
   DNF_COINS, drivableIds, emptyOwned, EVERYTHING, GRADE_LABEL, GRADES, gradeOf, levelUpCoins, ownedStyle, ownsChar, ownsPart, ownsTrail,
   PART_CATEGORIES, PART_GRADE, PART_OPTIONS, PART_PRICE, parsePartKey, partKey, priceOf, RACE_COINS, REFUND, refundOf, rollBox,
-  TEAM_WIN_COINS, TRAIL_GRADE, TRAIL_OPTIONS,
+  TEAM_WIN_COINS, TRAIL_GRADE, TRAIL_OPTIONS, TRAIL_PRICE, boxPrice, LEVEL_UP_COINS, nextPity, PITY_AT,
 } from './catalog.js';
 import { CHARACTERS } from './data.js';
 import { builtinStyle, cleanStyle, EXHAUSTS, MASTS, NOSES, SKINS, SPOILERS, STICKERS, TRAILS, UNDERGLOWS, WHEELS } from './kartstyle.js';
@@ -62,7 +62,12 @@ describe('tables', () => {
     expect(BOX_ODDS).toEqual({ char: 0.02, part: 0.04 });
     expect(COIN_DROPS.reduce((s, [, odds]) => s + odds, 0)).toBeCloseTo(1 - BOX_ODDS.char - BOX_ODDS.part, 10);
     expect([RACE_COINS, DNF_COINS, TEAM_WIN_COINS, DAILY_COINS]).toEqual([[60, 45, 35, 25, 18, 12], 5, 20, 50]);
-    expect(levelUpCoins(7)).toBe(700);
+    expect([levelUpCoins(2), levelUpCoins(7), levelUpCoins(30)]).toEqual([150, 150, 150]);   // the same at every level (D11)
+    expect(LEVEL_UP_COINS).toBe(150);
+    // the floor (D11): no opening gives back less than a quarter of its price
+    expect(Math.min(...COIN_DROPS.map(([amount]) => amount))).toBeGreaterThanOrEqual(BOX_PRICE / 4);
+    // an account's first box alone is free; the bundle never is
+    expect([boxPrice(1, 0), boxPrice(1, 1), boxPrice(1, 40), boxPrice(5, 0), boxPrice(5, 3)]).toEqual([0, BOX_PRICE, BOX_PRICE, BOX_BUNDLE.price, BOX_BUNDLE.price]);
   });
 });
 
@@ -91,7 +96,9 @@ describe('keys, grades and prices', () => {
     expect(priceOf({ kind: 'char', id: 'aymeric' })).toBe(5000);
     expect(priceOf({ kind: 'part', id: 'wheels:classic' })).toBe(0);
     expect(priceOf({ kind: 'part', id: 'exhaust:turbine' })).toBe(1000);
-    expect(priceOf({ kind: 'trail', id: 'ribbon' })).toBeNull();
+    expect(TRAIL_PRICE).toEqual({ common: 0, rare: 1500, mythic: 2500, incredible: 4000 });   // trails are sold (D11)
+    expect([priceOf({ kind: 'trail', id: 'ribbon' }), priceOf({ kind: 'trail', id: 'confetti' }), priceOf({ kind: 'trail', id: 'laser' })]).toEqual([1500, 2500, 4000]);
+    expect(priceOf({ kind: 'trail', id: 'warp' })).toBeNull();
     expect(priceOf({ kind: 'char', id: 'nobody' })).toBeNull();
     expect(refundOf({ kind: 'trail', id: 'laser' })).toBe(1000);
     expect(refundOf({ kind: 'part', id: 'spoiler:wing' })).toBe(150);
@@ -261,13 +268,45 @@ describe('rollBox', () => {
   it('walks the coin tiers above the part odds, each tier its share of the coins share', () => {
     // The second draw spans the 94 % of coins: a tier boundary sits at its cumulative odds / 0.94.
     const amount = draw => rollBox(seq(0.5, draw), none).amount;
-    expect(rollBox(seq(0.06, 0), none)).toEqual({ kind: 'coins', amount: 5 });
-    expect([0.2, 0.425].map(amount)).toEqual([5, 5]);
-    expect([0.426, 0.5, 0.744].map(amount)).toEqual([10, 10, 10]);
-    expect([0.745, 0.8, 0.914].map(amount)).toEqual([50, 50, 50]);
-    expect([0.915, 0.95, 0.978].map(amount)).toEqual([100, 100, 100]);
+    expect(rollBox(seq(0.06, 0), none)).toEqual({ kind: 'coins', amount: 30 });
+    expect([0.2, 0.425].map(amount)).toEqual([30, 30]);
+    expect([0.426, 0.5, 0.744].map(amount)).toEqual([40, 40, 40]);
+    expect([0.745, 0.8, 0.914].map(amount)).toEqual([60, 60, 60]);
+    expect([0.915, 0.95, 0.978].map(amount)).toEqual([120, 120, 120]);
     expect([0.979, 0.99, 0.9999].map(amount)).toEqual([500, 500, 500]);
     expect(rollBox(seq(0.9999, 0.9999), none)).toEqual({ kind: 'coins', amount: 500 });
+  });
+
+  it('guarantees a part or a trail the account lacks once PITY_AT - 1 openings in a row gave politicoins', () => {
+    expect(PITY_AT).toBe(12);
+    // below the threshold, politicoins stay politicoins
+    expect(rollBox(seq(0.5, 0.5), none, { pity: PITY_AT - 2 })).toEqual({ kind: 'coins', amount: 40 });
+    // at it, the same draw gives the first part of the pool, marked as the guarantee's
+    expect(rollBox(seq(0.5, 0), none, { pity: PITY_AT - 1 })).toEqual({ kind: 'part', id: EVERYTHING.parts[0], grade: gradeOf({ kind: 'part', id: EVERYTHING.parts[0] }), duplicate: false, refund: 0, guaranteed: true });
+    // never one the account has, as long as one is left: with all but the laser trail, every draw gives the laser
+    const allBut = { chars: [], parts: [...EVERYTHING.parts], trails: EVERYTHING.trails.filter(t => t !== 'laser') };
+    for (const d of [0, 0.3, 0.7, 0.9999]) expect(rollBox(seq(0.5, d), allBut, { pity: PITY_AT - 1 })).toMatchObject({ kind: 'trail', id: 'laser', duplicate: false, guaranteed: true });
+    // with everything owned, it is a refunded duplicate
+    expect(rollBox(seq(0.5, 0), { chars: [], parts: [...EVERYTHING.parts], trails: [...EVERYTHING.trails] }, { pity: PITY_AT - 1 })).toMatchObject({ kind: 'part', duplicate: true, refund: REFUND.rare, guaranteed: true });
+    // a drop the odds gave by themselves is not marked
+    expect(rollBox(seq(0.03, 0), none, { pity: PITY_AT - 1 })).not.toHaveProperty('guaranteed');
+    expect(rollBox(seq(0.01, 0), none, { pity: PITY_AT - 1 })).toMatchObject({ kind: 'char' });
+    // the counter: one more on politicoins, back to zero on anything else
+    expect([nextPity(0, { kind: 'coins' }), nextPity(10, { kind: 'coins' }), nextPity(11, { kind: 'coins' }), nextPity(7, { kind: 'part' }), nextPity(7, { kind: 'char' }), nextPity(7, { kind: 'trail' }), nextPity(NaN, { kind: 'coins' })]).toEqual([1, 11, 11, 0, 0, 0, 1]);
+    // over many openings, no run of politicoins is longer than PITY_AT - 1
+    let s = 12345; const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
+    let pity = 0, longest = 0, run = 0;
+    for (let i = 0; i < 20000; i++) { const d = rollBox(rnd, none, { pity }); pity = nextPity(pity, d); run = d.kind === 'coins' ? run + 1 : 0; longest = Math.max(longest, run); }
+    expect(longest).toBe(PITY_AT - 1);
+  });
+
+  it('sells trails like parts: the plain one is free, an owned one is owned, the price is the grade’s', () => {
+    expect(canBuyPart('trail', 'none', { coins: 1e6 })).toBe('common');
+    expect(canBuyPart('trail', 'warp', { coins: 1e6 })).toBe('unknown');
+    expect(canBuyPart('trail', 'laser', { owned: { trails: ['laser'] }, coins: 1e6 })).toBe('owned');
+    expect(canBuyPart('trail', 'laser', { owned: emptyOwned(), coins: 3999 })).toBe('coins');
+    expect(canBuyPart('trail', 'laser', { owned: emptyOwned(), coins: 4000 })).toBeNull();
+    expect(canBuyPart('trail', 'ribbon', { owned: emptyOwned(), coins: 1500 })).toBeNull();
   });
 
   it('marks a duplicate and refunds it by grade', () => {

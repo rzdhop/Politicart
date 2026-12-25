@@ -62,6 +62,8 @@ export interface Owned { chars: string[]; parts: string[]; trails: string[] }
 export interface Stats {
   races: number; wins: number; podiums: number; finished: number; dnf: number; solo: number; team: number; teamWins: number;
   boxes: number; coinsEarned: number; coinsSpent: number;
+  /** Politibox openings in a row that gave only politicoins: the guarantee's counter (catalog.js PITY_AT). */
+  pity: number;
   bestLap: Record<string, number>; bestTime: Record<string, number>; byChar: Record<string, number>;
   drops: Record<string, number>; lastDaily: string | null; lastRaceAt: number | null;
   /** The last ten Politibox drops, newest first (economy.js RECENT_DROPS); absent on a profile from before the bundle. */
@@ -83,7 +85,7 @@ export interface Profile {
   reachable: string[]; unlocked: string[]; coins: number; owned: Owned; stats: Partial<Stats>; admin?: true;
 }
 
-const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent'] as const;
+const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent', 'pity'] as const;
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
 const numbers = (v: unknown): Record<string, number> => {
   const out: Record<string, number> = {};

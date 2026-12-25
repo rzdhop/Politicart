@@ -101,14 +101,18 @@ test.afterEach(async () => {
 });
 
 test.describe.serial('R-21 shop', () => {
-  test('a new account sees the Boutique at 0 politicoins, nothing affordable, and the candidates behind their level', async ({ browser }) => {
+  test('a new account sees the Boutique at 0 politicoins, its first Politibox offered, and the candidates behind their level', async ({ browser }) => {
     const page = await visit(browser);
     await signIn(page, { register: true });
     await expect(page.locator('#b-shop')).toBeVisible();
     await openShop(page);
     await expect(page.locator('#shop-guest')).toHaveCount(0);
     await expect(page.locator('#coins')).toHaveText('0');
-    await expect(page.locator('#b-open-box')).toBeDisabled();
+    // nothing to buy with, but an account's first Politibox is offered (D11); the bundle is not
+    await expect(page.locator('#b-open-box')).toBeEnabled();
+    await expect(page.locator('#b-open-box')).toHaveText('Ouvrir votre première Politibox · offerte');
+    await expect(page.locator('#b-open-box-five')).toBeDisabled();
+    await expect(page.locator('#box-pity')).toContainText('dans 12 urnes au plus');
 
     await page.locator('#shop-tab-chars').click();
     await expect(page.locator('#shop-char-lucie')).toBeVisible();
@@ -151,7 +155,7 @@ test.describe.serial('R-21 shop', () => {
     await expect.poll(() => coins(page)).toBe(before + 1000 - 400);
     const afterPart = before + 600;
 
-    // A Politibox: 120, then whatever it holds. Two taps on the stage skip to the prize.
+    // A Politibox, the account's first, so offered: whatever it holds. Two taps on the stage skip to the prize.
     await page.locator('#shop-tab-box').click();
     await expect(page.locator('#b-open-box')).toBeEnabled();
     await page.locator('#b-open-box').click();
@@ -167,8 +171,9 @@ test.describe.serial('R-21 shop', () => {
     await page.locator('#b-box-back').click();
     await expect(page.locator('#s-shop')).toBeVisible();
     const afterBox = await coins(page);
-    expect(afterBox).toBeGreaterThanOrEqual(afterPart - 120);
-    expect(afterBox).toBeLessThanOrEqual(afterPart - 120 + 1000);
+    expect(afterBox).toBeGreaterThanOrEqual(afterPart);            // nothing charged
+    expect(afterBox).toBeLessThanOrEqual(afterPart + 1000);
+    await expect(page.locator('#b-open-box')).toHaveText('Ouvrir une Politibox · 120');   // the next one has its price
     expect(afterBox).toBe((await profile()).coins);
   });
 

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { BOX_BUNDLE, BOX_PRICE, DAILY_COINS, EVERYTHING, GOAL_COINS, GOAL_XP, PICKUP_CAP, RACE_COINS, REFUND, SOLO_DAILY_COINS, levelUpCoins, streakCoins } from '../../game/src/engine/catalog.js';
+import { BOX_BUNDLE, BOX_PRICE, DAILY_COINS, EVERYTHING, GOAL_COINS, GOAL_XP, LEVEL_UP_COINS, PICKUP_CAP, PITY_AT, RACE_COINS, REFUND, SOLO_DAILY_COINS, TRAIL_PRICE, levelUpCoins, streakCoins } from '../../game/src/engine/catalog.js';
 import { STARTERS } from '../../game/src/engine/progress.js';
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
@@ -39,7 +39,7 @@ function client(port) {
   };
 }
 
-// The Politibox draws from this queue, then 0.5 (a 10-coin drop) once it is empty.
+// The Politibox draws from this queue, then 0.5 (a 40-coin drop) once it is empty.
 const rolls = [];
 const rng = () => (rolls.length ? rolls.shift() : 0.5);
 
@@ -60,9 +60,11 @@ const post = (p, body, token) => fetch(url(p), { method: 'POST', headers: header
 const get = (p, token) => fetch(url(p), { headers: headers(token) });
 let seq = 0;
 /** A fresh account: name, token, id, and optionally coins and experience granted straight in the store. */
-async function account({ coins = 0, xp = 0, prefix = 'Eco' } = {}) {
+/** A fresh account. Unless `firstBox`, it is past its free first Politibox (catalog.js boxPrice), so every box has its price. */
+async function account({ coins = 0, xp = 0, prefix = 'Eco', firstBox = false } = {}) {
   const name = prefix + (++seq);
   const j = await (await post('/api/register', { name, password: 'secret1' })).json();
+  if (!firstBox) await store.setStats(j.profile.id, { boxes: 1 });
   if (coins) await store.addCoins(j.profile.id, coins);
   if (xp) await store.addXp(j.profile.id, xp);
   return { name, token: j.token, id: j.profile.id };
@@ -145,14 +147,11 @@ describe('the shop', () => {
     expect((await store.user(u.id)).coins).toBe(300);
   });
 
-  it('sells a part option, never a common one nor a trail', async () => {
+  it('sells a part option, never a common one', async () => {
     const u = await account({ coins: 200 });
     const common = await post('/api/shop/part', { category: 'wheels', value: 'classic' }, u.token);
     expect(common.status).toBe(400);
     expect((await common.json()).error).toBe('Cette option est gratuite.');
-    const trail = await post('/api/shop/part', { category: 'trail', value: 'laser' }, u.token);
-    expect(trail.status).toBe(400);
-    expect((await trail.json()).error).toBe('Les traînées ne s’achètent pas.');
     for (const body of [{ category: 'wheels', value: 'square' }, { category: 'roof', value: 'gold' }, { category: 'wheels' }, { category: ['wheels'], value: 'gold' }]) {
       const r = await post('/api/shop/part', body, u.token);
       expect(r.status).toBe(400);
@@ -189,7 +188,69 @@ describe('the shop', () => {
   });
 });
 
+describe('the trails on sale (D11)', () => {
+  it('sells a trail at its grade’s price, once, and never the plain one', async () => {
+    expect(TRAIL_PRICE).toEqual({ common: 0, rare: 1500, mythic: 2500, incredible: 4000 });
+    const u = await account({ coins: TRAIL_PRICE.incredible + TRAIL_PRICE.rare - 1 });
+    const none = await post('/api/shop/part', { category: 'trail', value: 'none' }, u.token);
+    expect(none.status).toBe(400);
+    expect((await post('/api/shop/part', { category: 'trail', value: 'warp' }, u.token)).status).toBe(400);   // unknown
+    const r = await post('/api/shop/part', { category: 'trail', value: 'laser' }, u.token);
+    expect(r.status).toBe(200);
+    const j = await r.json();
+    expect(j.bought).toEqual({ kind: 'trail', key: 'laser', price: TRAIL_PRICE.incredible });
+    expect(j.profile.owned).toEqual({ chars: [], parts: [], trails: ['laser'] });
+    expect(j.profile.coins).toBe(TRAIL_PRICE.rare - 1);
+    expect(j.profile.stats.coinsSpent).toBe(TRAIL_PRICE.incredible);
+    expect((await post('/api/shop/part', { category: 'trail', value: 'laser' }, u.token)).status).toBe(409);   // owned
+    const short = await post('/api/shop/part', { category: 'trail', value: 'ribbon' }, u.token);             // one politicoin short
+    expect(short.status).toBe(402);
+    expect((await store.user(u.id)).coins).toBe(TRAIL_PRICE.rare - 1);
+  });
+});
+
 describe('the Politibox', () => {
+  it('gives an account its first box, opened alone, and charges every one after', async () => {
+    const u = await account({ firstBox: true });
+    expect((await post('/api/box/open', { count: 5 }, u.token)).status).toBe(402);   // the bundle is never free
+    const j = await (await post('/api/box/open', {}, u.token)).json();
+    expect(j.drop).toEqual({ kind: 'coins', amount: 40 });
+    expect(j.profile).toMatchObject({ coins: 40, stats: { boxes: 1, coinsSpent: 0, coinsEarned: 40 } });
+    expect((await post('/api/box/open', {}, u.token)).status).toBe(402);             // 40 politicoins do not buy the second
+    expect((await store.user(u.id)).coins).toBe(40);
+  });
+
+  it('gives the free box once, however many requests ask for it at the same time', async () => {
+    const u = await account({ firstBox: true });
+    const all = await Promise.all([post('/api/box/open', {}, u.token), post('/api/box/open', {}, u.token), post('/api/box/open', {}, u.token)]);
+    // the others are refused: an opening already under way (409), or, once it is done, 40 politicoins for a box at 120 (402)
+    expect(all.map(r => r.status).filter(c => c === 200)).toHaveLength(1);
+    expect(all.every(r => [200, 402, 409].includes(r.status))).toBe(true);
+    expect((await store.user(u.id)).stats.boxes).toBe(1);
+  });
+
+  it('guarantees a part or a trail the account lacks after eleven boxes of politicoins in a row', async () => {
+    expect(PITY_AT).toBe(12);
+    const u = await account({ coins: 3 * BOX_BUNDLE.price + 2 * BOX_PRICE });
+    for (let i = 0; i < 2; i++) expect((await (await post('/api/box/open', { count: 5 }, u.token)).json()).drops.every(d => d.kind === 'coins')).toBe(true);
+    let j = await (await post('/api/box/open', {}, u.token)).json();                  // the eleventh: still politicoins
+    expect(j.drop.kind).toBe('coins');
+    expect(j.profile.stats.pity).toBe(11);
+    rolls.push(0.5, 0);                                                               // would be politicoins: the guarantee gives the first part of the pool
+    j = await (await post('/api/box/open', {}, u.token)).json();
+    expect(j.drop).toEqual({ kind: 'part', id: 'wheels:chrome', grade: 'rare', duplicate: false, refund: 0, guaranteed: true });
+    expect(j.profile.owned.parts).toEqual(['wheels:chrome']);
+    expect(j.profile.stats.pity).toBe(0);
+    // the counter runs through a bundle, and the guaranteed part is one the account lacks
+    await store.setStats(u.id, { ...(await store.user(u.id)).stats, pity: 9 });
+    rolls.push(0.5, 0.5, 0.5, 0.5, 0.5, 0);
+    j = await (await post('/api/box/open', { count: 5 }, u.token)).json();
+    expect(j.drops.map(d => d.kind)).toEqual(['coins', 'coins', 'part', 'coins', 'coins']);
+    expect(j.drops[2]).toMatchObject({ duplicate: false, guaranteed: true });
+    expect(j.drops[2].id).not.toBe('wheels:chrome');                                  // the first of the pool is owned: the next one comes
+    expect(j.profile.stats.pity).toBe(2);
+  });
+
   it('needs its price', async () => {
     const u = await account({ coins: BOX_PRICE - 1 });
     const r = await post('/api/box/open', {}, u.token);
@@ -221,16 +282,16 @@ describe('the Politibox', () => {
     expect(j.drop).toEqual({ kind: 'trail', id: 'laser', grade: 'incredible', duplicate: false, refund: 0 });
     expect(j.profile.owned.trails).toEqual(['laser']);
     expect(j.profile.coins).toBe(REFUND.common);
-    expect(j.profile.stats).toMatchObject({ boxes: 4, drops: { char: 2, part: 1, trail: 1, coins: 0 }, coinsSpent: 4 * BOX_PRICE, coinsEarned: REFUND.common });
+    expect(j.profile.stats).toMatchObject({ boxes: 1 + 4, drops: { char: 2, part: 1, trail: 1, coins: 0 }, coinsSpent: 4 * BOX_PRICE, coinsEarned: REFUND.common });
   });
 
   it('answers the bundle shape for one box too: drops is the one drop, kept in the recent ring', async () => {
     const u = await account({ coins: BOX_PRICE });
     rolls.push(0.5, 0.86);
     const j = await (await post('/api/box/open', {}, u.token)).json();
-    expect(j.drops).toEqual([{ kind: 'coins', amount: 50 }]);
+    expect(j.drops).toEqual([{ kind: 'coins', amount: 60 }]);
     expect(j.drop).toEqual(j.drops[0]);
-    expect(j.profile.stats.recent).toEqual([{ kind: 'coins', amount: 50, at: expect.any(Number) }]);
+    expect(j.profile.stats.recent).toEqual([{ kind: 'coins', amount: 60, at: expect.any(Number) }]);
   });
 
   it('opens five for the bundle price in one charge, rolling five times, and refuses anything else', async () => {
@@ -253,7 +314,7 @@ describe('the Politibox', () => {
     expect(j.drop).toEqual(j.drops[0]);
     expect(j.profile.coins).toBe(REFUND.common + 500);
     expect(j.profile.owned).toEqual({ chars: ['lucie'], parts: ['wheels:chrome'], trails: ['laser'] });
-    expect(j.profile.stats).toMatchObject({ boxes: 5, drops: { char: 2, part: 1, trail: 1, coins: 1 }, coinsSpent: BOX_BUNDLE.price, coinsEarned: REFUND.common + 500 });
+    expect(j.profile.stats).toMatchObject({ boxes: 1 + 5, drops: { char: 2, part: 1, trail: 1, coins: 1 }, coinsSpent: BOX_BUNDLE.price, coinsEarned: REFUND.common + 500 });
     // the ring: newest first
     expect(j.profile.stats.recent.map(d => d.kind)).toEqual(['coins', 'trail', 'part', 'char', 'char']);
     expect(j.profile.stats.recent[0]).toEqual({ kind: 'coins', amount: 500, at: expect.any(Number) });
@@ -276,19 +337,19 @@ describe('the Politibox', () => {
   });
 
   it('keeps the last ten drops only, the newest first, across bundles and single boxes', async () => {
-    const u = await account({ coins: 3 * BOX_BUNDLE.price + BOX_PRICE });
+    const u = await account({ coins: 2 * BOX_BUNDLE.price + BOX_PRICE });
     const amounts = [];
-    for (let i = 0; i < 3; i++) for (const v of [0.1, 0.55, 0.86, 0.96, 0.99]) { rolls.push(0.5, v); amounts.push([5, 10, 50, 100, 500][[0.1, 0.55, 0.86, 0.96, 0.99].indexOf(v)]); }
-    for (let i = 0; i < 3; i++) expect((await post('/api/box/open', { count: 5 }, u.token)).status).toBe(200);
+    for (let i = 0; i < 2; i++) for (const v of [0.1, 0.55, 0.86, 0.96, 0.99]) { rolls.push(0.5, v); amounts.push([30, 40, 60, 120, 500][[0.1, 0.55, 0.86, 0.96, 0.99].indexOf(v)]); }
+    for (let i = 0; i < 2; i++) expect((await post('/api/box/open', { count: 5 }, u.token)).status).toBe(200);
     rolls.push(0.5, 0.86);
     const j = await (await post('/api/box/open', {}, u.token)).json();
-    expect(j.profile.stats.boxes).toBe(16);
+    expect(j.profile.stats.boxes).toBe(1 + 11);                                       // the account's free first one, and these
     expect(j.profile.stats.recent).toHaveLength(RECENT_DROPS);
-    expect(j.profile.stats.recent.map(d => d.amount)).toEqual([50, ...amounts.slice(-9).reverse()]);
+    expect(j.profile.stats.recent.map(d => d.amount)).toEqual([60, ...amounts.slice(-9).reverse()]);
   });
 
   it('pays every coin tier', async () => {
-    const tiers = [[0.1, 5], [0.55, 10], [0.86, 50], [0.96, 100], [0.99, 500]];
+    const tiers = [[0.1, 30], [0.55, 40], [0.86, 60], [0.96, 120], [0.99, 500]];
     const u = await account({ coins: tiers.length * BOX_PRICE });
     let earned = 0, opened = 0;
     for (const [u2, amount] of tiers) {
@@ -298,7 +359,7 @@ describe('the Politibox', () => {
       earned += amount; opened++;
       expect(j.profile.coins).toBe((tiers.length - opened) * BOX_PRICE + earned);
     }
-    expect((await store.user(u.id)).stats).toMatchObject({ boxes: 5, drops: { coins: 5 }, coinsEarned: earned, coinsSpent: 5 * BOX_PRICE });
+    expect((await store.user(u.id)).stats).toMatchObject({ boxes: 1 + 5, drops: { coins: 5 }, coinsEarned: earned, coinsSpent: 5 * BOX_PRICE });
   });
 
   it('tells the account’s sockets the new balance and inventory', async () => {
@@ -466,9 +527,9 @@ describe('settleRace', () => {
   it('pays the level-up bonus for every level reached', async () => {
     const { s, u } = await fresh({ xp: 100 });
     const { after, gain } = await settleRace(s, u, { rank: 0, field: 6, finished: true }, { now: DAY });
-    expect(gain).toMatchObject({ xp: 70, levelUp: true, levelUpCoins: levelUpCoins(2), coins: 60 + 200 });
+    expect(gain).toMatchObject({ xp: 70, levelUp: true, levelUpCoins: LEVEL_UP_COINS, coins: 60 + LEVEL_UP_COINS });
     expect(after.xp).toBe(170);
-    expect(levelUpBonus(1, 4)).toBe(200 + 300 + 400);
+    expect(levelUpBonus(1, 4)).toBe(3 * LEVEL_UP_COINS);   // the same at every level (D11)
     expect(levelUpBonus(3, 3)).toBe(0);
     // a stale record of the account does not pay a level twice: the level before is read from the stored total
     const again = await settleRace(s, u, { rank: 5, field: 6, finished: true }, { now: DAY });
@@ -498,7 +559,7 @@ describe('settleRace', () => {
     expect(after.stats).toEqual({
       races: 6, wins: 1, podiums: 3, finished: 5, dnf: 1, solo: 5, team: 1, teamWins: 1, boxes: 0,
       coinsEarned: 60 + (35 + levelUpCoins(2) + streakCoins(35, 2)) + (18 + 20) + 45 + 5 + (25 + levelUpCoins(3)), coinsSpent: 0,   // 120 xp at the second race, 280 at the last; the second is the second podium in a row
-      podiumStreak: 0, bestStreak: 2, goals: 0, pickups: 0,
+      podiumStreak: 0, bestStreak: 2, goals: 0, pickups: 0, pity: 0,
       drops: { char: 0, part: 0, trail: 0, coins: 0 }, recent: [],
       bestLap: { elysee: 39 }, bestTime: { elysee: 120 }, byChar: { victor: 5 },
       lastDaily: utcDay(DAY), lastRaceAt: DAY,
@@ -577,7 +638,7 @@ describe('normaliseStats', () => {
   it('repairs every field and drops what it does not know', () => {
     expect(normaliseStats(null)).toEqual({
       races: 0, wins: 0, podiums: 0, finished: 0, dnf: 0, solo: 0, team: 0, teamWins: 0, boxes: 0, coinsEarned: 0, coinsSpent: 0,
-      podiumStreak: 0, bestStreak: 0, goals: 0, pickups: 0,
+      podiumStreak: 0, bestStreak: 0, goals: 0, pickups: 0, pity: 0,
       drops: { char: 0, part: 0, trail: 0, coins: 0 }, recent: [], bestLap: {}, bestTime: {}, byChar: {}, lastDaily: null, lastRaceAt: null, soloDay: null, soloCoins: 0, soloXp: 0,
     });
     const ring = normaliseStats({ recent: [
