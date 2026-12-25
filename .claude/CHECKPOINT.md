@@ -26,8 +26,8 @@ Read this before starting anything: it says what exists, so it is not redone.
     engine tests pass on r188 untouched. Start it after the owner's phone
     test, so its effects are not mixed with what they judge.
   - Hosting: the owner moves to their own server (CPU only, 24 GB) and does
-    it themself. A `docker-compose.yml` plus `Caddyfile` recipe was given in
-    chat, untested and **not committed**. Keep the Neon `DATABASE_URL` to keep
+    it themself. The `docker-compose.yml` plus `Caddyfile` recipe is in
+    `docs/SELF-HOSTING.md`, untested. Keep the Neon `DATABASE_URL` to keep
     the accounts; a new domain signs players out.
   - Service worker: off. The Dockerfile builds with `ARG POLITIKART_SW=off`
     (the kill switch, which also removes an installed worker);
