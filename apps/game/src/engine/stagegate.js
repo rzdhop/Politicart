@@ -52,6 +52,8 @@ export const drawsStage = state => showsTurntable(state) || showsBackdrop(state)
 export function warmStage() { if (mod) return mod.warmStage(); loadStage(); return true; }
 /** Draw the stage for this frame; the plain background until the chunk is here. */
 export function renderPreview(dt) { if (mod) mod.renderPreview(dt); else { loadStage(); clearCanvas(); } }
+/** Free the stage's shadow map and portrait target while a race runs (preview.js restStage); nothing to free before the chunk is here. */
+export function restStage() { return mod ? mod.restStage() : null; }
 /** Whether the "go" launch is armed or playing (preview.js launching). */
 export const launching = () => (mod ? mod.launching() : false);
 /** Play the launch (preview.js launch); nothing to launch from before the stage has drawn. */

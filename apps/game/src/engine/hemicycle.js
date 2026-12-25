@@ -316,6 +316,10 @@ const CONTACT = [0.5, 0.78];
  * - `dispose()`: free every geometry, material and texture built here (not
  *   the shared stagelook materials or fabric textures) and the key light's
  *   shadow map. The scene is unusable afterwards.
+ * - `rest()`: free the key light's shadow map while the stage is off screen
+ *   (a race): 2,048 px square on 'high', sixteen megabytes and its depth
+ *   buffer. Nothing else changes: the renderer makes the map anew the next
+ *   time it draws the scene. Returns whether there was a map to free.
  * - `info()`: what the stage costs, counted headlessly (draws and
  *   triangles per frame, shadow pass included; lights; seats; confetti).
  */
@@ -508,6 +512,13 @@ export function buildStageScene(tier = 'high', { renderer = null, tint = GOLD, s
     scene.clear();
   }
 
+  function rest() {
+    const map = key.shadow && key.shadow.map;
+    if (disposed || !map) return false;
+    map.dispose(); key.shadow.map = null;   // a null map is the renderer's cue to make one (WebGLShadowMap.render)
+    return true;
+  }
+
   function info() {
     let draws = 0, casters = 0, casterTris = 0, lights = 0;
     const visible = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; };
@@ -524,7 +535,7 @@ export function buildStageScene(tier = 'high', { renderer = null, tint = GOLD, s
     };
   }
 
-  return { scene, turntable, setTint, setLeds, update, burst, dispose, info };
+  return { scene, turntable, setTint, setLeds, update, burst, dispose, rest, info };
 }
 
 /** The seats' velvet spec on a tier: the wool maps (with normals on 'high' and 'phone') under VELVET's colour and sheen. */

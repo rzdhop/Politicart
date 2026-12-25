@@ -395,6 +395,18 @@ function teardown() {
   ST.stage = null; G.previewScene = null; ST.drawn = false; ST.warm = null; ST.job = null; ST.prime = null; PT.primed = null;
 }
 
+/**
+ * Free what the stage holds on the GPU only to draw itself, while a race is on screen instead: the key light's shadow
+ * map (hemicycle.js rest) and the portraits' render target. The stage, its rigs and its programs stay: coming back to
+ * a menu costs no build and no compile, the renderer makes the shadow map again at the stage's next frame and
+ * portraitTarget the target at the next portrait. Returns what it freed, for the tests.
+ */
+export function restStage() {
+  const freed = { shadow: !!ST.stage && ST.stage.rest(), portraits: !!portraitRT };
+  if (portraitRT) { portraitRT.dispose(); portraitRT = null; }
+  return freed;
+}
+
 /** Whether the stage exists yet, so that a roster or style change knows to rebuild what it shows. */
 export const hasPreview = () => !!ST.stage;
 
