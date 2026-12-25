@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket } from 'ws';
 
-import { accountApi, checkPassword, clientAddress, hashPassword, hashPasswordSync, parseTrustProxy } from './accounts.js';
+import { accountApi, addressKey, checkPassword, clientAddress, hashPassword, hashPasswordSync, parseTrustProxy } from './accounts.js';
 import { adminConfig, ensureAdmin, isAdminUser, isReservedName, validAdminHash } from './admin.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
@@ -252,6 +252,37 @@ describe('the per-account login limit', () => {
     expect(clientAddress(req(''), 2)).toBe('10.0.0.9');
     expect(clientAddress(req('6.6.6.6, 203.0.113.5'), 'first')).toBe('6.6.6.6');
     expect([parseTrustProxy(undefined), parseTrustProxy('2'), parseTrustProxy('first'), parseTrustProxy('-1'), parseTrustProxy('x')]).toEqual([0, 2, 'first', 0, 0]);
+  });
+
+  it('behind Cloudflare, reads the address Cloudflare wrote, whatever chain the client typed', () => {
+    const req = (cf, xff) => ({ headers: { 'cf-connecting-ip': cf, 'x-forwarded-for': xff }, socket: { remoteAddress: '172.18.0.3' } });
+    expect(parseTrustProxy('cloudflare')).toBe('cloudflare');
+    expect(clientAddress(req('203.0.113.5', '6.6.6.6, 203.0.113.5'), 'cloudflare')).toBe('203.0.113.5');
+    expect(clientAddress(req(undefined, ''), 'cloudflare')).toBe('172.18.0.3');   // no header at all: the socket's
+  });
+
+  it('keeps one counter per IPv6 /64, and reads an IPv4 address written as IPv6', () => {
+    expect(addressKey('203.0.113.5')).toBe('203.0.113.5');
+    expect(addressKey('::ffff:203.0.113.5')).toBe('203.0.113.5');
+    expect(addressKey('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).toBe('2001:db8:1:2::/64');
+    expect(addressKey('2001:db8:1:2::1')).toBe(addressKey('2001:0db8:0001:0002:ffff:ffff:ffff:ffff'));
+    expect(addressKey('2001:db8::1')).toBe('2001:db8:0:0::/64');
+    expect(addressKey('2001:db8:1:3::1')).not.toBe(addressKey('2001:db8:1:2::1'));
+  });
+
+  it('counts a burst of wrong passwords before hashing them: the eleventh of 40 sent at once is refused', async () => {
+    // its own API with the default ten tries a minute (the suite's allows 1000, to test the per-account limit alone)
+    const api = accountApi(store, { admin: s.admin, trustProxy: 2 });
+    const srv = createServer(async (req, res) => { if (!(await api(req, res, new URL(req.url, 'http://x').pathname))) res.writeHead(404).end(); });
+    await new Promise(ok => srv.listen(0, '127.0.0.1', ok));
+    const send = i => fetch(`http://127.0.0.1:${srv.address().port}/api/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.40, 10.0.0.1' },
+      body: JSON.stringify({ name: 'Voisin', password: 'burst-' + i }),
+    });
+    const answers = await Promise.all(Array.from({ length: 40 }, (_, i) => send(i)));
+    await new Promise(ok => srv.close(ok));
+    expect(answers.filter(r => r.status === 401).length).toBe(10);
+    expect(answers.filter(r => r.status === 429).length).toBe(30);
   });
 
   it('locks an account after 100 failures from any addresses, even against the right password, and not its neighbours', async () => {
