@@ -90,6 +90,10 @@ export function runRace(room, roster, io, { fast = false, hold, idle, seed = new
       });
     },
     input(playerId, m) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'input', slot, seq: m.seq, c: m.c, item: m.item, power: m.power }); },
+    /** The player's socket closed and their seat is held: the AI drives until they are back. */
+    away(playerId) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'away', slot }); },
+    /** The player is back on a new socket: their controls drive again, and their next snapshot is whole. */
+    back(playerId) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'back', slot }); },
     leave(playerId) { const slot = slotOf.get(playerId); if (slot === undefined) return; slotOf.delete(playerId); worker.postMessage({ t: 'leave', slot }); },
     stop() { over = true; worker.terminate(); },
   };

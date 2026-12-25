@@ -115,6 +115,43 @@ test.describe('Multijoueur', () => {
     await expect(guest.locator('#lobby-players .player-card')).toHaveCount(2);
   });
 
+  test('a player whose socket drops mid-race comes back to the same race and sees its results', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext(); contexts.push(context);
+    // every WebSocket the page opens is kept, so the test can close one as a proxy would
+    await context.addInitScript(() => {
+      const Native = window.WebSocket, socks: WebSocket[] = [];
+      (window as unknown as { __socks: WebSocket[] }).__socks = socks;
+      window.WebSocket = class extends Native { constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); socks.push(this); } } as typeof WebSocket;
+    });
+    const host = await context.newPage();
+    await host.goto(SERVER);
+    await host.locator('#b-account').click();
+    await host.locator('#acc-name').fill('Retour' + RUN);
+    await host.locator('#acc-pass').fill('république');
+    await host.locator('#b-acc-register').click();
+    await expect(host.locator('#acc-level')).toHaveText('Retour' + RUN + ' · niveau 1');
+    await host.locator('#b-acc-back').click();
+    await host.locator('#b-multi').click();
+    await expect(host.locator('#lobby-status')).toHaveText('Connecté au serveur');
+    await host.locator('#b-mp-create').click();
+    await host.locator('#b-mp-start').click();
+    await expect(host.locator('#hud')).toBeVisible();
+    await expect.poll(() => host.locator('#h-center').textContent(), { intervals: [50], timeout: 10_000 }).toBe('PARTEZ !');
+
+    const sockets = () => host.evaluate(() => (window as unknown as { __socks: WebSocket[] }).__socks.length);
+    const before = await sockets();
+    await host.evaluate(() => (window as unknown as { __socks: WebSocket[] }).__socks.at(-1)!.close());
+    // a new socket within a second or so, and the race still on screen: no « CONNEXION PERDUE », no lobby
+    await expect.poll(sockets, { timeout: 5_000 }).toBe(before + 1);
+    await expect(host.locator('#hud')).toBeVisible();
+    await expect(host.locator('#s-lobby')).toBeHidden();
+    // the capped race ends on its own, and its results reach the page over the new socket
+    await expect(host.locator('#s-results')).toBeVisible({ timeout: 30_000 });
+    await expect(host.locator('#r-body tr')).toHaveCount(6);
+    await expect(host.locator('#r-body tr.you')).toContainText('Retour' + RUN);
+  });
+
   test('two accounts become friends, and one invites the other into a room', async ({ browser }) => {
     test.setTimeout(60_000);
     const [an, cn] = ['Anne' + RUN, 'Carl' + RUN];

@@ -48,7 +48,7 @@ export interface Friend { id: string; name: string; level: number; status: 'frie
 export interface Invite { from: { id: string; name: string }; code: string }
 /** The connection to the game server. */
 export interface NetView {
-  status: 'idle' | 'connecting' | 'open' | 'closed'; id: string | null; room: RoomView | null; error: string | null;
+  status: 'idle' | 'connecting' | 'reconnecting' | 'open' | 'closed'; id: string | null; room: RoomView | null; error: string | null;
   friends: Friend[]; invite: Invite | null; notice: string | null;
 }
 /** What an account holds beyond the commons (engine/catalog.js): candidate ids, part keys ('wheels:gold'), trail ids. */

@@ -134,6 +134,13 @@ parentPort.on('message', m => {
     for (let s = Math.max(h.seq + 1, m.seq - MAX_AHEAD); s <= m.seq; s++) h.q.push({ seq: s, c: ctrl });
     if (h.q.length > MAX_QUEUE) h.q.splice(0, h.q.length - MAX_QUEUE);
     h.seq = m.seq;
+  } else if (m.t === 'away') {
+    const h = humans.get(m.slot), k = G.karts[m.slot];
+    if (h && k && !h.afk && !k.god && !k.finished) sleep(m.slot, h);
+  } else if (m.t === 'back') {
+    const h = humans.get(m.slot); if (!h) return;
+    h.live = tick; h.seen = null; if (h.afk) wake(m.slot, h);
+    whole = true;
   } else if (m.t === 'leave') {
     const k = G.karts[m.slot]; if (!k || !humans.has(m.slot)) return;
     humans.delete(m.slot); loading.delete(m.slot); k.ctrl = null; k.isAI = true; k.itemTimer = 1; k.god = false;

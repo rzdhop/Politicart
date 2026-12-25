@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { addFriend, clearInvite, connect, createRoom, disconnect, getNet, inviteFriend, joinRoom, onNet, onPong, onProfile, onRace, onSnap, probe, PROBE_BACKOFF, probeServer, sendInput, sendPing, serverUrl, setTransport, waitForServer } from './net.js';
 
@@ -118,6 +118,53 @@ describe('net client', () => {
     await clock.run(5000); expect(signals[0].aborted).toBe(true);
     await clock.run(PROBE_BACKOFF[0]);
     expect((await waiting).status).toBe('up');
+  });
+
+  it('comes back to its room after a lost socket: the same seat with the welcome\'s token, or the room given up', () => {
+    vi.useFakeTimers();
+    try {
+      connect('ws://x/ws', 'Alice');
+      const first = FakeSocket.last; first.open();
+      first.serve({ t: 'welcome', id: 'me', resume: 'tok-1' });
+      first.serve({ t: 'room', room: { code: 'ABCD', phase: 'race', players: [] } });
+      first.close();                                               // a proxy reset the socket
+      expect(getNet()).toMatchObject({ status: 'reconnecting', room: { code: 'ABCD' }, error: null });
+      expect(FakeSocket.last).toBe(first);                         // not at once
+      vi.advanceTimersByTime(400);
+      const second = FakeSocket.last; expect(second).not.toBe(first);
+      second.close();                                              // the server is not back yet: another try, later
+      expect(getNet().status).toBe('reconnecting');
+      vi.advanceTimersByTime(800);
+      const third = FakeSocket.last; expect(third).not.toBe(second);
+      third.open();
+      expect(third.sent[0]).toEqual({ t: 'hello', name: 'Alice', protocol: 4, resume: 'tok-1' });
+      third.serve({ t: 'welcome', id: 'me', resume: 'tok-2', resumed: true });
+      third.serve({ t: 'room', room: { code: 'ABCD', phase: 'race', players: [] } });
+      expect(getNet()).toMatchObject({ status: 'open', id: 'me', room: { code: 'ABCD' } });
+      // lost again, and this time the seat is no longer held: the room is given up, with the reason
+      third.close(); vi.advanceTimersByTime(400);
+      const fourth = FakeSocket.last; fourth.open();
+      expect(fourth.sent[0]).toMatchObject({ t: 'hello', resume: 'tok-2' });
+      fourth.serve({ t: 'welcome', id: 'other', resume: 'tok-3' });
+      expect(getNet()).toMatchObject({ status: 'open', id: 'other', room: null });
+      expect(getNet().error).toMatch(/perdue/);
+      // out of a room, a lost socket is just closed
+      fourth.close();
+      expect(getNet().status).toBe('closed');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('gives the room up after its last try', () => {
+    vi.useFakeTimers();
+    try {
+      connect('ws://x/ws', 'Alice');
+      const first = FakeSocket.last; first.open();
+      first.serve({ t: 'welcome', id: 'me', resume: 'tok-1' });
+      first.serve({ t: 'room', room: { code: 'ABCD', phase: 'race', players: [] } });
+      first.close();
+      for (let n = 0; n < 5; n++) { vi.advanceTimersByTime(7000); expect(getNet().status).toBe('reconnecting'); FakeSocket.last.close(); }
+      expect(getNet()).toMatchObject({ status: 'closed', room: null });
+    } finally { vi.useRealTimers(); }
   });
 
   it('says hello on open and mirrors the room the server sends', () => {

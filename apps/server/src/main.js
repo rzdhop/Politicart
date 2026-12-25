@@ -46,7 +46,10 @@ console.log(admin.enabled ? `admin: enabled for the account "${admin.user}"` : `
 await ensureAdmin(store, admin);
 const inputDelayMs = Math.max(0, Number(process.env.POLITIKART_TEST_DELAY_MS) || 0);
 if (inputDelayMs) console.log(`test mode: race inputs held back ${inputDelayMs} ms (POLITIKART_TEST_DELAY_MS)`);
-const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs });
+// A player whose socket closes keeps their seat this long (POLITIKART_HOLD_S, 20 by default; 0: not at all): a proxy
+// that resets the connection, or a phone that changes network, comes back to the same race.
+const holdMs = Math.max(0, Number(process.env.POLITIKART_HOLD_S ?? 20)) * 1000;
+const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs, holdMs });
 
 const lan = Object.values(networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 console.log(`Politikart -- serveur de course en équipe sur le port ${srv.port}`);

@@ -553,6 +553,60 @@ describe('race traffic', () => {
     } finally { full.c.close(); await full.own.close(); }
   });
 
+  it('holds the seat of a socket that closes mid-race, and gives it back to the page that returns with its token', async () => {
+    const calls = [];
+    const watched = (room, roster, io) => ({ ...fakeRace(room, roster, io), away: id => calls.push(['away', id]), back: id => calls.push(['back', id]) });
+    const { own, c, token, welcome, race } = await racing({ runRace: watched, holdMs: 2000 });
+    try {
+      expect(welcome.resume).toEqual(expect.any(String));
+      c.close();
+      for (let n = 0; n < 40 && !calls.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(calls).toEqual([['away', welcome.id]]);                    // the AI takes the wheel; nobody left
+      expect(race.left).toEqual([]);
+      expect(own.rooms.size).toBe(1);
+      // somebody else's token, or another account with the right token, does not get the seat
+      const thief = client(own.port); await thief.open;
+      thief.send({ t: 'hello', protocol: 4, name: 'Voleur', resume: welcome.resume });
+      expect((await thief.next(m => m.t === 'welcome')).resumed).toBeUndefined();
+      thief.close();
+      // the same account on a new socket: the same player id, the room as it is, the race told
+      const back = client(own.port); await back.open;
+      back.send({ t: 'hello', protocol: 4, token, resume: welcome.resume });
+      const again = await back.next(m => m.t === 'welcome');
+      expect(again).toMatchObject({ id: welcome.id, resumed: true });
+      expect(again.resume).not.toBe(welcome.resume);                    // a token serves once
+      expect(await back.next(m => m.t === 'room')).toMatchObject({ room: { phase: 'race' } });
+      expect(calls.at(-1)).toEqual(['back', welcome.id]);
+      back.send({ t: 'input', seq: 1, c: { throttle: true } }); back.send({ t: 'ping', n: 1, at: 1 }); await back.next(m => m.t === 'pong');
+      expect(race.inputs.at(-1)).toEqual([welcome.id, { t: 'input', seq: 1, c: { throttle: true } }]);
+      race.io.sendRaw(welcome.id, '{"t":"snap","s":{"tk":9},"ev":[],"fx":[]}');
+      expect(await back.next(m => m.t === 'snap')).toMatchObject({ s: { tk: 9 } });
+      back.close();
+    } finally { await own.close(); }
+  });
+
+  it('lets the seat go when nobody comes back in time, and at once when no hold is asked', async () => {
+    const held = await racing({ holdMs: 150 });
+    try {
+      held.c.close();
+      await new Promise(ok => setTimeout(ok, 60));
+      expect(held.race.left).toEqual([]);                               // still held
+      for (let n = 0; n < 60 && !held.race.left.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(held.race.left).toEqual([held.welcome.id]);
+      expect(held.own.rooms.size).toBe(0);
+      const late = client(held.own.port); await late.open;
+      late.send({ t: 'hello', protocol: 4, token: held.token, resume: held.welcome.resume });
+      expect((await late.next(m => m.t === 'welcome')).resumed).toBeUndefined();
+      late.close();
+    } finally { await held.own.close(); }
+    const none = await racing();
+    try {
+      none.c.close();
+      for (let n = 0; n < 40 && !none.race.left.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(none.race.left).toEqual([none.welcome.id]);
+    } finally { await none.own.close(); }
+  });
+
   it('sends a hidden page one snapshot in fifteen, and the whole stream again once it shows', async () => {
     const { own, c, race, welcome } = await racing();
     try {

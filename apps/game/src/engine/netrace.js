@@ -321,7 +321,18 @@ onSnap(receiveSnap);
 onPong(receivePong);
 onResults(finishNetRace);
 onKartJoin(receiveKartJoin);
+let away = false;                  // the socket is lost and the client is trying to come back to its seat (net.js)
 onNet(view => {
-  if (active && view.status !== 'open') { emit('toast', 'CONNEXION PERDUE'); abortNetRace(); }
-  else if (active && !view.room) abortNetRace();      // out of the room mid-race: excluded by the admin, or the room was closed
+  if (active && view.status === 'reconnecting') { if (!away) { away = true; emit('toast', 'RECONNEXION…'); } return; }
+  if (active && view.status !== 'open') { away = false; emit('toast', 'CONNEXION PERDUE'); abortNetRace(); }
+  else if (active && !view.room) { away = false; abortNetRace(); }      // out of the room mid-race: excluded by the admin, the room was closed, or the seat was no longer held
+  else if (active && away) {
+    // Back on a new socket, the same seat. The race that ended meanwhile is over here too; otherwise the clocks
+    // start again from the next snapshot, as at a race's start: what was buffered is seconds old.
+    away = false;
+    if (view.room.phase !== 'race') { abortNetRace(); return; }
+    buffer = []; est = null; shown = null; devs = []; delay = START_DELAY; interval = 2; acc = 0; prev = null; handoff = null; handoffAt = null;
+    resetPrediction();
+    emit('toast', 'RECONNECTÉ');
+  }
 });

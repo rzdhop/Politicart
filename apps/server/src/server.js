@@ -178,8 +178,10 @@ function serveFile(req, res, file, rel) {
  * `maxBuffered` is how much a socket may hold unsent and still get a
  * snapshot (MAX_BUFFERED; tests lower it).
  * Resolves to `{ port, close() }` once listening.
+ * `holdMs`: how long a player's seat in a room is held after their socket
+ * closes, for the same page to come back to it (0: not at all).
  */
-export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, maxConnsPerAddr = MAX_CONNS_PER_ADDR, trustProxy }) {
+export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, maxConnsPerAddr = MAX_CONNS_PER_ADDR, holdMs = 0, trustProxy }) {
   const root = resolve(staticDir);
   const rooms = new Map();          // code -> Room
   const races = new Map();          // code -> race handle
@@ -424,13 +426,18 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       c.stale = m.protocol !== PROTOCOL;
       if (c.stale) { if (c.code) { leaveRoom(c); send(c.id, { t: 'room', room: null }); } fail(c.id, STALE); }
       const user = typeof m.token === 'string' && m.token ? await store.sessionUser(m.token) : null;
-      if (!user) c.name = typeof m.name === 'string' ? cleanName(m.name) : c.name;
+      // back after a lost socket: the seat held for it (the same account, or the same guest), if it still is
+      const old = typeof m.resume === 'string' ? heldBy.get(m.resume) : null;
+      const resumed = !!old && old !== c && !c.stale && !c.code && (old.user?.id ?? null) === (user?.id ?? null);
+      if (resumed) adopt(c, old);
+      else if (!user) c.name = typeof m.name === 'string' ? cleanName(m.name) : c.name;
       else store.touchSeen(user.id).catch(console.error);
       // a connection that changes who it is leaves its room first: the seat was the other identity's, and one
       // account holds one room (oneRoom), which a hello without a token must not get around
       if (c.code && (c.user?.id ?? null) !== (user?.id ?? null)) { leaveRoom(c); send(c.id, { t: 'room', room: null }); }
       await setUser(c, user);
-      send(c.id, { t: 'welcome', id: c.id, protocol: PROTOCOL, profile: user ? await api.profile(user) : null });
+      send(c.id, { t: 'welcome', id: c.id, protocol: PROTOCOL, resume: c.resume, ...(resumed ? { resumed: true } : {}), profile: user ? await api.profile(user) : null });
+      if (resumed) { const room = c.code && rooms.get(c.code); send(c.id, { t: 'room', room: room ? room.view() : null }); if (room) races.get(room.code)?.back?.(c.id); }
       // a gift delivered while that profile was built (gifts.js) is announced once, here
       const gift = user && api.giftNotice(user.id); if (gift) notice(c.id, gift);
     },
@@ -518,12 +525,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   };
 
   const perAddr = new Map();        // address key -> open sockets
+  const heldBy = new Map();         // resume token -> the closed connection whose seat is held
   let draining = false;             // stopping: no new socket, no new race, the races under way finish
   wss.on('connection', (ws, req) => {
     const from = clientAddress(req, trustProxy), fromKey = addressKey(from);
     if (draining || conns.size >= maxConns || (perAddr.get(fromKey) ?? 0) >= maxConnsPerAddr) { ws.close(1013, draining ? 'server restarting' : 'server full'); return; }
     perAddr.set(fromKey, (perAddr.get(fromKey) ?? 0) + 1);
-    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: from, forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
+    const c = { ws, id: randomUUID(), resume: randomUUID(), held: null, gone: false, name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: from, forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
     conns.set(c.id, c);
     /** Count one message against a window of `ms`; false once the connection has sent more than `max` in it. */
     const within = (w, max, ms) => { const t = Date.now(); if (t - w.at > ms) { w.at = t; w.n = 0; } return ++w.n <= max; };
@@ -540,14 +548,46 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       // One message at a time per connection: hello may wait on the store, and what follows it must see its outcome.
       if (h) c.queue = c.queue.then(() => h(c, m)).catch(e => console.error('message ' + m.t + ' failed:', e));
     });
-    ws.on('close', () => { leaveRoom(c); conns.delete(c.id); const left = (perAddr.get(fromKey) ?? 1) - 1; if (left > 0) perAddr.set(fromKey, left); else perAddr.delete(fromKey); c.queue = c.queue.then(() => setUser(c, null)).catch(console.error); });
+    ws.on('close', () => {
+      const left = (perAddr.get(fromKey) ?? 1) - 1; if (left > 0) perAddr.set(fromKey, left); else perAddr.delete(fromKey);
+      if (c.gone) return;                                             // its seat went to the socket that resumed it (adopt)
+      // In a room, the seat is held for a moment: a proxy that resets the socket (Cloudflare does at each of its
+      // releases, cloudflared at each restart) must not end the player's race. The AI drives meanwhile.
+      if (c.code && !draining && holdMs > 0) {
+        heldBy.set(c.resume, c); c.held = setTimeout(() => drop(c), holdMs); c.held.unref?.();
+        races.get(c.code)?.away?.(c.id);
+        return;
+      }
+      drop(c);
+    });
   });
+
+  /** The connection is over for good: out of its room, offline for its friends. */
+  function drop(c) {
+    if (c.gone) return;
+    clearTimeout(c.held); c.held = null; heldBy.delete(c.resume);
+    leaveRoom(c); conns.delete(c.id);
+    c.queue = c.queue.then(() => setUser(c, null)).catch(console.error);
+  }
+
+  /**
+   * A new socket takes over the seat a closed one left held: the same player id, so the room, the race and the
+   * payout go on as if the socket had never closed. `old` is gone from here on.
+   */
+  function adopt(c, old) {
+    clearTimeout(old.held); old.held = null; old.gone = true; heldBy.delete(old.resume);
+    if (old.user) online.get(old.user.id)?.delete(old);
+    conns.delete(c.id);
+    c.id = old.id; c.code = old.code; c.style = old.style; c.user = old.user; c.name = old.name; c.hidden = false;
+    old.code = null;
+    conns.set(c.id, c);
+  }
 
   // Hosts behind proxies drop idle sockets; a ping every 15 s also reaps dead clients.
   // A client building a circuit can leave its socket unread for a while (a slow phone, half a minute): it is given
   // BEATS_MISSED pings in a row before it is counted dead, so a race does not open on players already dropped.
   const BEATS_MISSED = 4;
-  const beat = setInterval(() => { for (const c of conns.values()) { if (!c.alive && ++c.missed >= BEATS_MISSED) { c.ws.terminate(); continue; } if (c.alive) c.missed = 0; c.alive = false; c.ws.ping(); } }, 15_000);
+  const beat = setInterval(() => { for (const c of conns.values()) { if (c.held) continue; if (!c.alive && ++c.missed >= BEATS_MISSED) { c.ws.terminate(); continue; } if (c.alive) c.missed = 0; c.alive = false; c.ws.ping(); } }, 15_000);
   beat.unref();
 
   return cast.load().then(() => new Promise((ok, ko) => {
