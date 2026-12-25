@@ -2,7 +2,73 @@
 
 Current state only. History lives in git.
 
-## Latest task -- 2026-12-25: fifteen-agent review, plan, five workstreams, playtests (on main)
+## Latest task -- 2026-12-25 (second session): owner's decisions, Three.js 0.188, shared-server work
+
+Branch `feature/optimistic-cerf-h8o0ju`, pushed, **not merged, no PR** (the
+owner did not ask for one). Read `docs/PLAN.md` section 1.2 bis for the
+owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
+`docs/reviews/R01.md` .. `R16.md`.
+
+- **Checks at the tip:** typecheck clean; game 1,385 unit tests (70 files);
+  server 233; `packages/ui` 557 (not re-run since the CSS commits); build
+  about 443 kB brotli. E2E in headless Chromium (software WebGL): 66 of 84
+  passed on the full run; the 17 that fail are race specs that need more
+  than the 4 to 5 frames a second this machine draws (same frame rate on
+  0.128, measured on the same fixed race; the plan's TST-1 « test clock »
+  would fix them); the stale dashboard spec was fixed. Multiplayer spec: 5/5.
+- **Done and pushed in this session:**
+  - Phone layout (PT-4/5/6), hidden screens sit out store changes, request
+    timeouts, one collection count, offline title.
+  - Server hardening: login gate (scrypt queue, per-address budget, IPv6
+    /64 keys, `TRUST_PROXY=cloudflare`), connection caps, drain on SIGTERM
+    (`POLITIKART_DRAIN_S`), no source maps served, DB indexes and timeouts,
+    stats document kept in memory, roster with ETag and compression.
+  - Race fixes: results 40 s after the first human finisher (D12 b), parked
+    karts, reversing into walls and obstacles, megaphone NaN, idle detection
+    on input *changes*, away drivers not paid, a one-human room paid as solo.
+  - **Three.js 0.128 -> 0.188** in one hop, colour management off
+    (`engine/three.js` is the one import door). Portraits go through the
+    canvas (no render target). The race is visually the same on a fixed
+    seed (captures compared); the stage's velvet was retuned; other sheen
+    materials (hair, cloth) now render as the template's values say, a
+    little lighter than on 0.128: left as is, the owner may judge.
+    `renderer.info.render.calls` now includes the shadow pass (three's own
+    accounting change), so counts read about 300 higher than before.
+  - Race CPU: `util.js doubles()` and one wake-up per snapshot: 70.8 ->
+    45.1 ms of CPU per second of race (measured side by side).
+  - Bandwidth: thinned snapshots (protocol 4): 53.0 -> 28.0 kB/s per
+    player; a hidden tab gets 2 snapshots a second; a page from before a
+    deploy is told to reload.
+  - Reconnection (D12 c): seat held 20 s (`POLITIKART_HOLD_S`), client
+    retries and resumes the race.
+  - Deployment: `docker-compose.yml` (Cloudflare Tunnel, limits),
+    Dockerfile with jemalloc and HEALTHCHECK, `docs/SELF-HOSTING.md`
+    rewritten. **The image was never built** (no Docker daemon here).
+- **Not done yet, in the order planned:**
+  1. Gameplay decisions: D7 soft drift (slide 0.35 -> about 0.15 rad,
+     mini-turbo about 0.7 s), D8 penalty caps, D9 slipstream, rocket start,
+     three difficulties, start mid-grid; D12 a (Quit button) and d (live
+     Workshop push); D13 solo race tickets; seed the last `Math.random`.
+  2. Economy: D10 guest progression kept locally plus « Créer un compte »;
+     D11 coin floor, pity counter, trails for sale; a server-side reward
+     quest system ready for ads (no ad network integrated: the owner's).
+  3. Maps (D14, PT-2, the owner's top priority): `docs/reviews/R16.md` has
+     the design in 11 steps (weather schedule from the race seed, street
+     walls with procedural atlases, skyline, clutter, night windows),
+     starting with Marseille and Montmartre on « légers ». Open question
+     for the owner: does rain change grip (protocol bump) or stay visual.
+  4. Server leftovers: binary snapshots, inputs on change, WebSocket Origin
+     check, friend presence cache, parallel team payout, gifts by account,
+     stale-chunk handling after a deploy, Docker build in CI, SRV-6.
+  5. Interface: PT-8, PT-9, PT-13, sticky foot on select/tracks, dashboard
+     confirmations, InviteBanner in garage/shop/lootbox.
+- **Traps met:** a `//` comment in the middle of a long engine line eats
+  the rest of the line (use `/* */`); the e2e game server listens on 4180
+  and the preview on 4173, both reused if already running, so a stale
+  `apps/game/dist` or another process on those ports gives false results
+  (rebuild before a run); Playwright needs nothing special here now.
+
+## Previous task -- 2026-12-25: fifteen-agent review, plan, five workstreams, playtests (on main)
 
 Read this before starting anything: it says what exists, so it is not redone.
 
