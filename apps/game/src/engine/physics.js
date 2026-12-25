@@ -268,8 +268,10 @@ export const WALL_IMPACT = 0.65;
 export const WALL_CONTACT = 0.25;
 /** The rub while a kart keeps touching a wall (1/s), and what leaning into it adds, times the sine of the angle. */
 export const WALL_RUB = 0.3, WALL_LEAN = 2;
-/** The top speed along a wall, as a share of the kart's own (a boost, immunity and flight ignore it). */
-export const WALL_CAP = 0.85;
+/** The top speed along a wall, as a share of the kart's own (a boost, immunity and flight ignore it). At 0.85 a kart
+ * held on the throttle with no steering followed the wall round a whole lap for 15 % of its speed (the playtest's
+ * "walls as rails"): riding the wall must cost clearly more than a line through the bends does. */
+export const WALL_CAP = 0.7;
 /** How fast a kart against a wall is turned along it (1/s), doubled head-on. */
 export const WALL_TURN = 10;
 

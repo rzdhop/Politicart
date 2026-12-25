@@ -20,7 +20,8 @@ import { sectionOf } from './sections.js';
 /** Build the payload for the current frame from the shared state. */
 export function framePayload(G, CFG) {
   const k = G.player;
-  const event = G.eventBanner?.title ?? '';
+  // a driver who has finished watches the celebration: the race's event titles no longer concern them, and would cover it
+  const event = k?.finished ? '' : (G.eventBanner?.title ?? '');
   const announce = G.state === 'countdown'
     ? String(Math.min(3, Math.ceil(G.countdown)))
     : (G.time < 0.9 ? 'PARTEZ !' : event);

@@ -51,7 +51,7 @@ describe('a wall', () => {
     k.ctrl = () => { const q = G.samples[k.idx]; const off = Math.sin(k.heading) * q.sx + Math.cos(k.heading) * q.sz; return { throttle: true, brake: false, left: off > 0.2, right: off < 0.2, drift: false }; };
     for (let n = 0; n < 120; n++) { updateKart(k, STEP); low = Math.min(low, k.speed); if (k.wallT > 0) touching++; }
     expect(touching).toBeGreaterThan(100);                         // it really was on the wall all along
-    expect(low).toBeGreaterThan(TOP * 0.7);                        // it used to settle at a quarter of its top speed
+    expect(low).toBeGreaterThan(TOP * (WALL_CAP - 0.04));                        // it used to settle at a quarter of its top speed
     expect(k.speed).toBeLessThanOrEqual(TOP * WALL_CAP + 0.5);     // and the wall still costs something
     expect(s.hw).toBeGreaterThan(0);
   });

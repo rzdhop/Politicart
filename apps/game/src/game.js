@@ -272,7 +272,8 @@ function frame(now) {
 
   const payload = isNetRace() ? netStep(dt) : stepRace(dt);
   // Routed events (say/tell/hintFor) resolve for the local driver, G.player.
-  for (const e of drain()) { const text = resolveFor(e, G.player); if (text === null) continue; if (e.type === 'toast') toast(text); else if (e.type === 'hint') setHint(text); }
+  for (const e of drain()) { const text = resolveFor(e, G.player); if (text === null) continue; if (e.type === 'toast') { if (!G.player?.finished || text.startsWith('ARRIVÉE')) toast(text); }   // past the line, only the finish itself (physics.js onHumanFinish) is said over the celebration
+    else if (e.type === 'hint') setHint(text); }
   tickToast(dt);
   updateHUD(payload); updateEngine();
   // The countdown primes the items' materials, a few per frame, so the first throw never stutters (prebuild.js).
