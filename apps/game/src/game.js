@@ -220,9 +220,9 @@ let titleIdle = 0;
 let stillFrames = 0;
 addEventListener('resize', () => { stillFrames = 0; });
 const WARM_AFTER = 0.8;
-/** The race chunk is asked for after this many frames of the page (about a second), or when the title is left; asked again later if the request failed. */
-const RACE_AFTER_FRAMES = 60;
-let raceAsked = false, titleFrames = 0;
+/** The race chunk is asked for this long after the page's first frame (ms), or when the title is left; asked again later if the request failed. */
+const RACE_AFTER = 1000;
+let raceAsked = false, raceDue = 0;
 /** The work a menu frame may do ahead (the pre-build, then the thumbnails), ms. */
 const FRAME_SHARE_MS = 12;
 // The thumbnails stand aside on a GPU the select stage's governor stood still (DEC-046).
@@ -235,8 +235,10 @@ function frame(now) {
   if (state === 'title') { titleIdle += dt; if (titleIdle > WARM_AFTER) setTimeout(warmStage, 0); }
   else titleIdle = 0;
   // The race engine is a chunk of its own (engine/racegate.js), fetched behind the title: once the title has drawn
-  // for a moment, so its download competes with nothing the first paint needs, or as soon as the title is left.
-  if (!raceAsked && (++titleFrames > RACE_AFTER_FRAMES || state !== 'title')) { raceAsked = true; loadRace().catch(() => { raceAsked = false; titleFrames = 0; }); }
+  // for a second, so its download competes with nothing the first paint needs, or as soon as the title is left.
+  // (Wall time, not frames: a slow device draws few frames and needs the head start most.)
+  raceDue ||= performance.now() + RACE_AFTER;
+  if (!raceAsked && (performance.now() > raceDue || state !== 'title')) { raceAsked = true; loadRace().catch(() => { raceAsked = false; raceDue = performance.now() + 5 * RACE_AFTER; }); }
   // The Politibox owns the canvas while it opens (DEC-037). The roster and the Garage show the
   // turntable, and the title shows the same stage as its backdrop, the player's candidate turning
   // on the podium behind the menu (DEC-070; the stage chunk is fetched on the title's first frame
