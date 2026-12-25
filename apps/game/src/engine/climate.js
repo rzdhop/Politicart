@@ -101,9 +101,12 @@ export function sunOffset(sun) {
 export function applyClimate(scene, track, climateId = pickClimate(track)) {
   const id = CLIMATES[climateId] ? climateId : 'noon', c = CLIMATES[id];
   scene.background = new THREE.Color(c.fog.color); scene.fog = new THREE.Fog(c.fog.color, c.fog.near, c.fog.far);
-  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2]));
-  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1]));
-  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity), off = sunOffset(c.sun);
+  // A circuit of pale surfaces (Versailles' raked gravel and lawns) burns out under a preset tuned on asphalt:
+  // `track.dim[id]` scales the three lights of that climate there, and leaves the sky and the fog alone.
+  const dim = track?.dim?.[id] ?? 1;
+  scene.add(new THREE.HemisphereLight(c.hemi[0], c.hemi[1], c.hemi[2] * dim));
+  scene.add(new THREE.AmbientLight(c.ambient[0], c.ambient[1] * dim));
+  const sun = new THREE.DirectionalLight(c.sun.color, c.sun.intensity * dim), off = sunOffset(c.sun);
   sun.position.set(off.x, off.y, off.z); scene.add(sun); scene.add(sun.target);
   sun.castShadow = SHADOWS(); sun.shadow.mapSize.set(SHADOW_MAP, SHADOW_MAP); const sc = sun.shadow.camera; sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 10; sc.far = 500; sun.shadow.bias = -0.0006;
   G.sun = sun; G.sunOffset = off; G.climate = { id, ...c };

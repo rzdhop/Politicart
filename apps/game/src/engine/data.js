@@ -215,7 +215,7 @@ export const TRACKS = [
       { name: 'Crue de la Seine', features: [{ t: 'pit', f: 0.12, len: 8, kind: 'water' }, { t: 'pit', f: 0.30, len: 7, kind: 'water' }, { t: 'obstacle', f: 0.60, lat: -4, kind: 'barrier' }, { t: 'obstacle', f: 0.615, lat: 4, kind: 'barrier' }, { t: 'chicane', f: 0.70, n: 2, kind: 'vauban' }, { t: 'obstacle', f: 0.86, lat: 6, kind: 'sedan' }] },
     ] },
   { id: 'versailles', name: 'Versailles — Jardins du Congrès', desc: 'Allées de gravier entre bosquets, fontaines et parterres, château au fond. Le Congrès est réuni, le dérapage est autorisé.',
-    ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true,
+    ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true, dim: { noon: 0.76 },
     points: [[0, -160], [110, -160], [150, -100], [110, -40], [150, 20], [120, 90], [40, 110], [-40, 110], [-120, 90], [-150, 20], [-110, -40], [-150, -100], [-110, -160]],
     scale: 4.5, boxRows: [0.04, 0.12, 0.17, 0.24, 0.30, 0.40, 0.465, 0.58, 0.66, 0.755, 0.80, 0.92, 0.985],
     // a knoll after the line, then two terraces: the allées drop 5 m twice (Latone, then the tapis vert), each with a roller, and climb back before the line

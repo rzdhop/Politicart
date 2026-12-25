@@ -467,7 +467,7 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const gantry = new THREE.Group(); gantry.position.set(s0.x, s0.y, s0.z); gantry.rotation.y = yaw;
   gantry.add(cyl(0.35, 0.35, 9, 0xdddddd, hw0 + 1.6, 4.5, 0, 8)); gantry.add(cyl(0.35, 0.35, 9, 0xdddddd, -hw0 - 1.6, 4.5, 0, 8));
   const banner = canvasTexture(1024, 160, (c, w, h) => { c.fillStyle = '#1f3a93'; c.fillRect(0, 0, w / 3, h); c.fillStyle = '#fffaf0'; c.fillRect(w / 3, 0, w / 3, h); c.fillStyle = '#c8102e'; c.fillRect(2 * w / 3, 0, w / 3, h); c.fillStyle = '#0c1230'; c.font = 'bold 96px sans-serif'; c.textAlign = 'center'; c.fillText('DÉPART · ARRIVÉE', w / 2, 112); });
-  const bm = new THREE.Mesh(new THREE.PlaneGeometry(hw0 * 2 + 3.2, 3), disposable(new THREE.MeshBasicMaterial({ map: disposable(banner), side: THREE.DoubleSide }))); bm.position.set(0, 8, 0); gantry.add(bm); scene.add(still(gantry));
+  const bm = new THREE.Mesh(new THREE.PlaneGeometry(hw0 * 2 + 3.2, 3), disposable(new THREE.MeshBasicMaterial({ map: disposable(banner), side: THREE.DoubleSide }))); bm.position.set(0, 8, 0); bm.rotation.y = Math.PI; gantry.add(bm);   // turned to face the karts that arrive: a plane's front looks down the road, and its back reads mirrored scene.add(still(gantry));
 
   // ground: a plain that follows the road's relief around it (decor/context.js terrainY), flat on a flat circuit;
   // the map cloned for its own repeat (the normal map follows it: one uvTransform in r128), none of it on "légers"

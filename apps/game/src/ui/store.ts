@@ -855,10 +855,13 @@ export const actions = {
   /** Give account `id` `amount` politicoins (the server caps it at 100 000); the list then shows the new balance. */
   async grantCoins(id: string, amount: number) {
     if (!Number.isSafeInteger(amount) || amount === 0) { dash({ error: 'Un nombre entier de politicoins (négatif pour en reprendre).', notice: null }); return; }
+    // the balance before, to say what a debit really took: the server never takes more than the account holds
+    const held = (snapshot.dashboard.detail?.user.id === id ? snapshot.dashboard.detail.user : snapshot.dashboard.users.find(x => x.id === id))?.coins;
     const r = await dashCall(t => account.dashboard.grantCoins(t, id, amount, { base: remoteServer }));
     if (!r) return;
     const u = r.user as { name?: string; coins?: number } | undefined;
-    dash({ notice: Math.abs(amount).toLocaleString('fr-FR') + (amount < 0 ? ' politicoins repris' : ' politicoins crédités') + (u?.name ? ' à ' + u.name : '') + (typeof u?.coins === 'number' ? ' (solde ' + u.coins.toLocaleString('fr-FR') + ').' : '.'), error: null });
+    const moved = amount < 0 && typeof held === 'number' && typeof u?.coins === 'number' ? held - u.coins : Math.abs(amount);
+    dash({ notice: moved.toLocaleString('fr-FR') + (amount < 0 ? ' politicoins repris' : ' politicoins crédités') + (u?.name ? ' à ' + u.name : '') + (typeof u?.coins === 'number' ? ' (solde ' + u.coins.toLocaleString('fr-FR') + ').' : '.'), error: null });
     if (snapshot.dashboard.detail?.user.id === id) await actions.openUser(id);
     await actions.refreshDashboard();
   },
