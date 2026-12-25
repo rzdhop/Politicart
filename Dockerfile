@@ -16,6 +16,10 @@ COPY apps/server/package.json apps/server/
 RUN npm ci --no-audit --no-fund
 COPY packages/ui packages/ui
 COPY apps/game apps/game
+# The service worker (offline cache of the client) is off in this image: the build ships the kill switch, which also
+# removes a worker an earlier build installed. `docker build --build-arg POLITIKART_SW=on .` turns it back on.
+ARG POLITIKART_SW=off
+ENV POLITIKART_SW=$POLITIKART_SW
 RUN npm run build -w @politikart/ui && npm run build -w @politikart/game
 
 FROM node:26.10.0-bookworm-slim
