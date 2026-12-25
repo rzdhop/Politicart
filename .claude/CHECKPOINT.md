@@ -2,7 +2,96 @@
 
 Current state only. History lives in git.
 
-## Latest task -- 2026-11-19: relief, roadside density, building detail
+## Latest task -- 2026-12-25: fifteen-agent review, plan, five workstreams, playtests (on main)
+
+Read this before starting anything: it says what exists, so it is not redone.
+
+- **State:** merged to `main` by PR #23 (merge commit `2d83c90`), CI green.
+  Tip checks: typecheck clean, game suite 1,375 tests (68 files), server suite
+  224 tests, build about 425 kB brotli in total. Render redeploys `main` by
+  itself (`autoDeploy`); the deploy itself was not observed, and the
+  Dockerfile change below was never built (no Docker in the session).
+- **The plan is `docs/PLAN.md`** (French, about 1,140 lines): research on
+  engines and hosting, 15 owner decisions (D1 to D15), roadmap, glossary,
+  a backlog of 149 rows with statuses, section 1.4 (measured results of the
+  five workstreams) and section 1.5 (what seven playtesters found: fixes done
+  and PT-1 to PT-15 left). The fifteen review reports themselves were scratch
+  files and are gone; the plan is their digest.
+- **Owner's decisions (2026-12-25):**
+  - D1 Three.js: yes, upgrade r128 to r188 in place. **Not started.** Recipe
+    in the plan, section 3.4: its own branch, two hops (r151 then r188),
+    keep `WebGLRenderer` and a colour-compatibility mode, retune light per
+    circuit against before/after captures, new features only afterwards.
+    Measured by the study: 6 of 132 `THREE.*` names are gone, 1,089 of 1,155
+    engine tests pass on r188 untouched. Start it after the owner's phone
+    test, so its effects are not mixed with what they judge.
+  - Hosting: the owner moves to their own server (CPU only, 24 GB) and does
+    it themself. The `docker-compose.yml` plus `Caddyfile` recipe is in
+    `docs/SELF-HOSTING.md`, untested. Keep the Neon `DATABASE_URL` to keep
+    the accounts; a new domain signs players out.
+  - Service worker: off. The Dockerfile builds with `ARG POLITIKART_SW=off`
+    (the kill switch, which also removes an installed worker);
+    `--build-arg POLITIKART_SW=on` turns it back on.
+  - Balance: the owner uses the Workshop sliders (DEC-077) themself. Hint
+    from the review: top speed within 0.97..1.04; two candidates (`zemmoule`,
+    `lulu`) win 52 to 55 % of AI races.
+- **Done in this task (all on main):**
+  - *Gift:* `apps/server/src/gifts.js`: the account named « Sacha » receives
+    the candidate `lulu` (Jean-Luc Mélèche) with a message, once.
+  - *Dashboard* (`dashboard.js`, `DashboardScreen.tsx`, `ui/store.ts`):
+    activity per day, user and race detail, filters and sorts, join a running
+    room, ban, credit or take politicoins and XP, give or revoke a character,
+    part or trail.
+  - *Workshop* (DEC-077; `roster.js`, `AdminScreen.tsx`): per-candidate
+    `stats` and `cdMult`, `game` settings (`announce`, `xpMult`, `coinMult`),
+    search, export/import.
+  - *Loading:* fonts out of the stylesheet and subset; engine split into
+    core, race and one decor chunk per circuit. `apps/game/scripts/chunks.mjs`
+    lists `RACE_MODULES` and `DECOR_CHUNKS`; the client reaches the race only
+    through `engine/racegate.js`; `src/chunks.test.js` fails if anything the
+    title loads imports a race or decor module statically. `PROTOCOL = 3`
+    (`engine/net.js`). Service worker: `scripts/service-worker.mjs`, `sw.js`.
+  - *Rendering:* road ribbons in culled chunks (`RIBBON_CHUNK` 192), `fold`
+    with three states (`true`, `'merge'`, `false`), `aimSun`, shadow map
+    1664², `restStage()`, GPU buffers freed between races.
+  - *GPU particles:* `engine/gpuparticles.js` (stateless instanced quads),
+    `engine/ambient.js` (per-circuit systems, rain, finish celebration),
+    `decor/anchors.js`. `climate.js` must not import `ambient.js`: the rain
+    is injected with `setRainMaker`. Near-camera size is capped (`near`,
+    `maxScreen`).
+  - *Gameplay:* AI no longer wedges; solo runs a fixed 60 Hz step with
+    interpolation (`STEP`, `takeSteps`); walls slide, and riding one caps
+    speed at 70 % (`WALL_CAP`); stuck recovery (« REMIS EN PISTE »); reverse
+    on slopes; online, the AI drives an idle player (`afk`), who is not paid.
+  - *Economy and server:* `SOLO_DAILY_XP = 3000` beside `SOLO_DAILY_COINS`;
+    `GET //` no longer crashes the server; `ws` 8.23.4; six newcomers fit a
+    room; `POLITIKART_MAX_RACES` is 2 on Render.
+  - *Marseille west shore:* `coast` on the track (`data.js`), `setTerrain`'s
+    third argument, `SEA_LEVEL`, `coastline()`, `atSea()` in
+    `decor/context.js`, `marseille:cliff`; the other circuits are identical
+    to the vertex.
+  - *Playtest fixes:* toast and event title placement on every screen,
+    `track.dim` (Versailles at noon), finish, grandstand and protest banners
+    turned to the road, `twistLift` for the bike lane in banked corners,
+    race timer face, dashboard fields.
+- **Not verified, anywhere:** a real GPU or a phone (software WebGL only, so
+  no frame rate); a full lap driven in one go; the Playwright end-to-end
+  suite (the pinned Chromium was missing); the Docker build; several playtest
+  fixes were not looked at again on screen (grandstand banner, particle size,
+  banners over the finish celebration, dashboard fields, walls).
+- **Open, in order:** the owner's phone test (frame rate on both tiers, and
+  whether the decor is there during the 3-2-1 countdown: PT-1); the Three.js
+  upgrade; PT-2 (« légers » has no roadside dressing, by DEC-076: owner's
+  call); the goal « 2 super mini-turbos » cannot be reached until corners are
+  redrawn (D7); D2 to D15 except those answered above; PT-3 to PT-15.
+- **Traps met:** a `//` comment added in the middle of one of `track.js`'s
+  long lines swallows the rest of the line (it removed the finish gantry from
+  the scene once): put the comment at the end or use `/* */`. Build
+  `@politikart/ui` before the game's typecheck, tests or build. Agent
+  worktrees under `.claude/worktrees/` start from `main`, not from the
+  working branch.
+
+## Previous task -- 2026-11-19: relief, roadside density, building detail
 
 - **Branch:** `feature/sleepy-mendel-nstrqs`, cut from `main` at `b8a63d8`
   (PR #21). Owner's answers: relief both played (profiles, banks) and seen
