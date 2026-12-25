@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // The screens call the engine through the store. The engine's rendering
 // modules open a WebGL context at import, which jsdom cannot, so those are
@@ -52,6 +52,7 @@ import { App } from './App';
 import { hud } from './Hud';
 import { loadGarage, myStyle, resetGarage } from '../engine/garage.js';
 import { STREAM } from '../engine/prebuild.js';
+import { loadRace } from '../engine/racegate.js';
 import { startRace } from '../engine/race.js';
 import { actions, getSnapshot, ownedOf } from './store';
 import { setTouchMode } from '../touch';
@@ -251,6 +252,10 @@ async function renderServed(o: FakeOptions) {
 const $ = (container: HTMLElement, id: string) => container.querySelector('#' + id) as HTMLInputElement | null;
 const pressed = (container: HTMLElement, id: string) => $(container, id)?.getAttribute('aria-pressed');
 const disabled = (container: HTMLElement, id: string) => ($(container, id) as HTMLButtonElement | null)?.disabled;
+
+// The race engine sits behind a gate the browser opens after the title (engine/racegate.js): opened here ahead, after the
+// mocks above, so "C'est parti" starts the race in the same call, as it does in the browser once the chunk is there.
+beforeAll(async () => { await loadRace(); });
 
 beforeEach(() => {
   // resetMachine clears listeners too; the store re-subscribes when imported,

@@ -20,17 +20,13 @@ import { clearTryOn, garageSeen, getGarage, getTryOn, markGarageSeen, resetGarag
 import { loadBox, playOpening, skipOpening as skipBoxOpening, stopOpening } from '../engine/boxgate.js';
 import { canTransition, getState, onTransition, transition } from '../engine/machine.js';
 import * as net from '../engine/net.js';
-import { isNetRace, netLatency, onNetResults, pressItem, pressPower } from '../engine/netrace.js';
-import { applyGodCommand } from '../engine/godcmd.js';
-import { useItem as engineUseItem } from '../engine/items.js';
-import { usePower as engineUsePower } from '../engine/powers.js';
 import { CHARACTERS, TRACKS } from '../engine/data.js';
+// The race engine, behind its gate: a chunk fetched after the title is on screen (engine/racegate.js).
+import { applyGodCommand, isNetRace, loadRace, netLatency, onNetResults, prebuildStatus, pressItem, pressPower, raceLoaded, requestPrebuild, startRace, streaming, useItem as engineUseItem, usePower as engineUsePower } from '../engine/racegate.js';
 import { hasPreview, launch, makeThumbs, setPreview } from '../engine/stagegate.js';
-import { prebuildStatus, requestPrebuild, STREAM } from '../engine/prebuild.js';
 import { onThumbs as onTrackThumbs, warmFigures } from '../engine/thumbs.js';
 import { goalsCount } from '../engine/goals.js';
 import { STARTERS } from '../engine/progress.js';
-import { startRace } from '../engine/race.js';
 import { G, getPoly, togglePoly as toggleEnginePoly } from '../engine/state.js';
 import type { KartStyle } from './types';
 
@@ -889,7 +885,17 @@ export const actions = {
     // A circuit not built ahead far enough is built now, which holds the page for a moment: the race's placeholder is
     // painted first (a frame, then a task), so the click is answered at once. Headless, and when the circuit is ready,
     // the race starts in the same breath, as before.
-    if (!STREAM.on || prebuildStatus()?.built) { startRace(); return; }
+    if (!raceLoaded()) {
+      // A click quicker than the race engine's download (engine/racegate.js): the placeholder shows until it lands, then the race starts.
+      if (snapshot.raceLoading) return;
+      set({ raceLoading: true });
+      void loadRace().then(
+        () => { set({ raceLoading: false }); if (getState() === 'tracks') actions.start(); },
+        () => set({ raceLoading: false }),   // offline, or a deployment took the chunk away: the button is live again
+      );
+      return;
+    }
+    if (!streaming() || prebuildStatus()?.built) { startRace(); return; }
     if (snapshot.raceLoading) return;
     set({ raceLoading: true });
     requestAnimationFrame(() => setTimeout(() => { try { if (getState() === 'tracks') startRace(); } finally { set({ raceLoading: false }); } }, 0));

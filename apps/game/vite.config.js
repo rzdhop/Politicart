@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 
+import { codeSplitting } from './scripts/chunks.mjs';
 import { shellPlugin } from './scripts/vite-shell.mjs';
 
 // The design system's stylesheet, from its sources rather than from its build.
@@ -23,55 +24,7 @@ const uiStyles = fileURLToPath(new URL('../../packages/ui/src/styles.css', impor
 // the React port (see .claude/DECISIONS.md DEC-003); stage 14 adds the GitHub
 // Actions workflow that publishes the output.
 //
-// The output is split into chunks (DEC-055) so a returning player downloads
-// only what changed and a first visit paints the title before the heavy
-// engine is parsed:
-//   three          Three.js r128, the largest and the most stable dependency
-//   react          React and ReactDOM
-//   engine-race    the engine the game needs from the first frame: the race,
-//                  the karts and their pilots (kart.js builds the race pilot
-//                  from pilot.js, so the pilot modules sit here, not with the
-//                  stage), the state, the network, the accounts
-//   engine-stage   the select stage alone (preview.js and the hemicycle),
-//                  loaded on demand through engine/stagegate.js; its drag
-//                  input (stageinput.js) stays with the engine, the screens
-//                  bind it before the stage is loaded
-//   engine-box     the Politibox opening (lootbox.js), loaded on demand
-//                  through engine/boxgate.js
-//   screens-admin  the Workshop, the dashboard and the god console, which
-//                  only the admin's session renders (React.lazy in ui/App.tsx)
-// Everything else (the UI, the design system, game.js) is the entry chunk.
-// The engine's foundation (state.js, primitives.js, util.js...) stays with the
-// race rather than the entry so no two static chunks import each other: a
-// chunk cycle would evaluate a module before the bindings its top-level code
-// reads exist.
-//
-// Vite 8 bundles with rolldown, whose Rollup-style `manualChunks` also sweeps a
-// captured module's dependencies into its group (Three.js ended up in the
-// Politibox chunk), so the groups are written in rolldown's own
-// `codeSplitting` form with that recursion off. No two static chunks import
-// each other (checked by listing each chunk's imports), so the plain ESM
-// evaluation order is enough and `strictExecutionOrder`, which would wrap
-// every module in a lazy initialiser, is left off.
-const codeSplitting = {
-  includeDependenciesRecursively: false,
-  groups: [
-    { name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 10 },
-    { name: 'react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 10 },
-    { name: 'engine-stage', test: /[\\/]src[\\/]engine[\\/](preview|hemicycle)\.js$/, priority: 5 },
-    { name: 'engine-box', test: /[\\/]src[\\/]engine[\\/]lootbox\.js$/, priority: 5 },
-    { name: 'screens-admin', test: /[\\/]src[\\/]ui[\\/](screens[\\/]AdminScreen|screens[\\/]DashboardScreen|GodConsole)\.tsx$/, priority: 5 },
-    // One chunk per circuit's decor (engine/decor/index.js loads the chosen circuit's), and the props two circuits share.
-    { name: 'decor-elysee', test: /[\\/]engine[\\/]decor[\\/]elysee\.js$/, priority: 5 },
-    { name: 'decor-bourbon', test: /[\\/]engine[\\/]decor[\\/]bourbon\.js$/, priority: 5 },
-    { name: 'decor-versailles', test: /[\\/]engine[\\/]decor[\\/]versailles\.js$/, priority: 5 },
-    { name: 'decor-montmartre', test: /[\\/]engine[\\/]decor[\\/]montmartre(-props)?\.js$/, priority: 5 },
-    { name: 'decor-marseille', test: /[\\/]engine[\\/]decor[\\/]marseille(-corniche|-port)?\.js$/, priority: 5 },
-    { name: 'decor-props-elysee', test: /[\\/]engine[\\/]decor[\\/]elysee-props\.js$/, priority: 5 },           // the Élysée and the Palais Bourbon
-    { name: 'decor-props-versailles', test: /[\\/]engine[\\/]decor[\\/]versailles-props\.js$/, priority: 5 },   // Versailles and Montmartre
-    { name: 'engine-race', test: /[\\/]src[\\/]engine[\\/]/, priority: 1 },
-  ],
-};
+// How the output is cut into chunks (DEC-055) is in scripts/chunks.mjs, with the test that checks it.
 
 export default defineConfig({
   plugins: [
@@ -118,7 +71,8 @@ export default defineConfig({
   // Unit tests. Node environment by default, on purpose: the engine modules
   // under test have no DOM and keeping them that way is the point. The UI
   // tests opt into jsdom per file with a `@vitest-environment jsdom` docblock.
-  // The circuits' decor is fetched on demand in the browser; the tests build whole
-  // circuits in one call, so every circuit's decor is registered ahead (decor/all.js).
-  test: { environment: 'node', include: ['src/**/*.test.{js,ts,tsx}'], setupFiles: ['./src/engine/decor/all.js'] },
+  // The circuits' decor and the race engine are fetched on demand in the browser; the
+  // tests build whole circuits and start races in one call, so both are loaded ahead
+  // (src/test-setup.js).
+  test: { environment: 'node', include: ['src/**/*.test.{js,ts,tsx}'], setupFiles: ['./src/test-setup.js'] },
 });

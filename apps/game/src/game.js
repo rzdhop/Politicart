@@ -30,11 +30,9 @@ import { loadGarage } from './engine/garage.js';
 import { setInputSource } from './engine/input.js';
 import { getState, onTransition } from './engine/machine.js';
 import { renderLootbox } from './engine/boxgate.js';
-import { isNetRace, netStep } from './engine/netrace.js';
+import { cullDecor, endRace, isNetRace, loadRace, netStep, prebuildFrame, prebuildStatus, primeCountdown, raceBudget, raceLoaded, renderRace, setStreaming, stepRace, streamFrame, streamStatus } from './engine/racegate.js';
 import { drawsStage, launching, renderPreview, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
-import { BUDGET_MS, prebuildFrame, prebuildStatus, primeCountdown, STREAM, streamFrame, streamStatus } from './engine/prebuild.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
-import { cullDecor, endRace, renderRace, stepRace } from './engine/race.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
 import { G } from './engine/state.js';
 import { $, clamp, fmtTime } from './engine/util.js';
@@ -177,7 +175,7 @@ function inputState() {
 // The engine reads the player's controls through this seam rather than the keys map.
 setInputSource(inputState);
 // A race here starts as soon as its circuit can be raced on, and builds the rest of the decor in its frames (prebuild.js).
-STREAM.on = true;
+setStreaming(true);
 initTouch();
 // A long press on a menu button is a tap, not a context menu or a selection (the fields keep theirs).
 installNoContextMenu();
@@ -222,6 +220,9 @@ let titleIdle = 0;
 let stillFrames = 0;
 addEventListener('resize', () => { stillFrames = 0; });
 const WARM_AFTER = 0.8;
+/** The race chunk is asked for after this many frames of the page (about a second), or when the title is left; asked again later if the request failed. */
+const RACE_AFTER_FRAMES = 60;
+let raceAsked = false, titleFrames = 0;
 /** The work a menu frame may do ahead (the pre-build, then the thumbnails), ms. */
 const FRAME_SHARE_MS = 12;
 // The thumbnails stand aside on a GPU the select stage's governor stood still (DEC-046).
@@ -233,6 +234,9 @@ function frame(now) {
   const state = getState();
   if (state === 'title') { titleIdle += dt; if (titleIdle > WARM_AFTER) setTimeout(warmStage, 0); }
   else titleIdle = 0;
+  // The race engine is a chunk of its own (engine/racegate.js), fetched behind the title: once the title has drawn
+  // for a moment, so its download competes with nothing the first paint needs, or as soon as the title is left.
+  if (!raceAsked && (++titleFrames > RACE_AFTER_FRAMES || state !== 'title')) { raceAsked = true; loadRace().catch(() => { raceAsked = false; titleFrames = 0; }); }
   // The Politibox owns the canvas while it opens (DEC-037). The roster and the Garage show the
   // turntable, and the title shows the same stage as its backdrop, the player's candidate turning
   // on the podium behind the menu (DEC-070; the stage chunk is fetched on the title's first frame
@@ -255,6 +259,7 @@ function frame(now) {
   // clears the canvas) instead of sixty, which is what keeps a phone left on the results screen from heating.
   if (state === 'paused' || state === 'results') { if (stillFrames++ % 15 === 0) renderRace(); updateEngine(); return; }
   stillFrames = 0;
+  if (!raceLoaded()) { clearCanvas(); return; }   // no race without its engine (racegate.js); the machine does not get here without it
 
   const payload = isNetRace() ? netStep(dt) : stepRace(dt);
   // Routed events (say/tell/hintFor) resolve for the local driver, G.player.
@@ -265,7 +270,7 @@ function frame(now) {
   if (state === 'countdown') primeCountdown({ renderer: getRenderer() });
   // A race that started before its decor was built builds the rest here, a share per frame: most of the frame while the
   // karts wait on the grid, half of that once they race. Once it is all there, what the fog hides is no longer drawn.
-  if (!streamFrame({ renderer: getRenderer(), budget: state === 'countdown' ? BUDGET_MS : BUDGET_MS / 2 })) cullDecor();
+  if (!streamFrame({ renderer: getRenderer(), budget: state === 'countdown' ? raceBudget() : raceBudget() / 2 })) cullDecor();
   renderRace();
 }
 requestAnimationFrame(frame);

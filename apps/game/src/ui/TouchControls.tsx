@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore, type PointerEvent as ReactPointerEvent } from 'react';
 
-import { isNetRace } from '../engine/netrace.js';
+import { isNetRace } from '../engine/racegate.js';
 import { isTouchMode, onTouchMode, releaseAll, touchHeld } from '../touch';
 import { actions } from './store';
 
