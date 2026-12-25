@@ -19,6 +19,7 @@ import { box, cone, cyl, imgPlane, mat, plane, sph, tag, textPlane, torus } from
 import { G, disposable, getPoly, seg } from '../state.js';
 import { TEX, surface } from '../textures.js';
 import { hex, pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { DS, still } from './context.js';
 import { crowd, crowdKind } from './crowd.js';
 import { batch, perBuild, place } from './life.js';
@@ -239,6 +240,7 @@ export function cafe(scene, x, z, rotY, name, color, tables) {
   const aw = box(w, 0.15, 2.0, color, 0, 3.2, -2.2); aw.rotation.x = 0.3; g.add(aw); [-w / 2, w / 2].forEach(px => g.add(cyl(0.05, 0.05, 3.6, 0x555555, px, 1.8, -3.2, 5)));
   const sg = textPlane(w - 0.6, 0.9, name, hex(color), '#fffaf0', 64); sg.position.set(0, 4.0, -3.1); g.add(sg);
   g.position.set(x, 0, z); g.rotation.y = rotY || 0; scene.add(still(g));
+  for (let i = 0; i < n; i++) { const tx = (i - (n - 1) / 2) * 3.2; anchor('steam', x + tx * Math.cos(rotY || 0), z - tx * Math.sin(rotY || 0), { y: 0.95 }); }   // the cups on its tables (ambient.js)
 }
 // A painter's easel with a canvas on it, and the painter at work behind it.
 const CANVASES = [0xe36f8a, 0x9fd0e8, 0xf2c14e, 0x5d9a4a, 0xf6f1e4, 0x8a5fc8, 0xd95f5f];

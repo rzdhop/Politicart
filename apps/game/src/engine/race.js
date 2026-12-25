@@ -16,6 +16,7 @@
 // calls renderRace() so the scene stays on screen, but not stepRace.
 import * as THREE from 'three';
 
+import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
 import { applyClimate, headlightCone } from './climate.js';
 import { CHARACTERS, TRACKS } from './data.js';
@@ -120,6 +121,7 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
   applyClimate(scene, track, G.layout?.climate ?? track.climates?.[0] ?? 'noon');
   buildMinimapBase();
   initVfx(scene);   // the effects' pools for this race, at this detail level (a no-op headless)
+  initAmbient();    // the GPU particles' clock (ambient.js; a no-op headless)
 
   G.karts = slots.map(sl => { const k = makeKart(sl.def, sl.isAI, sl.style); k.team = sl.team ?? null; k.god = sl.god === true; return k; });
   const local = slots.findIndex(sl => sl.local);
@@ -282,6 +284,7 @@ export function stepRace(dt) {
  */
 export function viewStep(dt) {
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
+  updateAmbient(dt);   // the GPU particles: one clock uniform, and the celebration when the followed kart finishes
   updateCamera(dt);
   syncBallotBoxes(dt); syncCoins(dt);
   updateWrongWay(dt);

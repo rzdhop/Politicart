@@ -21,6 +21,7 @@ import { box, plane } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';
 import { TEX, surface } from '../textures.js';
 import { pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { DS, K, clearAt, nOf, still } from './context.js';
 import { chateauIf, corniche, cornicheSea, frioul, sea, seaMaterial, waterSheet } from './marseille-corniche.js';
 import { boules, landmark, major, mooredBoat, mooringPost, mucem, ombriere, sardineStall } from './marseille-port.js';
@@ -44,6 +45,7 @@ export function* buildMarseille(scene, world) {
   // the quays' walls, one merged piece stretched with the harbour; the pontoons each on the water where it is
   const quays = new THREE.Group(); quays.add(box(520, 1.6, 2, 0xbfb398, -50, 0.8, -194)); quays.add(box(520, 1.6, 2, 0xbfb398, -50, 0.8, -230)); quays.add(box(2, 1.6, 36, 0xbfb398, 211, 0.8, -212));
   scene.add(landmark(quays, 'marseille:quays'));
+  for (let x = -300; x <= 200; x += 36) anchor('shore', x, -195.6, { y: 0.5, h: 4.5, r: 3 });   // the swell slapping the quai du Port's wall (ambient.js)
   for (let px = -200; px <= 160; px += 60) scene.add(still(box(2, 0.5, 30, 0xbfb398, px, 0.2, -210)));
   // the mouth's landmarks, in world units drawn for a scale-3 circuit and moved out by K with the road (context.js), stay within the
   // sky dome (climate.js SKY_RADIUS): Fort Saint-Jean on the north side of the mouth, its walls west and north

@@ -38,6 +38,8 @@ import { pick, rand } from './util.js';
 import { buildBallotBoxes } from './ballotbox.js';
 import { buildCoins } from './coins.js';
 import { EMBANK, GROUND_CELLS, GROUND_SIZE, LAYOUT_SCALE, PAVEMENT, STILL, TERRAIN_REACH, nOf, setDecorScale, setTerrain, shapeGround, still, terrainFlat, terrainY, yAt } from './decor/context.js';
+import { buildAmbient } from './ambient.js';
+import { crowdZones } from './decor/anchors.js';
 import { BUILDERS, DECOR_SURFACES } from './decor/index.js';
 import { flushInstanced, resetInstanced } from './decor/instanced.js';
 import { resetLife } from './decor/life.js';
@@ -410,6 +412,8 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
   // the roadside's dressing reads what now stands (decor/roadside.js, "détaillés" only); its own batches are made by a second flush
   for (const _ of dressRoadside(world, track, layout)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];
+  // the ambient particles, where the decor now stands (ambient.js: GPU emitters, nothing headless)
+  for (const _ of buildAmbient(world, track)) yield TRACK_PHASES[6];
   yield TRACK_PHASES[6];
   if (fold) for (const _ of foldStill(scene, world)) yield TRACK_PHASES[7]; else STILL.length = 0;
   // the decor's pieces, for the far culling: the big stretched pieces one by one rather than the group that holds them all
@@ -433,7 +437,7 @@ function* furnish(scene, track, layout) {
   resetLife();
   // the samples taken: crowds, grandstand, boards, the crossing's street
   const busy = new Uint8Array(N), take = (from, to) => { for (let i = from; i < to; i++) busy[((i % N) + N) % N] = 1; };
-  const zones = [[N - 30, N + 30, -1, true], ...[0.28, 0.5, 0.74].map((f, i) => [Math.floor(N * f), Math.floor(N * f) + 36, i % 2 ? 1 : -1, false])];
+  const zones = crowdZones(N);
   for (const [a, b] of zones) take(a - 4, b + 4);
   take(-36, 36);
   for (let i = 0; i < 8; i++) { const at = Math.floor(N * (0.07 + i * 0.118)); take(at - 4, at + 5); }

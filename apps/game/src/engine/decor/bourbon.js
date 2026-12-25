@@ -20,6 +20,7 @@ import { finishOf } from '../geo.js';
 import { G, disposable } from '../state.js';
 import { TEX, surface } from '../textures.js';
 import { pick, rand } from '../util.js';
+import { anchor } from './anchors.js';
 import { K, nOf, still } from './context.js';
 import { Merger, batch, blockClear, clear, compact, groundY, haussmann, high, lineWithBlocks, litWindows, paris, slab, statueInto } from './elysee-props.js';
 import { JACKETS, SKINS, cafe, figure, kiosk } from './street.js';
@@ -118,6 +119,7 @@ export function* buildBourbon(scene, world) {
   const { QZ, FZ, AX, PX, CZ, AZ, RX } = at(), kn = n => Math.round(n * K);   // kn: a count along the river, kept per metre
   const T0 = Math.floor(0.068 * N), T1 = Math.floor(0.104 * N);   // the tunnel under the upper quai
   const inTunnel = (i, pad = 4) => i > T0 - pad && i < T1 + pad;
+  anchor('tunnel', 0, 0, { world: true, from: T0, to: T1 });   // no mist in there (ambient.js)
 
   // ---- the Seine: the water following the ground under it, the parapets of both quais ----
   const river = new THREE.Group(); river.name = 'bourbon:seine';
@@ -133,6 +135,7 @@ export function* buildBourbon(scene, world) {
   for (const z of [QZ, FZ]) for (let x = z === QZ ? -1000 * K : -880 * K; x < (z === QZ ? 960 * K : 840 * K); x += 40) if (Math.abs(x + 20 - AX) > 37 && Math.abs(x + 20 - PX) > 37) QM.box(40.2, 1.1, 0.8, 0xbfb398, x + 20, groundY(x + 20, z) + 0.75, z);
   world.add(still(QM.into(river)));
   const waterY = (x, z) => groundY(x, z) + 0.3;
+  for (let x = -RX + 60; x < RX; x += 60) anchor('river', x, (QZ + FZ) / 2, { world: true, y: waterY(x, (QZ + FZ) / 2), hx: 30, hz: (QZ - FZ) / 2 - 8 });   // the mist lying on the Seine (ambient.js)
   yield;
 
   // ---- the two bridges over the river: arches, a cambered deck, balustrades, lamps that light at dusk; the Alexandre-III's gilded pylons ----
