@@ -24,6 +24,7 @@ import { hintFor, say, setHint } from './events.js';
 import { line } from './lines.js';
 import { pickupItems, stunKart, updateProjectiles } from './items.js';
 import { syncBallotBoxes } from './ballotbox.js';
+import { disposeTree } from './geo.js';
 import { pickupCoins, syncCoins } from './coins.js';
 import { freshTally, pickGoals } from './goals.js';
 import { startEvents, updateEvents } from './raceevents.js';
@@ -158,10 +159,10 @@ export function joinField(sl) {
   return k;
 }
 
-/** Free the geometry of a scene (or any object tree) that is being replaced, and what the race registered as disposable (textures, materials). */
+/** Free what the renderer holds for a scene (or any object tree) that is being replaced (geo.js disposeTree), and what the race registered as disposable (textures, materials). */
 export function disposeScene(scene) {
-  // a light's shadow map is a render target of its own (the sun's is 2048 px square): the renderer never frees it
-  scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.isLight && o.shadow && o.shadow.map) o.shadow.map.dispose(); });
+  // the geometries, the instanced meshes' own buffers, and the lights' shadow maps (the sun's is a render target 2048 px square)
+  disposeTree(scene);
   for (const d of G.disposables) if (d && typeof d.dispose === 'function') d.dispose();
   G.disposables = [];
 }

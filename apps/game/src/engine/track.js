@@ -29,7 +29,7 @@ import * as THREE from 'three';
 import { getCustom } from './custom.js';
 import { box, canvasTexture, cone, cyl, mat, tag, textPlane } from './primitives.js';
 import { buildCyclists } from './cyclists.js';
-import { bakeVertexColours, finishOf, mergeByMaterial, mergeInWorld } from './geo.js';
+import { bakeVertexColours, disposeReplaced, finishOf, mergeByMaterial, mergeInWorld } from './geo.js';
 import { chooseLayout, profileHeights } from './layout.js';
 import { SALT_CYCLISTS, SALT_FEATURES, SALT_RACE, derive, makeRng } from './seed.js';
 import { CFG, G, bikeLaneOf, disposable, getPoly, nextEntityId } from './state.js';
@@ -65,10 +65,13 @@ function* foldStill(scene, into = scene) {
   const marked = new Set(STILL), crowd = new Set(G.crowd.map(c => c.g)), cells = new Map(), v = new THREE.Vector3();
   const under = o => { for (let p = o.parent; p; p = p.parent) if (marked.has(p)) return true; return false; };
   scene.updateMatrixWorld(true);
+  // what the fold replaces: in a streamed race the pieces were drawn unfolded first, so their geometries hold buffers to give back
+  const replaced = new Set();
   let n = 0;
   for (const o of STILL) {
     if (++n % 32 === 0) yield;
     if (under(o) || !o.parent) continue;   // its marked ancestor folds it
+    o.traverse(c => { if (c.geometry) replaced.add(c.geometry); });
     bakeVertexColours(o, finishOf);
     if (!o.isMesh) { mergeByMaterial(o, c => crowd.has(c)); continue; }
     if (o.children.length || !o.visible) continue;
@@ -82,9 +85,10 @@ function* foldStill(scene, into = scene) {
   for (const meshes of cells.values()) {
     if (meshes.length < 2) continue;
     into.add(mergeInWorld(meshes));
-    for (const m of meshes) m.parent.remove(m);
+    for (const m of meshes) { m.parent.remove(m); replaced.add(m.geometry); }   // the baked copy too: frames were drawn since the bake
     if (++n % 8 === 0) yield;
   }
+  disposeReplaced(replaced, scene);
   STILL.length = 0;
 }
 

@@ -61,6 +61,7 @@ import { disposePilot } from './pilot.js';
 import { camera } from './render.js';
 import { newSeed } from './seed.js';
 import { CFG, G, getPoly } from './state.js';
+import { disposeTree } from './geo.js';
 import { flushInstanced } from './decor/instanced.js';
 import { buildTrackPhases, PLAYABLE, TRACK_PHASES } from './track.js';
 import { buildTrail } from './trail.js';
@@ -117,7 +118,7 @@ export function prebuildStatus() {
 export function dropPrebuild() {
   if (!job) return;
   unlight(job); unsample(job);
-  job.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  disposeTree(job.scene);
   for (const d of job.state.disposables) if (d && typeof d.dispose === 'function') d.dispose();   // what the build registered (state.js disposable)
   job = null;
 }
@@ -171,7 +172,7 @@ function unlight(j) {
     const { children, animated, disposables } = j.lights;
     for (const o of j.scene.children.slice(children)) {
       j.scene.remove(o);
-      o.traverse(c => { if (c.geometry) c.geometry.dispose(); if (c.isLight && c.shadow && c.shadow.map) c.shadow.map.dispose(); });
+      disposeTree(o);
     }
     G.animated.length = animated;
     for (const d of G.disposables.splice(disposables)) if (d && typeof d.dispose === 'function') d.dispose();
@@ -397,7 +398,7 @@ export function primeCountdown({ renderer, budget = BUDGET_MS } = {}) {
   if (!cd.group) { cd.group = buildExtras(); G.scene.add(cd.group); cd.prime = primeJob(cd.group); const fx = vfxRoot(); if (fx) cd.prime.list.push(...primeJob(fx).list); }   // and the effects' layers (vfx.js), empty until the first hit
   if (!primeSome(renderer, G.scene, camera, cd.prime, budget)) return true;
   G.scene.remove(cd.group);
-  cd.group.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  disposeTree(cd.group);
   cd.done = true; cd.group = null;
   return false;
 }
