@@ -13,7 +13,7 @@ import { BASE, CHARACTERS } from '../../game/src/engine/data.js';
 import { DAILY_COINS, RACE_COINS } from '../../game/src/engine/catalog.js';
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
-import { AD_MAX, ANNOUNCE_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, defaultGame, emptyRoster, gameOf, LIVERY_MAX, tuningOf, validateRoster } from './roster.js';
+import { rosterApi, AD_MAX, ANNOUNCE_MAX, applyCast, applyRoster, BODY_MAX, CHAR_IDS, castOf, defaultGame, emptyRoster, gameOf, LIVERY_MAX, tuningOf, validateRoster } from './roster.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
 
@@ -343,13 +343,15 @@ beforeAll(() => {
  * A server on `store` (a fresh memory store by default) with an admin seeded
  * as main.js does, the admin's token, and a normal account's token.
  */
+/** Milliseconds added to the test servers' clock, for the time a solo race takes between its ticket and its result. */
+let skew = 0;
 async function serve({ store = openFileStore(null), admin } = {}) {
   const pw = password();
   admin ??= { user: 'rida', hash: await hashPassword(pw) };
   await ensureAdmin(store, admin, quiet);
   const races = [];
   const runRace = (room, roster) => { races.push(roster); return { input() {}, leave() {}, stop() {} }; };
-  const srv = await startServer({ port: 0, host: '127.0.0.1', staticDir, runRace, store, loginTries: 1000, admin });
+  const srv = await startServer({ port: 0, host: '127.0.0.1', staticDir, runRace, store, loginTries: 1000, admin, now: () => Date.now() + skew });
   const url = p => `http://127.0.0.1:${srv.port}${p}`;
   const post = (p, body) => fetch(url(p), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const login = async (name, pass) => (await (await post('/api/login', { name, password: pass })).json()).token;
@@ -373,11 +375,11 @@ describe('the roster over HTTP', () => {
   afterAll(() => s.srv.close());
   afterEach(() => vi.restoreAllMocks());
 
-  it('serves an empty roster publicly, to every origin, never cached', async () => {
+  it('serves an empty roster publicly, to every origin, always revalidated', async () => {
     const r = await fetch(s.url('/api/roster'), { headers: { origin: 'https://rzdhop.github.io' } });
     expect(r.status).toBe(200);
     expect(r.headers.get('access-control-allow-origin')).toBe('*');
-    expect(r.headers.get('cache-control')).toBe('no-store');
+    expect(r.headers.get('cache-control')).toBe('no-cache');            // kept, and asked again each time: a 304 when it has not changed
     expect(r.headers.get('content-type')).toMatch(/application\/json/);
     expect(await r.json()).toEqual({ chars: {}, ads: [] });
   });
@@ -466,7 +468,7 @@ describe('the roster over HTTP', () => {
       ws.on('message', on);
     });
     await new Promise(ok => ws.once('open', ok));
-    ws.send(JSON.stringify({ t: 'hello', token: userToken }));
+    ws.send(JSON.stringify({ t: 'hello', protocol: 5, token: userToken }));
     await next(m => m.t === 'welcome');
     ws.send(JSON.stringify({ t: 'create' }));
     await next(m => m.t === 'room');
@@ -561,7 +563,11 @@ describe('the roster across a restart', () => {
       expect(castOf(CHARACTERS)[0]).toMatchObject({ stats: { speed: 1.4 }, cdMult: 0.5 });
       // a solo race is paid with the multipliers: 70 xp and 60 coins for a win, doubled and tripled
       const token = await s.register('Coureuse');
-      const paid = await (await fetch(s.url('/api/progress'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ rank: 0, field: 6, finished: true, time: 140 }) })).json();
+      // (its ticket at the start, then the race's time on the server's clock: D13)
+      const asked = (path, body) => fetch(s.url(path), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) }).then(r => r.json());
+      const { ticket } = await asked('/api/race/start', {});
+      skew = 150_000;
+      let paid; try { paid = await asked('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket }); } finally { skew = 0; }
       expect(paid.gained).toBe(140);
       expect(paid.coins - (paid.bonus.daily ? DAILY_COINS : 0) - paid.bonus.levelUpCoins).toBe(RACE_COINS[0] * 3);
       // an invalid setting is refused whole, and the settings in force stay
@@ -584,5 +590,25 @@ describe('the roster across a restart', () => {
       expect(s.store.kind).toBe('memory');
       expect(existsSync(join(process.cwd(), 'politikart-docs'))).toBe(false);
     } finally { await s.srv.close(); }
+  });
+});
+
+describe('the cast, served so that it is not downloaded twice', () => {
+  it('answers with an ETag, a 304 to whoever has it, and a compressed body to whoever takes one', async () => {
+    const store = openFileStore(null);
+    const api = rosterApi(store, { requireAdmin: async () => ({ id: 'admin' }), characters: structuredClone(CHARACTERS), base: structuredClone(BASE), log: { warn() {}, error() {} } });
+    await api.load();
+    const ask = headers => new Promise(done => {
+      const res = {
+        writeHead(status, head) { this.status = status; this.head = head; }, end(body) { done({ status: this.status, head: this.head, body }); },
+      };
+      api({ method: 'GET', headers }, res, '/api/roster');
+    });
+    const first = await ask({});
+    expect(first.status).toBe(200);
+    expect(first.head.etag).toMatch(/^".+"$/);
+    expect(first.head['cache-control']).toBe('no-cache');
+    expect((await ask({ 'if-none-match': first.head.etag })).status).toBe(304);
+    expect((await ask({ 'if-none-match': '"other"' })).status).toBe(200);
   });
 });

@@ -52,7 +52,7 @@ import { applyGodCommand } from '../../game/src/engine/godcmd.js';
 import { goalsCount } from '../../game/src/engine/goals.js';
 import { useItem } from '../../game/src/engine/items.js';
 import { getState, resetMachine } from '../../game/src/engine/machine.js';
-import { encodeKartPrivate, encodeSnapshot, markTeleports } from '../../game/src/engine/netstate.js';
+import { encodeKartPrivate, encodeSnapshot, markTeleports, thinSnapshot } from '../../game/src/engine/netstate.js';
 import { usePower } from '../../game/src/engine/powers.js';
 import { encodeVfx } from '../../game/src/engine/netstate.js';
 import { setVfxSink } from '../../game/src/engine/vfx.js';
@@ -72,7 +72,9 @@ const MAX_QUEUE = 16;            // controls kept while the clock holds, at most
 const MAX_RACE_TIME = Number(process.env.POLITIKART_MAX_RACE_S) || 12 * 60;
 const raceCap = () => MAX_RACE_TIME * Math.max(1, G.laps / CFG.laps);
 
-const { trackIdx, roster, cast = [], fast, hold = 10_000, idle = 10, seed = 0 } = workerData;
+const { trackIdx, roster, cast = [], fast, hold = 10_000, idle = 20, seed = 0 } = workerData;
+/** The share of a race the AI may drive for a driver before the driver counts as away for the whole of it. */
+const AWAY_SHARE = 0.35;
 const IDLE_TICKS = Math.round(idle * 60);   // quiet for this many race ticks, a driver is away
 const IDLE = Object.freeze({ throttle: false, brake: false, left: false, right: false, drift: false });
 
@@ -81,12 +83,16 @@ applyCast(cast, CHARACTERS);
 resetMachine('tracks');
 G.trackIdx = trackIdx;
 startField(roster.map(s => ({ def: CHARACTERS.find(c => c.id === s.charId), isAI: s.isAI, team: s.team, god: s.god === true })), { seed, decor: false });   // the server races, it never looks: no decor to build
+// No kart's mesh is posed here (wheels, lean, the pilot's hands): nobody looks, and nothing in the race reads it.
+G.framePose = true;
 
+const thin = {}; let whole = true;   // what the snapshots already sent hold, and whether the next one must be whole
 const humans = new Map();        // slot -> { c, item, power, usedItem, usedPower, ev, fx, seq, q, ack, n, live, afk, afkTicks, afkAtLine }
 /** Seat a human at grid slot `slot`: their controls drive that kart. */
 function seat(slot) {
   const h = { c: IDLE, item: 0, power: 0, usedItem: 0, usedPower: 0, ev: [], fx: [], seq: 0, q: [], ack: 0, n: 0, live: 0, afk: false, afkTicks: 0, afkAtLine: null };
   humans.set(slot, h);
+  whole = true;                    // their first snapshot must be whole (netstate.js thinSnapshot)
   G.karts[slot].ctrl = () => h.c;
 }
 roster.forEach((s, slot) => { if (!s.isAI) seat(slot); });
@@ -115,14 +121,26 @@ parentPort.on('message', m => {
     let pressed = false;
     if (Number.isSafeInteger(m.item) && m.item > h.item) { h.item = m.item; pressed = true; }
     if (Number.isSafeInteger(m.power) && m.power > h.power) { h.power = m.power; pressed = true; }
-    // a control held or a press is the driver driving: the idle clock starts again, and the AI gives the wheel back
-    if (pressed || ctrl.throttle || ctrl.brake || ctrl.left || ctrl.right || ctrl.drift) { h.live = tick; if (h.afk) wake(m.slot, h); }
+    // A control that CHANGES, or a press, is the driver driving: the idle clock starts again, and the AI gives the
+    // wheel back. A control merely held is not: touch mode holds the throttle by itself, so a phone left on a table
+    // (or a key under a weight) drove the whole race along the walls and was paid for it.
+    const was = h.seen;
+    const moved = !was || was.throttle !== ctrl.throttle || was.brake !== ctrl.brake || was.left !== ctrl.left || was.right !== ctrl.right || was.drift !== ctrl.drift;
+    h.seen = ctrl;
+    if (pressed || moved) { h.live = tick; if (h.afk) wake(m.slot, h); }
     if (!Number.isSafeInteger(m.seq)) { h.c = ctrl; return; }       // unnumbered (the tests' drivers): the latest controls drive
     if (m.seq <= h.seq) return;                                     // reordered or repeated
     // the message stands for every tick since the last one received (a frame's ticks share its controls)
     for (let s = Math.max(h.seq + 1, m.seq - MAX_AHEAD); s <= m.seq; s++) h.q.push({ seq: s, c: ctrl });
     if (h.q.length > MAX_QUEUE) h.q.splice(0, h.q.length - MAX_QUEUE);
     h.seq = m.seq;
+  } else if (m.t === 'away') {
+    const h = humans.get(m.slot), k = G.karts[m.slot];
+    if (h && k && !h.afk && !k.god && !k.finished) sleep(m.slot, h);
+  } else if (m.t === 'back') {
+    const h = humans.get(m.slot); if (!h) return;
+    h.live = tick; h.seen = null; if (h.afk) wake(m.slot, h);
+    whole = true;
   } else if (m.t === 'leave') {
     const k = G.karts[m.slot]; if (!k || !humans.has(m.slot)) return;
     humans.delete(m.slot); loading.delete(m.slot); k.ctrl = null; k.isAI = true; k.itemTimer = 1; k.god = false;
@@ -147,12 +165,12 @@ let tick = 0, running = true;
 /** The AI takes the wheel of a driver who went quiet; their kart stays theirs. */
 function sleep(slot, h) {
   const k = G.karts[slot];
-  h.afk = true; k.isAI = true; k.itemTimer = 1;
+  h.afk = true; k.isAI = true; k.away = true; k.itemTimer = 1;
   h.ev.push(['toast', 'PILOTE AUTOMATIQUE']);
 }
 /** The driver is back: their controls drive again from the next tick. */
 function wake(slot, h) {
-  h.afk = false; G.karts[slot].isAI = false;
+  h.afk = false; G.karts[slot].isAI = false; G.karts[slot].away = false;
 }
 const lastPos = [];               // where each kart was after the last tick, for markTeleports
 
@@ -195,7 +213,8 @@ function step() {
       per[slot] = { ev: h.ev, fx: h.fx, ...(h.afk ? { afk: 1 } : h.n ? { ack: h.ack, n: h.n } : {}), me: encodeKartPrivate(G.karts[slot]) };
       h.ev = []; h.fx = [];
     }
-    parentPort.postMessage({ t: 'snap', s: JSON.stringify(encodeSnapshot(G, tick)), per, fx: raceFx, vfx: raceVfx });
+    parentPort.postMessage({ t: 'snap', s: JSON.stringify(thinSnapshot(thin, encodeSnapshot(G, tick), whole)), per, fx: raceFx, vfx: raceVfx });
+    whole = false;
     raceFx = []; raceVfx = [];
   }
   if (raceOver() || G.time > raceCap()) { finish(); return false; }
@@ -205,7 +224,10 @@ function step() {
 function finish() {
   running = false;
   endRace();
-  const away = slot => { const h = humans.get(slot); return h ? { afk: h.afkAtLine ?? h.afk, afkS: Math.round(h.afkTicks / 60) } : { afk: false, afkS: 0 }; };
+  // Away: the AI held the wheel at the line, or for more than AWAY_SHARE of the race (waking for the last corner
+  // used to be enough to be paid for a race the AI drove).
+  const raced = Math.max(1, G.time * 60);
+  const away = slot => { const h = humans.get(slot); return h ? { afk: (h.afkAtLine ?? h.afk) || h.afkTicks > AWAY_SHARE * raced, afkS: Math.round(h.afkTicks / 60) } : { afk: false, afkS: 0 }; };
   const ranking = G.karts.map((k, slot) => ({
     ...away(slot),
     slot, name: roster[slot].name, charId: roster[slot].charId, team: k.team, isAI: roster[slot].isAI, god: roster[slot].god === true,
@@ -224,12 +246,20 @@ if (fast) {
   const burst = () => { for (let i = 0; i < 600 && running; i++) if (!step()) return; if (running) setImmediate(burst); };
   burst();
 } else {
-  let last = performance.now(), acc = 0;
-  const holdUntil = last + hold;
-  const timer = setInterval(() => {
+  // One wake-up per snapshot, its SNAP_EVERY steps run back to back just before the snapshot leaves. A step costs
+  // about 80 microseconds after another one and about 370 after the thread has slept: waking a cold thread, not
+  // simulating, was most of a race's CPU (measured: a race thread went from 37 to 28 ms of CPU a second). Nothing
+  // changes on the wire, and an input has up to one step longer to arrive before its tick is simulated.
+  const WAKE = SNAP_EVERY * STEP * 1000;
+  const holdUntil = performance.now() + hold;
+  let due = performance.now() + WAKE;                               // when the next snapshot's steps are due
+  const beat = () => {
+    if (!running) return;
     const now = performance.now();
-    if (loading.size && now < holdUntil) { last = now; return; }   // still loading: the clock stands still
-    acc += Math.min(0.25, (now - last) / 1000); last = now;
-    while (acc >= STEP && running) { acc -= STEP; if (!step()) { clearInterval(timer); return; } }
-  }, 4);
+    if (loading.size && now < holdUntil) { due = now + WAKE; setTimeout(beat, 16); return; }   // still loading: the clock stands still
+    if (now - due > 250) due = now;                                 // the thread stalled: that time is not replayed
+    while (now >= due && running) { for (let i = 0; i < SNAP_EVERY; i++) if (!step()) return; due += WAKE; }
+    if (running) setTimeout(beat, Math.max(0, due - performance.now()));
+  };
+  setTimeout(beat, WAKE);
 }

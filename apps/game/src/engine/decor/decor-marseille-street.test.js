@@ -207,7 +207,7 @@ describe('the shared street life', () => {
     const { animated, scene } = build(0, 'high');
     // the furniture's first flock: a pavement spot; a kart drives up to it
     const sit = instancedIn(scene), m = new THREE.Matrix4(), p = new THREE.Vector3(), sc = new THREE.Vector3(), q = new THREE.Quaternion();
-    const scaleOf = (mesh, i) => { mesh.getMatrixAt(i, m); m.decompose(p, q, sc); return sc.x; };
+    const scaleOf = (mesh, i) => { mesh.getMatrixAt(i, m); return sc.setFromMatrixScale(m).x; };
     const zeroes = () => sit.reduce((t, mesh) => { let n = 0; for (let i = 0; i < mesh.count; i++) if (scaleOf(mesh, i) < 1e-6) n++; return t + n; }, 0);
     MOTION.on = true;
     const hidden = zeroes();                              // the flying copies, shrunk while the birds sit

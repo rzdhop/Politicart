@@ -22,17 +22,18 @@
 // contract.** Each function assumes what the previous one left in G.
 import { sfxFor } from './audio.js';
 import { aiInput } from './ai.js';
-import { ITEMS, rollItem } from './data.js';
+import { ITEMS, rollItem, difficultyOf } from './data.js';
 import { hintFor, say } from './events.js';
 import { readInput } from './input.js';
 import { landItem, stunKart } from './items.js';
 import { COIN_SPEED } from './coins.js';
 import { checkGoals, tally } from './goals.js';
 import { updateSection } from './sections.js';
-import { G, hazardRoad } from './state.js';
+import { G, hazardRoad, DRIFT } from './state.js';
 import { isFoe } from './teams.js';
-import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle } from './util.js';
+import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle, slow } from './util.js';
 import { spawnVfx } from './vfx.js';
+import { WET_SLIDE, WET_TURN } from './weather.js';
 
 // ---------- Progress & ranking ----------
 export function updateProgress(k) {
@@ -51,18 +52,36 @@ export function updateProgress(k) {
   } else if (prev < N * 0.2 && best > N * 0.8) k.lap--;
   k.progress = k.lap + best / N;
 }
+/** How much faster an AI kart drives per metre it trails the leading human (and slower per metre it leads): 10 % at 1 km. */
+export const BAND_PER_M = 1e-4;
 export function updateRanks() {
   const sorted = [...G.karts].sort((a, b) => (a.finished && b.finished) ? a.finishTime - b.finishTime : (a.finished ? -1 : b.finished ? 1 : b.progress - a.progress));
   sorted.forEach((k, i) => { k.rank = i; });
   // Rubber-banding is measured against the leading human: the only one in solo play.
   const lead = G.karts.reduce((m, o) => (o.isAI ? m : Math.max(m, o.progress)), -Infinity);
-  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : lead - k.progress; k.aiSpeedMul = clamp(1 + gap * 0.55, 0.84, 1.14) + k.skill; }
+  // A kart the AI drives for a driver who went quiet (`away`) gets no help: it used to finish ahead of players who drove.
+  // The gap is in metres of road (it was in laps: the same gap pulled harder on a short circuit), and the level
+  // sets how far the band stretches and how fast the AI is to begin with (data.js DIFFICULTY).
+  const D = difficultyOf(G.difficulty), length = G.trackLength || 0;
+  for (const k of G.karts) if (k.isAI) { const gap = lead === -Infinity ? 0 : (lead - k.progress) * length; k.aiSpeedMul = clamp(1 + gap * BAND_PER_M, D.band[0], k.away ? 1 : D.band[1]) + k.skill + (k.away ? 0 : D.ai); }
 }
 
 // ---------- A human finishes ----------
-// The arrival toast goes to that driver. The results timer is armed once
-// every human has finished -- in solo play, the moment the player does.
-function onHumanFinish(k) { if (G.karts.every(o => o.isAI || o.finished || o.god)) G.resultsAt = G.time + 5; say(k, 'ARRIVÉE ! ' + ordinal(k.rank + 1)); sfxFor(k, 'finish'); }
+// The arrival toast goes to that driver. The results come 5 s after the last
+// human has finished -- in solo play, the moment the player does -- and at
+// most FINISH_WAIT seconds after the first one: the others are told how long
+// they have, and whoever is still out there then is ranked where they are.
+// Without that limit one player who never finished held the room, and a race
+// thread of the server, until the race's twelve-minute cap.
+export const FINISH_WAIT = 40;
+export { DRIFT };
+function onHumanFinish(k) {
+  const all = G.karts.every(o => o.isAI || o.finished || o.god);
+  const first = G.resultsAt === Infinity;
+  G.resultsAt = Math.min(G.resultsAt, G.time + (all ? 5 : FINISH_WAIT));
+  say(k, 'ARRIVÉE ! ' + ordinal(k.rank + 1)); sfxFor(k, 'finish');
+  if (first && !all) for (const o of G.karts) if (!o.isAI && !o.god && !o.finished) say(o, k.def.name.toUpperCase() + ' A FINI — ' + FINISH_WAIT + ' S POUR ARRIVER');
+}
 
 // ---------- Kart physics ----------
 export function updateKart(k, dt) {
@@ -71,7 +90,8 @@ export function updateKart(k, dt) {
   if (k.boost > 0) maxSpeed *= k.boostPower;
   if (k.invincible > 0) maxSpeed *= 1.2;
   if (k.fly > 0) maxSpeed *= 1.5;
-  if (k.slowed > 0) maxSpeed *= 0.55;
+  if (k.slowed > 0) maxSpeed *= k.slowMul;
+  if (k.draft > 0) maxSpeed *= 1 + DRAFT.gain * k.draft;                              // in another kart's wake (updateDraft)
   if (k.rabot > 0) maxSpeed *= 0.85;                                                   // coup de rabot: -15 %
   if (k.isAI || k.finished) maxSpeed *= k.aiSpeedMul;
   maxSpeed *= 1 + COIN_SPEED * (k.coins || 0);                                     // every politicoin carried: +0.8 % top speed (coins.js)
@@ -89,7 +109,11 @@ export function updateKart(k, dt) {
   else if (k.isAI || k.finished) inp = aiInput(k, dt, lateral);
   else { const i = k.ctrl ? k.ctrl() : readInput(); inp = { throttle: i.throttle ? 1 : 0, brake: i.brake ? 1 : 0, steer: (i.right ? 1 : 0) - (i.left ? 1 : 0), drift: i.drift }; }
   k.driving = inp.throttle > 0 || inp.brake > 0;                                     // is the driver asking the kart to move? (recoverStuck)
-  if (G.state === 'countdown') { inp.throttle = 0; inp.brake = 0; inp.drift = false; }
+  if (G.state === 'countdown') {
+    // the rocket start (launch): when the throttle went down, as seconds left on the countdown; letting go forgets it
+    if (!k.isAI) k.revAt = inp.throttle > 0 ? (k.revAt > 0 ? k.revAt : Math.max(G.countdown, 1e-3)) : 0;
+    inp.throttle = 0; inp.brake = 0; inp.drift = false;
+  }
   if (k.fly > 0) inp.throttle = 1;
   if (k.confused > 0 && !k.isAI) inp.steer = -inp.steer;                           // éléments de langage: inverted controls
   // the ground: the road's height and camber under the kart (DEC-050), or the plank of a ramp; leaving a ramp's end launches the kart,
@@ -111,7 +135,10 @@ export function updateKart(k, dt) {
     else k.speed = Math.max(k.speed - REVERSE * dt, -baseMax * 0.35);
   }
   else k.speed *= Math.exp(-dt * 0.9);
-  if (!k.air && k.fly <= 0) k.speed -= s.slope * SLOPE_PULL * dt;                        // a climb drags, a descent gives
+  // A climb drags, a descent gives -- along the way the kart FACES: `slope` is the road's, in the lap's direction, so a
+  // kart turned round on a climb is pulled forward (it faces downhill), not pushed up the hill as it was. A kart left
+  // alone under walking pace stays where it is: with no rest at all, a parked kart rolled at a metre a second.
+  if (!k.air && k.fly <= 0 && (inp.throttle > 0 || inp.brake > 0 || Math.abs(k.speed) > REST_SPEED)) k.speed -= s.slope * (Math.sin(k.heading) * s.tx + Math.cos(k.heading) * s.tz) * SLOPE_PULL * dt;
   if (k.speed > maxSpeed) k.speed = lerp(k.speed, maxSpeed, 1 - Math.exp(-dt * 2.5));
   if (k.stun > 0) k.speed *= Math.exp(-dt * STUN_DRAG);
 
@@ -122,19 +149,20 @@ export function updateKart(k, dt) {
   if (k.drift.active) {
     if (!inp.drift || k.speed < baseMax * 0.25 || k.stun > 0) {
       const c = k.drift.charge;
-      if (c > 2.0) { k.boost = Math.max(k.boost, 1.1); k.boostPower = 1.45; sfxFor(k, 'boost'); say(k, 'SUPER MINI-TURBO'); tally(k, 'turbos'); }
-      else if (c > 1.0) { k.boost = Math.max(k.boost, 0.55); k.boostPower = 1.3; sfxFor(k, 'boost'); }
+      if (c > DRIFT.super) { k.boost = Math.max(k.boost, 1.1); k.boostPower = 1.45; sfxFor(k, 'boost'); say(k, 'SUPER MINI-TURBO'); tally(k, 'turbos'); }
+      else if (c > DRIFT.mini) { k.boost = Math.max(k.boost, 0.55); k.boostPower = 1.3; sfxFor(k, 'boost'); }
       k.drift.active = false; k.drift.charge = 0;
-    } else { if (!(k.wallT > 0)) k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * 1.15 + k.steer * 0.55) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
+    } else { if (!(k.wallT > 0)) k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * DRIFT.turn + k.steer * DRIFT.steer) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
   }
   // A stunned kart spins on the spot, then straightens up along the road for
   // its last 0.4 s, so it never comes out of a spin facing the wrong way.
   if (k.stun > 0) { if (k.stun > 0.4) turnRate = 11; else { turnRate = 0; k.heading += wrapAngle(Math.atan2(s.tx, s.tz) - k.heading) * (1 - Math.exp(-dt * 14)); } }
   if (k.air) turnRate *= 0.45;
+  else if (G.wet > 0 && k.stun <= 0) turnRate *= 1 - WET_TURN * G.wet;   /* a wet road grips a little less (weather.js) */
   if (k.slip > 0 && k.stun <= 0) { turnRate *= 0.3; k.heading += Math.sin(G.time * 13) * 0.7 * dt; k.speed *= Math.exp(-dt * 0.6); }
   k.heading -= turnRate * dt;
 
-  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * 0.35;
+  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * DRIFT.slip * (1 + WET_SLIDE * G.wet);
   k.pos.x += Math.sin(moveDir) * k.speed * dt; k.pos.z += Math.cos(moveDir) * k.speed * dt;
   // knock-back from a kart-on-kart contact: a sideways shove that dies out in a fraction of a second
   if (k.kx || k.kz) { k.pos.x += k.kx * dt; k.pos.z += k.kz * dt; const f = Math.exp(-dt * 7); k.kx *= f; k.kz *= f; if (Math.abs(k.kx) + Math.abs(k.kz) < 0.05) { k.kx = 0; k.kz = 0; } }
@@ -147,16 +175,21 @@ export function updateKart(k, dt) {
     const over = Math.abs(lateral) - limit; const sg = Math.sign(lateral);
     k.pos.x -= sg * over * s.sx; k.pos.z -= sg * over * s.sz;
     const th = Math.atan2(s.tx, s.tz);
-    const ang = Math.min(Math.abs(wrapAngle(moveDir - th)), Math.PI / 2);          // approach angle against the wall
+    // Backing up, the kart travels opposite to its heading and is turned along the wall the way it faces, not swung
+    // round to the lap's direction; and the wall costs it speed as it does going forward (it used to keep its full
+    // reverse speed pressed against a wall, the speedometer reading 47 km/h standing still).
+    const back = k.speed < 0;
+    const ang = Math.min(Math.abs(wrapAngle(moveDir + (back ? Math.PI : 0) - th)), Math.PI / 2);   // approach angle against the wall
     const into = Math.sin(ang);                                                    // the share of the speed that goes into the wall: 0 along it, 1 head-on
-    if (k.speed > 8 && k.fly <= 0) {
+    if (Math.abs(k.speed) > 8 && k.fly <= 0) {
       // the impact, once per contact, by that share: a scrape keeps its speed, a head-on crash loses most of it;
       // then a rub for as long as the kart keeps touching, harder the more it leans in
       if (!(k.wallT > 0)) { k.speed *= 1 - WALL_IMPACT * into; if (into > 0.3) sfxFor(k, 'bump'); }
       else k.speed *= Math.exp(-dt * (WALL_RUB + WALL_LEAN * into));
     }
     k.wallT = WALL_CONTACT;
-    k.heading += wrapAngle(th - k.heading) * (1 - Math.exp(-dt * (WALL_TURN + WALL_TURN * into)));   // turned along the wall, quicker the more head-on
+    const along = back && Math.abs(wrapAngle(th + Math.PI - k.heading)) < Math.abs(wrapAngle(th - k.heading)) ? th + Math.PI : th;
+    k.heading += wrapAngle(along - k.heading) * (1 - Math.exp(-dt * (WALL_TURN + WALL_TURN * into)));   // turned along the wall, quicker the more head-on
     // no mini-turbo is charged against a wall: the charge is lost on contact and held at zero while it lasts; a hard hit ends the drift
     k.drift.charge = 0;
     if (k.drift.active && into > 0.45) k.drift.active = false;
@@ -169,7 +202,7 @@ export function updateKart(k, dt) {
   if (!k.air && !onRamp && k.fly <= 0) {
     if (k.pitGrace <= 0) for (const p of G.pits) { const rel = (k.idx - p.i0 + G.N) % G.N; if (rel < p.len && Math.abs(lateral) < hw) { k.pitGrace = 2;
       if (p.kind === 'water') { k.speed *= 0.3; if (stunKart(k, 0.8)) say(k, 'PLOUF !'); }
-      else if (p.kind === 'works') { k.slowed = Math.max(k.slowed, 2.2); k.speed *= 0.6; { say(k, 'ZONE DE TRAVAUX !'); sfxFor(k, 'bump'); } }
+      else if (p.kind === 'works') { slow(k, 2.2); k.speed *= 0.6; { say(k, 'ZONE DE TRAVAUX !'); sfxFor(k, 'bump'); } }
       else if (p.kind === 'manif') { if (stunKart(k, 1.0)) say(k, 'PRIS DANS LA MANIF !'); } break; } }
     if (k.padGrace <= 0) for (const p of G.pads) { const rel = (k.idx - p.i0 + G.N) % G.N; if (rel < p.len && Math.abs(lateral) < hw) { k.padGrace = 2; k.boost = Math.max(k.boost, 0.9); k.boostPower = 1.5; sfxFor(k, 'boost'); tally(k, 'pads'); break; } }
   }
@@ -177,7 +210,7 @@ export function updateKart(k, dt) {
   const spun = k.stun > 0;
   k.slip = Math.max(0, k.slip - dt); k.confused = Math.max(0, k.confused - dt); k.pitGrace = Math.max(0, k.pitGrace - dt); k.padGrace = Math.max(0, k.padGrace - dt); k.phantom = Math.max(0, k.phantom - dt);
   k.boost = Math.max(0, k.boost - dt); k.stun = Math.max(0, k.stun - dt); k.invincible = Math.max(0, k.invincible - dt); k.hazardGrace = Math.max(0, k.hazardGrace - dt);
-  k.slowed = Math.max(0, k.slowed - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
+  k.slowed = Math.max(0, k.slowed - dt); k.spared = Math.max(0, k.spared - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
   k.bump = Math.max(0, (k.bump || 0) - dt); k.bumpCd = Math.max(0, (k.bumpCd || 0) - dt);
   k.shield = Math.max(0, (k.shield || 0) - dt); k.rabot = Math.max(0, (k.rabot || 0) - dt); k.capped = Math.max(0, (k.capped || 0) - dt);
   k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt); k.solidCd = Math.max(0, (k.solidCd || 0) - dt); k.wallT = Math.max(0, (k.wallT || 0) - dt);
@@ -221,8 +254,8 @@ export function updateKartVisual(k, dt, sf) {
   m.position.set(k.pos.x, k.y + flyY + hop, k.pos.z); m.rotation.y = k.heading; m.rotation.z = k.steer * 0.06 * sf + (k.air && k.trick ? Math.sin(G.time * 12) * 0.5 : 0) + Math.sin(bump * Math.PI * 4) * 0.18 * bump * (k.bumpSide || 1) - (k.air ? 0 : (G.samples[k.idx]?.bank || 0));
   m.rotation.x = k.rampSlope ? -k.rampSlope : k.air ? -clamp(k.vy * 0.035, -0.45, 0.45) : k.fly > 0 ? -0.12 : 0;
   const u = m.userData; u.wheels.forEach((w, i) => { w.rotation.x += k.speed * dt / 0.45; if (i < 2) w.rotation.y = -k.steer * 0.45; });
-  const sparkOn = k.drift.active && k.drift.charge > 0.35;
-  u.sparks.forEach(sp => { sp.visible = sparkOn; sp.material.color.setHex(k.drift.charge > 2 ? 0xff7a1a : k.drift.charge > 1 ? 0xffd34d : 0x7cc4ff); sp.scale.setScalar(0.7 + Math.random() * 0.8); });
+  const sparkOn = k.drift.active && k.drift.charge > DRIFT.sparks;
+  u.sparks.forEach(sp => { sp.visible = sparkOn; sp.material.color.setHex(k.drift.charge > DRIFT.super ? 0xff7a1a : k.drift.charge > DRIFT.mini ? 0xffd34d : 0x7cc4ff); sp.scale.setScalar(0.7 + Math.random() * 0.8); });
   u.ring.visible = k.invincible > 0; if (u.ring.visible) u.ring.rotation.z += dt * 4;
   if (u.shield) { u.shield.visible = k.shield > 0; if (u.shield.visible) { u.shield.rotation.z -= dt * 3; u.shield.position.y = 1.1 + Math.sin(G.time * 4) * 0.15; } }
   u.rotor.visible = k.fly > 0; if (u.rotor.visible) u.blades.forEach(b => { b.rotation.y += dt * 40; });
@@ -234,13 +267,56 @@ export function updateKartVisual(k, dt, sf) {
   if (u.trail) u.trail.update(k, dt);
 }
 
+// ---------- Slipstream and rocket start (owner decision D9) ----------
+/**
+ * The slipstream: a kart that stays `min` to `max` metres behind another,
+ * within `side` metres of its line and going the same way, fills its
+ * `draft` in `fill` seconds and gains up to `gain` of top speed; out of the
+ * wake it empties in `fade` seconds. A reason to race in a pack and to
+ * choose when to pull out.
+ */
+export const DRAFT = Object.freeze({ min: 3, max: 22, side: 2.4, fill: 0.9, fade: 0.5, gain: 0.07, speed: 18 });
+/** Fill or empty every kart's `draft` for this step. One pass over the pairs, after the contacts. */
+export function updateDraft(dt) {
+  for (const k of G.karts) {
+    let towed = false;
+    if (!k.finished && !k.god && !(k.stun > 0) && !k.air && !(k.fly > 0) && k.speed > DRAFT.speed) {
+      const fx = Math.sin(k.heading), fz = Math.cos(k.heading);
+      for (const o of G.karts) {
+        if (o === k || o.speed < DRAFT.speed || o.fly > 0) continue;
+        const dx = o.pos.x - k.pos.x, dz = o.pos.z - k.pos.z, ahead = dx * fx + dz * fz;
+        if (ahead < DRAFT.min || ahead > DRAFT.max || Math.abs(dx * fz - dz * fx) > DRAFT.side) continue;
+        if (Math.sin(o.heading) * fx + Math.cos(o.heading) * fz < 0.8) continue;          // crossing, not leading
+        towed = true; break;
+      }
+    }
+    k.draft = towed ? Math.min(1, k.draft + dt / DRAFT.fill) : Math.max(0, k.draft - dt / DRAFT.fade);
+    if (k.draft >= 1 && !k.drafted) { k.drafted = true; sfxFor(k, 'swoosh'); say(k, 'ASPIRATION !'); }
+    else if (k.draft <= 0) k.drafted = false;
+  }
+}
+/**
+ * The rocket start: the throttle pressed during the countdown's « 1 » (its
+ * last `window` seconds) and held to the start is a boost. Held from
+ * earlier, as every beginner does, it is an ordinary start and the hint says
+ * how. An AI kart gets one by its level's odds (data.js DIFFICULTY.rocket).
+ */
+export const ROCKET = Object.freeze({ window: 1.0, boost: 1.0, power: 1.4 });
+/** The race just started: give kart k its rocket start if it earned one. */
+export function launch(k) {
+  const canon = k.isAI ? Math.random() < difficultyOf(G.difficulty).rocket : k.revAt > 0 && k.revAt <= ROCKET.window;
+  if (canon) { k.boost = Math.max(k.boost, ROCKET.boost); k.boostPower = ROCKET.power; sfxFor(k, 'boost'); say(k, 'DÉPART CANON !'); }
+  else if (!k.isAI && !k.god) hintFor(k, 'Départ canon : accélérez quand le « 1 » s’affiche, pas avant (au tactile : tenez le frein, lâchez-le au « 1 »).');
+  k.revAt = 0;
+}
+
 // ---------- Less frustration (DEC-063) ----------
 /** How fast a spinning kart loses its speed (1/s): it keeps about a sixth of it over a full spin, not nothing. */
 export const STUN_DRAG = 1.6;
 /** The boost a kart gets as its spin ends (seconds, power): it is back in the race at once. */
 export const RECOVER_BOOST = 0.6, RECOVER_POWER = 1.35;
 /** How long after a spin no hit can stun the kart again: no stun-lock. */
-export const HIT_GRACE = 1.0;
+export const HIT_GRACE = 1.6;
 /** The top-speed help a human gets by place, from the leader down (6 karts); the field's size stretches it. */
 export const CATCH_UP = Object.freeze([1, 1, 1.02, 1.035, 1.05, 1.07]);
 
@@ -298,7 +374,7 @@ export function recoverStuck(dt) {
   for (const k of G.karts) {
     if (k.finished || k.god || k.stun > 0 || k.fly > 0 || k.air) continue;        // not counted, not forgotten either
     if (!k.isAI && !k.driving) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
-    if (k.stuckAt === undefined || Math.abs(k.progress - k.stuckAt) * G.N * ds > STUCK_DIST) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
+    if (!(Math.abs(k.progress - k.stuckAt) * G.N * ds <= STUCK_DIST)) /* moved on, or never measured yet: stuckAt starts as NaN */ { k.stuckT = 0; k.stuckAt = k.progress; continue; }
     k.stuckT = (k.stuckT || 0) + dt;
     if (k.stuckT >= STUCK_TIME) { unstick(k); k.stuckT = 0; k.stuckAt = k.progress; }
   }
@@ -331,6 +407,8 @@ function unstick(k) {
 export const CREST_SPEED = 22, CREST_DROP = 0.10;
 /** How much a slope pulls on the speed: m/s² per unit of slope. */
 export const SLOPE_PULL = 14;
+/** Under this speed (m/s) with no pedal down, a slope no longer moves the kart: it is parked. */
+export const REST_SPEED = 2;
 
 // ---------- The god kart ----------
 /** How long a god waits for its next item once it has used one, in seconds. */

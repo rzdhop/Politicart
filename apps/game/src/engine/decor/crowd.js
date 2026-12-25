@@ -15,7 +15,7 @@
 // no matrix is recomposed. The figure's three copies are found by their
 // world spot (life.js spotKey), and move together. Headless the crowd stands
 // still (life.js moving()).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cyl, mat, sph, tag } from '../primitives.js';
 import { G, getPoly } from '../state.js';

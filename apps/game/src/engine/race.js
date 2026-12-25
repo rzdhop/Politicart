@@ -14,12 +14,13 @@
 // (countdown or race), drains the events, renders the payload and then asks
 // renderRace() to draw the scene. While paused or on the results it still
 // calls renderRace() so the scene stays on screen, but not stepRace.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { initAmbient, updateAmbient } from './ambient.js';
 import { sfx } from './audio.js';
-import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone } from './climate.js';
-import { CHARACTERS, TRACKS } from './data.js';
+import { weatherAt } from './weather.js';
+import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone, updateWeather } from './climate.js';
+import { CHARACTERS, TRACKS, difficultyOf } from './data.js';
 import { updateCyclists } from './cyclists.js';
 import { hintFor, say, setHint } from './events.js';
 import { line } from './lines.js';
@@ -36,7 +37,7 @@ import { defaultStyle } from './kartstyle.js';
 import { transition } from './machine.js';
 import { buildMinimapBase, drawMinimap } from './minimap.js';
 import { framePayload } from './payload.js';
-import { kartCollisions, recoverStuck, updateKart, updateKartVisual, updateRanks } from './physics.js';
+import { kartCollisions, launch, recoverStuck, updateDraft, updateKart, updateKartVisual, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
@@ -44,7 +45,7 @@ import { CFG, G, SHADOWS, STEP, takeSteps } from './state.js';
 import { buildTrackPhases, DECOR_WAIT, decorNotLoaded, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
-import { clamp, lerp, rand, wrapAngle } from './util.js';
+import { clamp, doubles, lerp, rand, wrapAngle } from './util.js';
 
 // ---------- Kart entities ----------
 function makeKart(def, isAI, style) {
@@ -60,18 +61,22 @@ function makeKart(def, isAI, style) {
   // trail, that follows the kart's mesh each sim step. Never a part of the kart (its hashes are pinned, kart.test.js).
   if (G.climate?.lampsOn) {
     const cone = headlightCone(); mesh.userData.headlights = cone; G.scene.add(cone);
-    G.animated.push(() => { cone.position.copy(mesh.position); cone.rotation.y = mesh.rotation.y; cone.visible = mesh.visible; });
+    G.animated.push(() => { cone.position.copy(mesh.position); cone.rotation.y = mesh.rotation.y; cone.visible = mesh.visible && (G.weather?.night ?? 1) > 0.004; });   // lit only while it is dark (climate.js updateWeather)
   }
-  return {
-    def, style, stats: def.stats, isAI, mesh, pos: { x: 0, z: 0 }, heading: 0, speed: 0,
-    drift: { active: false, dir: 0, charge: 0 }, boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, fly: 0, relance: 0, relanceTimer: 0,
+  // Every field a race ever writes is declared here, in one order, and every number is a floating-point field
+  // from the start (util.js doubles): a kart that gains a key or changes a field's kind mid-race costs a recompilation.
+  const kart = {
+    def, style, stats: def.stats, isAI, mesh, pos: doubles({ x: 0, z: 0 }), heading: 0, speed: 0,
+    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, slowMul: 0.55, spared: 0, draft: 0, drafted: false, revAt: 0, fly: 0, relance: 0, relanceTimer: 0,
     item: null, itemRolling: 0, pendingItem: null, itemTimer: 0, powerCd: 8 + rand(0, 6), powerUses: 0,
     y: 0, vy: 0, air: false, trick: false, rampPrev: null, slip: 0, confused: 0, pitGrace: 0, padGrace: 0, steer: 0, phantom: 0,
     kx: 0, kz: 0, bump: 0, bumpCd: 0, bumpPower: 1, bumpSide: 1, shield: 0, rabot: 0, capped: 0,
     idx: 0, lap: 0, progress: 0, rank: 0, finished: false, finishTime: 0,
     itemUses: 0, hitGrace: 0, coins: 0, pickups: 0, tally: freshTally(), goalsDone: 0, section: 0, sectionAt: 0,
     team: null, god: false, lane: isAI ? rand(-6, 6) : 0, laneTimer: rand(2, 6), aiSpeedMul: 1, skill: rand(-0.03, 0.03), hazardGrace: 0, lapStart: 0, bestLap: Infinity, maxLap: 0,
+    offroad: false, driving: false, solidCd: 0, wallT: 0, rampSlope: 0, stuckT: 0, stuckAt: NaN, windup: 0, windupKind: null, tp: 0, away: false,
   };
+  return doubles(kart);
 }
 
 /**
@@ -81,9 +86,13 @@ function makeKart(def, isAI, style) {
  * race's seed here (DEC-049), or takes the one the pre-build drew for this
  * circuit (prebuild.js, DEC-055); tests pass one.
  */
-export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed() } = {}) {
+export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed(), difficulty = G.pickedDifficulty } = {}) {
   const others = CHARACTERS.filter((c, i) => i !== G.charIdx).sort(() => Math.random() - 0.5).slice(0, CFG.numAI);
-  startField([...others.map(def => ({ def, isAI: true })), { def: CHARACTERS[G.charIdx], isAI: false, local: true, style: myStyle(CHARACTERS[G.charIdx]) }], { seed });
+  const slots = others.map(def => ({ def, isAI: true }));
+  // The grid's last slot is its front row (startField): the player used to start there, with nobody to pass.
+  // The level says where they start now (data.js DIFFICULTY.grid, 1 the front row).
+  slots.splice(Math.max(0, slots.length + 1 - difficultyOf(difficulty).grid), 0, { def: CHARACTERS[G.charIdx], isAI: false, local: true, style: myStyle(CHARACTERS[G.charIdx]) });
+  startField(slots, { seed, difficulty });
 }
 
 /**
@@ -98,10 +107,12 @@ export function startRace({ seed = prebuiltSeed(G.trackIdx) ?? newSeed() } = {})
  * also part of the key a circuit built ahead must match (prebuild.js,
  * DEC-055): solo play takes the pre-build's own seed (startRace).
  * `decor: false` builds the circuit without what is only ever seen (the game
- * server). In the browser (STREAM.on) the race starts once the circuit is
+ * server). `difficulty` is the solo level (data.js DIFFICULTY); a team race
+ * leaves it at 'normal'. In the browser (STREAM.on) the race starts once the circuit is
  * playable and the rest of the decor is built in its frames.
  */
-export function startField(slots, { seed = 0, decor = true } = {}) {
+export function startField(slots, { seed = 0, decor = true, difficulty = 'normal' } = {}) {
+  G.difficulty = difficultyOf(difficulty).id;
   if (G.scene) {
     // the karts of the race before: their trails' materials and their pilots' own (the geometries go with the scene)
     for (const k of G.karts) { k.mesh.userData.trail?.dispose(); const d = k.mesh.userData.driver; if (d && d.userData.lod) disposePilot(d); }
@@ -111,7 +122,7 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
   // DEC-055: the circuit built ahead while the player chose (prebuild.js), when it is this one at this detail and seed; else built below as before.
   const pre = takePrebuilt({ trackIdx: G.trackIdx, seed });
   const scene = pre ? pre.scene : new THREE.Scene();
-  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = [];
+  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.nightMats = []; G.hazeMats = []; G.nightVis = []; G.weather = null; G.wet = 0;
   G.entitySeq = 0;   // before the track: its static obstacles take the first ids, the same on every side
   let rest = pre ? pre.gen : null;   // what a streamed race still has to build
   if (pre) applyPrebuilt(pre);
@@ -296,6 +307,7 @@ export function stepRace(dt) {
  * and the networked race, whose karts come from snapshots (netrace.js).
  */
 export function viewStep(dt) {
+  updateWeather(G.time);   // the sky of this instant of the race (weather.js): the same for every player, from the seed and the clock
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
   updateAmbient(dt);   // the GPU particles: one clock uniform, and the celebration when the followed kart finishes
   updateCamera(dt);
@@ -339,12 +351,14 @@ export function animateCrowd() {
 export function simStep(dt) {
   if (G.state === 'countdown') {
     const before = Math.ceil(G.countdown); G.countdown -= dt; const after = Math.ceil(G.countdown);
-    if (G.countdown <= 0) { transition('race'); sfx('go'); G.karts.forEach(k => { k.lapStart = 0; }); }
+    if (G.countdown <= 0) { transition('race'); sfx('go'); G.karts.forEach(k => { k.lapStart = 0; launch(k); }); }
     else if (before !== after) sfx('count');
   } else G.time += dt;
+  // the road's wetness at this instant, from the race's weather: the same number on the server and on every client
+  G.wet = G.layout?.weather?.needs.rain ? weatherAt(G.layout.weather, G.time).wet : 0;
 
   for (const k of G.karts) updateKart(k, dt);
-  kartCollisions(); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
+  kartCollisions(); updateDraft(dt); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
   for (const f of [...G.animated]) f(dt);
   for (const c of G.crossings) { c.t += dt; placeCrossing(c);
     for (const k of G.karts) { if (k.hazardGrace > 0 || k.fly > 0 || k.y - c.s.y > 1.2) continue; const d = (k.pos.x - c.mesh.position.x) ** 2 + (k.pos.z - c.mesh.position.z) ** 2; if (d < 10) { k.hazardGrace = 1.5; k.speed *= 0.3; if (stunKart(k, 1.3)) say(k, line('hazard.cortege.hit')); } } }
@@ -366,8 +380,8 @@ const SKYLINE = 0.03;
 /** A decor piece's reach, measured once: its centre as an offset from its own origin (so a piece that moves is followed), its radius, its top. */
 function reachOf(o) {
   const e = o.matrixWorld.elements;
-  if (o.isInstancedMesh) { const s = o.geometry.boundingSphere; return { x: s.center.x - e[12], y: s.center.y - e[13], z: s.center.z - e[14], r: s.radius, top: o.userData.top - e[13], hidden: false }; }
-  BOX.setFromObject(o); BOX.getCenter(CENTRE); BOX.getSize(SIZE);
+  if (o.isInstancedMesh) { const s = o.boundingSphere; return { x: s.center.x - e[12], y: s.center.y - e[13], z: s.center.z - e[14], r: s.radius, top: o.userData.top - e[13], hidden: false }; }
+  BOX.setFromObject(o, true); BOX.getCenter(CENTRE); BOX.getSize(SIZE);
   return { x: CENTRE.x - e[12], y: CENTRE.y - e[13], z: CENTRE.z - e[14], r: SIZE.length() / 2, top: BOX.max.y - e[13], hidden: false };
 }
 /**

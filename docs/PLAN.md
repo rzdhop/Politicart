@@ -49,6 +49,28 @@ Chaque décision donne l'option recommandée et ce que coûte un refus.
 | D14 | **Direction artistique des circuits** | Un climat signature par circuit avec la nuit comme identité de marque sur les cinq, et faire passer le tracé par le monument de chaque circuit (ce qui touche aussi le dessin des virages de D7) [R15]. | Les circuits restent indiscernables depuis le siège du pilote ; la palette nocturne n'existe que dans les menus et dans trois courses sur neuf de deux circuits [R15]. |
 | D15 | **Base de données en cas de migration (liée à D3)** | Garder Neon comme base de référence au début (elle survit à une panne de la machine), Postgres local seulement pour l'analytique et les enregistrements de course ; passer au Postgres local plus tard, une fois les sauvegardes hors site testées [R14]. Le rapport 02 recommande l'inverse (voir § 5.4). | Sans décision, la migration bloque sur ce point. |
 
+### 1.2 bis Réponses du propriétaire (25 décembre 2026)
+
+Contexte donné par le propriétaire : le serveur cible (CPU seul, 24 Go) héberge aussi tous ses autres projets. Le but est de faire jouer beaucoup de monde en même temps en laissant le plus de ressources possible aux autres projets.
+
+| N° | Réponse | Portée retenue |
+|---|---|---|
+| D1 | Oui | Montée r128 → r188 maintenant, sans attendre le test sur téléphone |
+| D2, D4 | Sans objet | Le jeu quitte Render ; Cloudflare sera devant le serveur personnel |
+| D3 | Serveur personnel | Exposé par Cloudflare ; migration après le reste |
+| D5 | Service worker désactivé | — |
+| D6 | Le propriétaire règle lui-même dans l'Atelier | — |
+| D7 | Oui | Premier temps maintenant (dérapage adouci) ; redessin des virages plus tard ; un seul long tour |
+| D8 | Oui | Toute la liste |
+| D9 | Oui | Tout ; la difficulté compte le plus : pouvoir finir 2ᵉ ou 3ᵉ et monter de niveau pour viser la 1ʳᵉ place |
+| D10 | Oui | — |
+| D11 | Oui | Plancher de pièces et compteur de garantie ; traînées en vente directe. À régler avant la mise en production. À venir : publicités récompensées (politicoins, Politibox, un personnage contre 10 publicités) sous forme de petites quêtes |
+| D12 | a, b, c, d | Les quatre, reconnexion comprise |
+| D13 | Oui | Tickets de course solo |
+| D14 | Oui, et plus large que la recommandation | « Le point le plus important. » Météo tirée au hasard et qui peut changer pendant une même course ; beaucoup plus de relief, de contenu et de densité ; des façades et des murs remplis, pas forcément modélisés (profondeur simulée), pour donner l'impression de rouler dans une vraie ville et d'explorer la carte. **Avancement :** météo tirée de la graine et changeante en course (fait) ; murs de rue peints sur Marseille, Montmartre et Versailles, fenêtres éclairées la nuit (fait) ; ligne d'horizon et monuments au bout des lignes droites sur les cinq circuits (fait) ; la pluie retire un peu d'adhérence (6 % de braquage, dérapage 18 % plus large au plus mouillé, décision du propriétaire ; protocole 5) (fait) ; restent les objets en relief contre les murs, la reprise des façades de l'Élysée et de Bourbon, le relief des bas-côtés |
+| D15 | Garder Neon | — |
+| PT-2 | Oui | Même sur téléphone le décor doit paraître dense, par des astuces sans triangles (textures avec impression de profondeur) ; compromis assumé avec la lenteur des téléphones |
+
 ### 1.3 Où en est-on
 
 **Fait (déjà sur la branche).**
@@ -483,9 +505,9 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 | JEU-9 | Générateur aléatoire propre à la course (aujourd'hui `Math.random` partagé avec Three.js) | Rend possibles les rediffusions, les fantômes et les tests reproductibles | faible | S | À faire | [R05] B13 |
 | SAL-1 | Tolérance de 4 pings manqués : les joueurs dont le circuit se construit lentement ne sont plus déconnectés au départ | Fin de la déconnexion au départ sur appareil lent | faible | S | Fait | [R09] BUG-02 |
 | SAL-2 | La salle prête un candidat gratuit : six nouveaux comptes tiennent dans une salle (quatre auparavant) | Salle complète possible entre amis débutants | faible | S | Fait | [R09] BUG-03 |
-| SAL-3 | Bouton « Quitter » dans une course en équipe (aujourd'hui Échap ne fait rien et `#b-quit` est masqué) | On sort sans fermer l'onglet | faible | S | À faire (D12) | [R09] BUG-04 |
-| SAL-4 | Compte à rebours de 30 à 45 s après la première arrivée humaine, et affichage de ceux qui roulent encore | Fin de l'attente jusqu'à 12 minutes | règle de jeu visible : décision D12 | S–M | À faire (D12) | [R09] BUG-05 |
-| SAL-5 | Reconnexion et reprise de course ; avis aux autres joueurs quand quelqu'un tombe | Une coupure ne fait plus perdre la course | état de session à garder côté serveur | L | À faire (D12) | [R09] BUG-06, [R14] étape 5 |
+| SAL-3 | Bouton « Quitter » dans une course en équipe (aujourd'hui Échap ne fait rien et `#b-quit` est masqué) | On sort sans fermer l'onglet | faible | S | Fait (D12) | [R09] BUG-04 |
+| SAL-4 | Compte à rebours de 30 à 45 s après la première arrivée humaine, et affichage de ceux qui roulent encore | Fin de l'attente jusqu'à 12 minutes | règle de jeu visible : décision D12 | S–M | Fait (D12) | [R09] BUG-05 |
+| SAL-5 | Reconnexion et reprise de course ; avis aux autres joueurs quand quelqu'un tombe | Une coupure ne fait plus perdre la course | état de session à garder côté serveur | L | Fait (D12) | [R09] BUG-06, [R14] étape 5 |
 | SAL-6 | Message `roster` poussé aux clients connectés après une sauvegarde de l'Atelier | Tout le monde voit le même casting sans recharger | faible | S–M | À faire (D12) | [R09] BUG-10 |
 | UI-1 | Bouton des cabines d'essayage cliquable (`pointer-events`) | — | — | S | Fait | [R08] B1 |
 | UI-2 | Panneau de pause visible en paysage (593 px dans 342) | — | — | S | Fait | [R08] B2 |
@@ -546,21 +568,21 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
 | JEU-10 | Rééquilibrage des statistiques : vitesse 0,97–1,04, différences reportées sur accélération, tenue, poids, mini-turbo | Chaque candidat entre 8 et 28 % de victoires (aujourd'hui 0 à 55 %) | les candidats chers perdent leur avantage : à annoncer | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est Fait | [R05] amélioration 6 |
-| JEU-11 | Dérapage adouci : angle de glisse 0,35 → environ 0,15 rad, taux de virage minimal avec contre-braquage ≈ 0,5 rad/s | Un dérapage tient dans une courbe de 100 m de rayon | plus facile de charger en ligne droite : à coupler avec JEU-12 | S | À faire (D7) | [R07] idée 1 |
+| JEU-11 | Dérapage adouci : angle de glisse 0,35 → environ 0,15 rad, taux de virage minimal avec contre-braquage ≈ 0,5 rad/s | Un dérapage tient dans une courbe de 100 m de rayon | plus facile de charger en ligne droite : à coupler avec JEU-12 | S | Fait (D7) | [R07] idée 1 |
 | JEU-12 | Mini-turbo chargé à l'angle tourné et non au temps, troisième palier | Fin de la charge contre un mur ; objectif « super mini-turbo » atteignable | faible | S | À faire (D7) | [R05] B5, amélioration 4 |
 | JEU-13 | Virages : 3 à 4 points de contrôle par circuit pour quatre à six virages de 90 à 180° à 25–40 m de rayon | La boucle dérapage / turbo existe sur la piste (aujourd'hui 0 à 4 virages de plus de 30° par circuit) | touche le décor, l'IA et les temps : à faire avec la phase 8 | L | À faire (D7, D14) | [R05] amélioration 4, [R07] |
-| JEU-14 | Écart entre les coups `min(1.6, 0.3 + 0.5 d)`, obstacles 12–15 s, « Langue de bois » bloque les ralentissements globaux, « Grand débat » ×0,75, plafond de 60 m pour « Amendement », alerte de projectile | Les coups se distinguent et se parent | à re-simuler | M | À faire (D8) | [R05] amélioration 7 |
-| JEU-15 | Pas de pouvoir d'IA pendant les 15 premières secondes, 6 s d'immunité aux pouvoirs globaux | Environ 17 effets hostiles par course ramenés à un niveau lisible | faible | S | À faire (D8) | [R07] idée 3 |
-| JEU-16 | Aspiration : entre 6 et 22 m derrière un kart pendant 1,2 s → ×1,06, puis élan ×1,25 pendant 0,5 s | Raison de rouler groupé | interaction avec l'élastique | S | À faire (D9) | [R05] amélioration 5 |
-| JEU-17 | Départ canon : accélérer 0,6 à 0,25 s avant le feu → 1,2 s à ×1,5 ; accélérer plus de 1,5 s avant → 0,6 s de calage | Cinq premières secondes vivantes | faible | S | À faire (D9) | [R05] amélioration 8 |
-| JEU-18 | Trois niveaux de difficulté, élastique exprimé en mètres | L'élastique actuel est sans effet (multiplicateurs 0,99–1,01) | à régler par simulation | M | À faire (D9) | [R05] amélioration 9 |
+| JEU-14 | Écart entre les coups `min(1.6, 0.3 + 0.5 d)`, obstacles 12–15 s, « Langue de bois » bloque les ralentissements globaux, « Grand débat » ×0,75, plafond de 60 m pour « Amendement », alerte de projectile | Les coups se distinguent et se parent | à re-simuler | M | Fait (D8) | [R05] amélioration 7 |
+| JEU-15 | Pas de pouvoir d'IA pendant les 15 premières secondes, 6 s d'immunité aux pouvoirs globaux | Environ 17 effets hostiles par course ramenés à un niveau lisible | faible | S | Fait (D8) | [R07] idée 3 |
+| JEU-16 | Aspiration : entre 6 et 22 m derrière un kart pendant 1,2 s → ×1,06, puis élan ×1,25 pendant 0,5 s | Raison de rouler groupé | interaction avec l'élastique | S | Fait (D9) | [R05] amélioration 5 |
+| JEU-17 | Départ canon : accélérer 0,6 à 0,25 s avant le feu → 1,2 s à ×1,5 ; accélérer plus de 1,5 s avant → 0,6 s de calage | Cinq premières secondes vivantes | faible | S | Fait (D9) | [R05] amélioration 8 |
+| JEU-18 | Trois niveaux de difficulté, élastique exprimé en mètres | L'élastique actuel est sans effet (multiplicateurs 0,99–1,01) | à régler par simulation | M | Fait (D9) | [R05] amélioration 9 |
 | JEU-19 | Rangées d'objets : combler le trou central (rangées à ±2,8 et ±8,4 m ; un seul objet sur un tour de Marseille en restant au centre) ; lignes distinctes | Le milieu de piste n'est plus puni | faible | S | À faire | [R07] |
 | JEU-20 | Contre-la-montre avec fantômes, Grand Prix, tutoriel | Rejouabilité solo | dépend de JEU-2 et JEU-9 | L | À faire | [R05] amélioration 10, [R07] |
 | JEU-21 | Sensation de vitesse : champ de vision qui s'ouvre, caméra à ressort, secousse, lignes de vitesse instanciées | Gain perçu important pour un coût quasi nul (inférence) | mal des transports : prévoir un réglage | S | À faire | [R12] § 7.3, [R07] idée « juice » |
-| ECO-1 | Politibox : plancher ou garantie (une pièce ou une traînée toutes les 15 boîtes), traînées en boutique (1 500 à 4 000) | Fin du « 800 boîtes pour une traînée » | recalculer le temps de déblocage | S–M | À faire (D11) | [R05], [R08] |
-| ECO-2 | Pièces de montée de niveau fixées à 150 ou comptées dans le plafond | Les niveaux 2 à 30 versent aujourd'hui 46 400 pièces, plus que la boutique entière | ralentit la progression honnête : compenser par ECO-1 | S | À faire (D11) | [R05] B6 |
-| ECO-3 | Première victoire (110 pièces) contre boîte (120) : première boîte gratuite ou à 100 ; confirmation au-dessus de 400 pièces ; boucle quotidienne lisible | Première session sans frustration | faible | S | À faire (D11) | [R08] |
-| ECO-4 | Parcours invité : gains gardés localement, bouton de création de compte aux trois culs-de-sac, statistiques d'un candidat verrouillé visibles | Conversion des invités | fusion des gains à l'inscription à sécuriser (voir SEC-9) | M | À faire (D10) | [R07], [R08] |
+| ECO-1 | Politibox : plancher ou garantie (une pièce ou une traînée toutes les 15 boîtes), traînées en boutique (1 500 à 4 000) | Fin du « 800 boîtes pour une traînée » | recalculer le temps de déblocage | S–M | Fait (D11) | [R05], [R08] |
+| ECO-2 | Pièces de montée de niveau fixées à 150 ou comptées dans le plafond | Les niveaux 2 à 30 versent aujourd'hui 46 400 pièces, plus que la boutique entière | ralentit la progression honnête : compenser par ECO-1 | S | Fait (D11) | [R05] B6 |
+| ECO-3 | Première victoire (110 pièces) contre boîte (120) : première boîte gratuite ou à 100 ; confirmation au-dessus de 400 pièces ; boucle quotidienne lisible | Première session sans frustration | faible | S | Fait en partie (D11) : première boîte offerte ; reste la confirmation d'achat | [R08] |
+| ECO-4 | Parcours invité : gains gardés localement, bouton de création de compte aux trois culs-de-sac, statistiques d'un candidat verrouillé visibles | Conversion des invités | fusion des gains à l'inscription à sécuriser (voir SEC-9) | M | Fait en partie (D10) : reste les statistiques d'un candidat verrouillé | [R07], [R08] |
 
 ### Phase 5 — Mobile et interface
 
@@ -976,8 +998,8 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | SEC-18 | Contrôle d'`Origin` à l'ouverture du WebSocket | Sécurité | P1 | S | À faire | [R14] |
 | JEU-6 | Délai d'inactivité en ligne | Gameplay | P1 | S | Fait (l'IA prend le volant après 10 s sans commande ; un pilote absent à l'arrivée n'est pas payé) | [R05], [R09] BUG-05 |
 | SAL-2 | Salle de six nouveaux comptes | Salles multijoueur | P1 | S | Fait | [R09] BUG-03 |
-| SAL-3 | Bouton « Quitter » en course d'équipe | Salles multijoueur | P1 | S | À faire (D12) | [R09] BUG-04 |
-| SAL-4 | Compte à rebours après la première arrivée | Salles multijoueur | P1 | S–M | À faire (D12) | [R09] BUG-05 |
+| SAL-3 | Bouton « Quitter » en course d'équipe | Salles multijoueur | P1 | S | Fait (D12) | [R09] BUG-04 |
+| SAL-4 | Compte à rebours après la première arrivée | Salles multijoueur | P1 | S–M | Fait (D12) | [R09] BUG-05 |
 | UI-1 | Clic des cabines d'essayage | Interface | P1 | S | Fait | [R08] B1 |
 | UI-2 | Panneau de pause en paysage | Interface | P1 | S | Fait | [R08] B2 |
 | UI-3 | Écran des circuits : Entrée et bouton visible | Interface | P1 | S | À faire | [R07] B-2 |
@@ -995,14 +1017,14 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | RND-7 | Régulateur de qualité | Rendu | P1 | M | À faire | [R03] F5, [R12] § 6.1 |
 | RND-8 | Fusion par secteur et visibilité précalculée | Rendu | P1 | M | À faire | [R12] § 2.4 et 2.9, [R10] |
 | JEU-10 | Rééquilibrage des statistiques | Gameplay | P1 | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est Fait | [R05] amélioration 6 |
-| JEU-11 | Dérapage adouci | Gameplay | P1 | S | À faire (D7) | [R07] idée 1 |
+| JEU-11 | Dérapage adouci | Gameplay | P1 | S | Fait (D7) | [R07] idée 1 |
 | JEU-12 | Mini-turbo chargé à l'angle, troisième palier | Gameplay | P1 | S | À faire (D7) | [R05] B5, amélioration 4 |
 | JEU-13 | Redessin des virages | Gameplay | P1 | L | À faire (D7, D14) | [R05] amélioration 4, [R07] |
-| JEU-14 | Écart entre les coups, durées et parades | Gameplay | P1 | M | À faire (D8) | [R05] amélioration 7 |
-| JEU-15 | Plafonds de malus (15 s sans pouvoir d'IA, immunité de 6 s) | Gameplay | P1 | S | À faire (D8) | [R07] idée 3 |
-| ECO-1 | Politibox : plancher ou garantie, traînées en boutique | Économie | P1 | S–M | À faire (D11) | [R05], [R08] |
-| ECO-2 | Pièces de niveau plafonnées | Économie | P1 | S | À faire (D11) | [R05] B6 |
-| ECO-4 | Parcours invité | Économie | P1 | M | À faire (D10) | [R07], [R08] |
+| JEU-14 | Écart entre les coups, durées et parades | Gameplay | P1 | M | Fait (D8) | [R05] amélioration 7 |
+| JEU-15 | Plafonds de malus (15 s sans pouvoir d'IA, immunité de 6 s) | Gameplay | P1 | S | Fait (D8) | [R07] idée 3 |
+| ECO-1 | Politibox : plancher ou garantie, traînées en boutique | Économie | P1 | S–M | Fait (D11) | [R05], [R08] |
+| ECO-2 | Pièces de niveau plafonnées | Économie | P1 | S | Fait (D11) | [R05] B6 |
+| ECO-4 | Parcours invité | Économie | P1 | M | Fait en partie (D10) : reste les statistiques d'un candidat verrouillé | [R07], [R08] |
 | MOB-1 | Action principale collante | Mobile | P1 | S | À faire | [R08] |
 | MOB-2 | Commandes tactiles redessinées | Mobile | P1 | M | À faire | [R08] B10 |
 | MOB-3 | Chevauchements HUD / commandes | Mobile | P1 | S–M | À faire | [R08] B3 |
@@ -1034,7 +1056,7 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | JEU-7 | Pause quand l'onglet est masqué | Gameplay | P2 | S | À faire | [R05] B7 |
 | JEU-8 | Objectifs inatteignables et défauts mineurs de course | Gameplay | P2 | S–M | À faire | [R05] B8–B15 |
 | JEU-9 | Générateur aléatoire propre à la course | Gameplay | P2 | S | À faire | [R05] B13 |
-| SAL-5 | Reconnexion et reprise de course | Salles multijoueur | P2 | L | À faire (D12) | [R09] BUG-06, [R14] étape 5 |
+| SAL-5 | Reconnexion et reprise de course | Salles multijoueur | P2 | L | Fait (D12) | [R09] BUG-06, [R14] étape 5 |
 | SAL-6 | Envoi en direct des changements de l'Atelier | Salles multijoueur | P2 | S–M | À faire (D12) | [R09] BUG-10 |
 | UI-4 | Finitions des résultats, de la caméra et des compteurs | Interface | P2 | S–M | À faire | [R07] B-3, B-5 à B-11 ; [R08] B7–B11 |
 | CHG-4 | Panneau d'administration hors du bundle joueur | Chargement | P2 | S | Fait | [R04] action 7 |
@@ -1053,12 +1075,12 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | RND-16 | Suppression de la géométrie jamais vue | Rendu | P2 | S–M | À faire | [R15] § 5.2 |
 | RND-17 | Hygiène d'allocation par image | Rendu | P2 | S–M | À faire | [R10], [R12] § 6.4 |
 | RND-18 | Effets CPU passés sur GPU | Rendu | P2 | M | À faire (les effets liés aux karts restent sur CPU ; seuls l'ambiance, la pluie et la célébration sont sur GPU) | [R03] F8 |
-| JEU-16 | Aspiration | Gameplay | P2 | S | À faire (D9) | [R05] amélioration 5 |
-| JEU-17 | Départ canon | Gameplay | P2 | S | À faire (D9) | [R05] amélioration 8 |
-| JEU-18 | Niveaux de difficulté, élastique en mètres | Gameplay | P2 | M | À faire (D9) | [R05] amélioration 9 |
+| JEU-16 | Aspiration | Gameplay | P2 | S | Fait (D9) | [R05] amélioration 5 |
+| JEU-17 | Départ canon | Gameplay | P2 | S | Fait (D9) | [R05] amélioration 8 |
+| JEU-18 | Niveaux de difficulté, élastique en mètres | Gameplay | P2 | M | Fait (D9) | [R05] amélioration 9 |
 | JEU-19 | Rangées d'objets sans trou central | Gameplay | P2 | S | À faire | [R07] |
 | JEU-21 | Sensation de vitesse (caméra, lignes de vitesse) | Gameplay | P2 | S | À faire | [R12] § 7.3, [R07] idée « juice » |
-| ECO-3 | Première boîte, confirmation d'achat, boucle quotidienne | Économie | P2 | S | À faire (D11) | [R08] |
+| ECO-3 | Première boîte, confirmation d'achat, boucle quotidienne | Économie | P2 | S | Fait en partie (D11) : première boîte offerte ; reste la confirmation d'achat | [R08] |
 | MOB-5 | Bouton Retour du navigateur | Mobile | P2 | S–M | À faire | [R08] B6 |
 | MOB-6 | Cibles de 44 px, texte de 12 px, boutique et garage | Mobile | P2 | M | À faire | [R08] |
 | UI-5 | `doctype`, `lang="fr"`, zoom autorisé | Interface | P2 | S | À faire | [R06] |

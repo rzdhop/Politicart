@@ -15,19 +15,19 @@ import { useSyncExternalStore } from 'react';
 import * as account from '../engine/account.js';
 import { initAudio, isMuted, toggleMute as toggleAudioMute } from '../engine/audio.js';
 import { beginDraft, clearDraft, getDraft, importDraft, setRoster } from '../engine/custom.js';
-import { emptyOwned } from '../engine/catalog.js';
+import { cleanPot, coinsForRace, emptyOwned, GOAL_COINS, GOAL_XP, PICKUP_CAP, potAfter } from '../engine/catalog.js';
 import { clearTryOn, garageSeen, getGarage, getTryOn, markGarageSeen, resetGarage, setGarage, setOwned, setTryOn } from '../engine/garage.js';
 import { loadBox, playOpening, skipOpening as skipBoxOpening, stopOpening } from '../engine/boxgate.js';
 import { canTransition, getState, onTransition, transition } from '../engine/machine.js';
 import * as net from '../engine/net.js';
 import { noteServerProtocol } from '../update.js';
-import { CHARACTERS, TRACKS } from '../engine/data.js';
+import { CHARACTERS, difficultyOf, TRACKS } from '../engine/data.js';
 // The race engine, behind its gate: a chunk fetched after the title is on screen (engine/racegate.js).
 import { applyGodCommand, isNetRace, loadRace, netLatency, onNetResults, prebuildStatus, pressItem, pressPower, raceLoaded, requestPrebuild, startRace, streaming, useItem as engineUseItem, usePower as engineUsePower } from '../engine/racegate.js';
 import { hasPreview, launch, makeThumbs, setPreview } from '../engine/stagegate.js';
 import { onThumbs as onTrackThumbs, warmFigures } from '../engine/thumbs.js';
 import { goalsCount } from '../engine/goals.js';
-import { STARTERS } from '../engine/progress.js';
+import { STARTERS, xpForRace } from '../engine/progress.js';
 import { G, getPoly, togglePoly as toggleEnginePoly } from '../engine/state.js';
 import type { KartStyle } from './types';
 
@@ -48,7 +48,7 @@ export interface Friend { id: string; name: string; level: number; status: 'frie
 export interface Invite { from: { id: string; name: string }; code: string }
 /** The connection to the game server. */
 export interface NetView {
-  status: 'idle' | 'connecting' | 'open' | 'closed'; id: string | null; room: RoomView | null; error: string | null;
+  status: 'idle' | 'connecting' | 'reconnecting' | 'open' | 'closed'; id: string | null; room: RoomView | null; error: string | null;
   friends: Friend[]; invite: Invite | null; notice: string | null;
 }
 /** What an account holds beyond the commons (engine/catalog.js): candidate ids, part keys ('wheels:gold'), trail ids. */
@@ -62,6 +62,8 @@ export interface Owned { chars: string[]; parts: string[]; trails: string[] }
 export interface Stats {
   races: number; wins: number; podiums: number; finished: number; dnf: number; solo: number; team: number; teamWins: number;
   boxes: number; coinsEarned: number; coinsSpent: number;
+  /** Politibox openings in a row that gave only politicoins: the guarantee's counter (catalog.js PITY_AT). */
+  pity: number;
   bestLap: Record<string, number>; bestTime: Record<string, number>; byChar: Record<string, number>;
   drops: Record<string, number>; lastDaily: string | null; lastRaceAt: number | null;
   /** The last ten Politibox drops, newest first (economy.js RECENT_DROPS); absent on a profile from before the bundle. */
@@ -83,7 +85,7 @@ export interface Profile {
   reachable: string[]; unlocked: string[]; coins: number; owned: Owned; stats: Partial<Stats>; admin?: true;
 }
 
-const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent'] as const;
+const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent', 'pity'] as const;
 const count = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : 0);
 const numbers = (v: unknown): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -108,9 +110,11 @@ export interface Bonus {
   pickups?: number; goals?: number; goalXp?: number; goalCoins?: number; streak?: number; streakCoins?: number;
   /** Whether the day's solo allowance (catalog.js SOLO_DAILY_COINS) cut this race's politicoins. */
   capped?: boolean;
+  /** What the solo level multiplied the place's pay by (data.js DIFFICULTY.gain); absent from a server older than the levels. */
+  level?: number;
 }
 /** What the account API answers (engine/account.js). */
-type AuthReply = { ok: boolean; status: number; error?: string; token?: string; profile?: Profile; gained?: number; coins?: number; bonus?: Bonus };
+type AuthReply = { ok: boolean; status: number; error?: string; token?: string; profile?: Profile; gained?: number; coins?: number; bonus?: Bonus; ticket?: string; unpaid?: boolean };
 
 /** What the last race earned, for the results screen: experience, politicoins (daily and level-up bonuses included), a level, candidates. */
 export interface Gain {
@@ -119,6 +123,8 @@ export interface Gain {
   pickups: number; goals: number; goalXp: number; goalCoins: number; streak: number; streakCoins: number;
   /** Whether the day's solo allowance cut this race's politicoins: the results say so. */
   capped: boolean;
+  /** What the solo level multiplied the place's pay by: 1 when it changed nothing. */
+  mult: number;
 }
 
 /** The kart this screen drives in the race on screen (or the last one): its candidate and the full style it was built with. */
@@ -192,6 +198,8 @@ export interface UiSnapshot {
   state: GameState;
   charIdx: number;
   trackIdx: number;
+  /** The solo level picked on the circuits screen. */
+  difficulty: Difficulty;
   /**
    * Roster portraits by character id (data URLs): a placeholder at once (the
    * kart's colour and the initials), then the engine's portrait as it lands
@@ -228,6 +236,8 @@ export interface UiSnapshot {
   netProbing: boolean;
   /** The probe has gone unanswered long enough to say so: the host is waking (the title's cards tell the player the solo is playable). */
   netWaking: boolean;
+  /** With netWaking: the device itself says it has no network, so the wait is not the server's doing. */
+  netOffline: boolean;
   /** Whether "C'est parti" is building the circuit: a placeholder of the race covers the menu until the countdown. */
   raceLoading: boolean;
   /** Whether the 3D stage has drawn once: its bands show a placeholder until then. */
@@ -251,6 +261,14 @@ export interface UiSnapshot {
   raceLayout: string | null;
   /** The connection when the race was paused, null in solo play. */
   pauseNet: NetLatency | null;
+  /** A team race's « Quitter la course ? » is open (the race goes on behind it: nothing pauses online). */
+  quitAsk: boolean;
+  /** The solo race just ended was not paid: the server had not answered at its start, or cannot be reached now (D13). */
+  soloUnpaid: boolean;
+  /** A guest's pot: what their solo races earned on this device, kept for the account they may create (D10). */
+  guestPot: GuestPot;
+  /** What the solo race just ended put in the guest's pot, and what it was worth (more, once the pot is full); null for an account. */
+  guestGain: { xp: number; coins: number; worthXp: number; worthCoins: number } | null;
   /** The circuits' thumbnails by track id (engine/thumbs.js), filled in while the circuits screen shows. */
   trackThumbs: Record<string, TrackThumb>;
   /** The admin's dashboard (DEC-030). */
@@ -289,6 +307,16 @@ function stored(key: string): string | null {
   } catch { return null; }
 }
 
+/** The solo level a returning player last picked (data.js DIFFICULTY), 'normal' for a new one. */
+export type Difficulty = 'easy' | 'normal' | 'hard';
+/** A guest's pot (catalog.js GUEST_CARRY): what their races earned on this device, handed over when they create an account. */
+export interface GuestPot { xp: number; coins: number; races: number }
+function loadPot(): GuestPot { try { return cleanPot(JSON.parse(stored('politikart-guest') ?? 'null')) as GuestPot; } catch { return cleanPot(null) as GuestPot; } }
+function savePot(pot: GuestPot | null) { try { if (pot) localStorage.setItem('politikart-guest', JSON.stringify(pot)); else localStorage.removeItem('politikart-guest'); } catch { /* blocked: the pot lasts as long as the page */ } }
+/** Empty the guest's pot, on this device and on screen: at sign-up, and between tests. */
+export function resetGuestPot() { savePot(null); set({ guestPot: cleanPot(null) as GuestPot, guestGain: null }); }
+function loadDifficulty(): Difficulty { const v = stored('politikart-difficulty'); return v === 'easy' || v === 'hard' ? v : 'normal'; }
+function saveDifficulty(d: Difficulty) { try { localStorage.setItem('politikart-difficulty', d); } catch { /* blocked: the level is just not remembered */ } }
 // The lobby name lives under its own key, so resetting the workshop keeps it.
 function loadName(): string { try { return JSON.parse(stored('politikart-net') || '{}').name || ''; } catch { return ''; } }
 function saveName(name: string) { try { localStorage.setItem('politikart-net', JSON.stringify({ name })); } catch { /* storage full or blocked: the name is just not remembered */ } }
@@ -333,6 +361,7 @@ let snapshot: UiSnapshot = {
   state: getState() as GameState,
   charIdx: G.charIdx,
   trackIdx: G.trackIdx,
+  difficulty: ((G as { pickedDifficulty?: Difficulty }).pickedDifficulty = loadDifficulty()),
   thumbs: {},
   thumbsReady: {},
   poly: getPoly() as 'high' | 'low',
@@ -350,6 +379,7 @@ let snapshot: UiSnapshot = {
   netAvailable: false,
   netProbing: false,
   netWaking: false,
+  netOffline: false,
   raceLoading: false,
   stageReady: false,
   net: net.getNet() as NetView,
@@ -362,6 +392,10 @@ let snapshot: UiSnapshot = {
   raceKart: null,
   raceLayout: null,
   pauseNet: null,
+  quitAsk: false,
+  soloUnpaid: false,
+  guestPot: loadPot(),
+  guestGain: null,
   trackThumbs: {},
   dashboard: { stats: null, users: [], total: 0, connections: [], rooms: [], query: '', filter: '', sort: '', detail: null, race: null, busy: false, error: null, notice: null, updatedAt: null },
   godConsole: false,
@@ -407,10 +441,11 @@ function captureRaceKart(): RaceKart | null {
 
 onTransition((to: string, from: string) => {
   const patch: Partial<UiSnapshot> = { state: to as GameState };
-  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; }
+  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; patch.soloUnpaid = false; patch.guestGain = null; if (soloRace) requestSoloTicket(); }
   // A grid is on the track (a god entering a race mid-way joins it during the countdown, netrace.js).
   if ((to === 'countdown' || to === 'race') && from !== 'paused') { patch.raceKart = captureRaceKart(); patch.raceLayout = (G.layout as { name?: string } | null)?.name || null; }
   if (to === 'paused') patch.pauseNet = isNetRace() ? (netLatency() as NetLatency | null) : null;
+  if (to !== 'race' && to !== 'countdown') patch.quitAsk = false;      // the race is over or left: nothing to quit any more
   // the circuits' figures are worked out while the roster shows, so "Choisir le circuit →" finds them ready (thumbs.js)
   if (to === 'select') warmFigures();
   // the fitting room's part comes off the moment the Boutique is left (DEC-073): a race never wears it
@@ -423,6 +458,7 @@ onTransition((to: string, from: string) => {
   if (to === 'results' && from === 'race' && soloRace) reportSoloRace();
 });
 
+net.onProtocol(noteServerProtocol);   // at every welcome: a tab that outlived a deploy learns it here, not only at page load
 net.onNet((view: NetView) => {
   set({ net: view });
   // The lobby's circuit is built ahead while the players get ready (prebuild.js, DEC-055); the race itself keys on the seed.
@@ -454,7 +490,7 @@ function takeProfile(profile: Profile, gained = 0, coins = 0, bonus: Bonus | nul
     const had = new Set(before?.unlocked ?? []);
     patch.lastGain = {
       gained, coins, daily: !!bonus?.daily, levelUpCoins: bonus?.levelUpCoins ?? 0,
-      pickups: bonus?.pickups ?? 0, goals: bonus?.goals ?? 0, goalXp: bonus?.goalXp ?? 0, goalCoins: bonus?.goalCoins ?? 0, streak: bonus?.streak ?? 0, streakCoins: bonus?.streakCoins ?? 0, capped: !!bonus?.capped,
+      pickups: bonus?.pickups ?? 0, goals: bonus?.goals ?? 0, goalXp: bonus?.goalXp ?? 0, goalCoins: bonus?.goalCoins ?? 0, streak: bonus?.streak ?? 0, streakCoins: bonus?.streakCoins ?? 0, capped: !!bonus?.capped, mult: bonus?.level ?? 1,
       level: profile.level, levelUp: !!before && profile.level > before.level, unlockedNow: profile.unlocked.filter(id => !had.has(id)),
     };
   }
@@ -470,9 +506,20 @@ net.onProfile((profile: Profile | null, gained: number, coins: number, bonus: Bo
   leaveWorkshopUnlessAdmin();
 });
 
+/** The ticket of the solo race on screen (D13), and which race it is for: a reply that comes after the next race started is dropped. */
+let soloTicket: string | null = null, soloRaceNo = 0;
+/** A solo race starts: fetch its ticket. Offline or refused, the race is played all the same and pays nothing. */
+function requestSoloTicket() {
+  const acc = snapshot.account; const mine = ++soloRaceNo; soloTicket = null;
+  if (!acc) return;
+  account.startSoloRace(acc.token, { trackId: (TRACKS as { id: string }[])[G.trackIdx]?.id ?? null, difficulty: (G as { difficulty?: string }).difficulty ?? 'normal' }, { base: remoteServer })
+    .then((r: AuthReply) => { if (mine === soloRaceNo && r.ok && typeof r.ticket === 'string') soloTicket = r.ticket; });
+}
+
 /** A solo race just ended: tell the server how it went (rank, circuit, candidate, times) and keep what it paid. */
 function reportSoloRace() {
-  const acc = snapshot.account; const k = G.player as unknown as { rank: number; finished: boolean; finishTime: number; bestLap: number; def?: { id: string }; pickups?: number } | null; if (!acc || !k) return;
+  const acc = snapshot.account; const k = G.player as unknown as { rank: number; finished: boolean; finishTime: number; bestLap: number; def?: { id: string }; pickups?: number } | null; if (!k) return;
+  if (!acc) { guestRace(k); return; }
   const race = {
     rank: k.rank, field: G.karts.length, finished: !!k.finished,
     trackId: (TRACKS as { id: string }[])[G.trackIdx]?.id ?? null,
@@ -480,9 +527,25 @@ function reportSoloRace() {
     time: k.finished && Number.isFinite(k.finishTime) ? k.finishTime : null,
     bestLap: Number.isFinite(k.bestLap) ? k.bestLap : null,
     pickups: k.pickups ?? 0, goals: goalsCount(k),   // the run's own (DEC-064)
+    ticket: soloTicket,   // the server's, from the start of this race (D13): without it nothing is paid
   };
+  soloTicket = null;
   account.reportRace(acc.token, race, { base: remoteServer })
-    .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); });
+    .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); set({ soloUnpaid: r.ok ? r.unpaid === true : true }); });
+}
+
+/**
+ * A guest's solo race ended (D10): its worth, by the tables an account is paid with (the place at the level's
+ * multiplier, the coins picked on the road, the goals), goes into the pot kept on this device, up to its cap.
+ */
+function guestRace(k: { rank: number; finished: boolean; pickups?: number }) {
+  const field = G.karts.length, finished = !!k.finished, goals = goalsCount(k) as number;
+  const level = difficultyOf((G as { difficulty?: string }).difficulty).gain as number;
+  const worthXp = Math.round((xpForRace({ rank: k.rank, field, finished }) as number) * level) + goals * GOAL_XP;
+  const worthCoins = Math.round((coinsForRace({ rank: k.rank, field, finished }) as number) * level) + Math.min(PICKUP_CAP, Math.max(0, Math.floor(k.pickups ?? 0))) + goals * GOAL_COINS;
+  const r = potAfter(snapshot.guestPot, { xp: worthXp, coins: worthCoins }) as { pot: GuestPot; xp: number; coins: number };
+  savePot(r.pot);
+  set({ guestPot: r.pot, guestGain: { xp: r.xp, coins: r.coins, worthXp, worthCoins } });
 }
 
 /** After logging out (or a lost session), fall back to a candidate a guest may drive. */
@@ -685,6 +748,11 @@ export const actions = {
       if (i === G.charIdx) return;                      // all the way round: nothing else to drive this way
       if (allowed.includes(ids[i]!)) { actions.selectChar(i); return; }
     }
+  },
+  /** Pick the solo level: it applies from the next race and is remembered. */
+  setDifficulty(d: Difficulty) {
+    (G as { pickedDifficulty?: Difficulty }).pickedDifficulty = d; saveDifficulty(d);
+    set({ difficulty: d });
   },
   selectTrack(i: number) {
     G.trackIdx = i;
@@ -1007,7 +1075,7 @@ export const actions = {
       const saved = loadToken();
       let roster: Promise<RosterReply> = account.fetchRoster({ base: remoteServer });
       let me: Promise<AuthReply> | null = saved ? account.me(saved, { base: remoteServer }) : null;
-      const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true }) });
+      const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true, netOffline: typeof navigator !== 'undefined' && navigator.onLine === false }) });
       detecting = null;                                          // the probe is over; the cast and the session may still be on their way
       const ok = answer.status === 'up';
       if (ok) noteServerProtocol(answer.protocol, net.PROTOCOL);   // another protocol: this page is not the server's build (update.js)
@@ -1037,6 +1105,11 @@ export const actions = {
   pickTrack(i: number) { net.pickTrack(i); },
   startNetRace() { initAudio(); net.startNetRace(); },
   leaveRoom() { net.leaveRoom(); },
+  /** Escape or the touch ✕ in a team race: ask before leaving it (again: close the question). The race goes on meanwhile. */
+  askQuit() { const st = getState(); if (isNetRace() && (st === 'race' || st === 'countdown')) set({ quitAsk: !snapshot.quitAsk, pauseNet: netLatency() as NetLatency | null }); },
+  cancelQuit() { set({ quitAsk: false }); },
+  /** Leave a team race for good: the server hands the kart to the AI and pays nothing; this screen goes back to the lobby (netrace.js). */
+  quitNetRace() { set({ quitAsk: false }); if (isNetRace()) net.leaveRoom(); },
   /** From a team race's results back to the room. */
   backToLobby() { transition('lobby'); },
   /** Back to the title: leave the room; a guest also hangs up, an account stays online for its friends. */
@@ -1048,6 +1121,12 @@ export const actions = {
   // ---- Accounts and friends ----
   openAccount() { initAudio(); net.clearMessages(); set({ accountError: null }); transition('account'); },
   closeAccount() { net.clearMessages(); transition('title'); },
+  /** "Créer un compte pour tout garder" (D10), from the results, the selection or the shop: the account screen, by way of the title (its only door). */
+  createAccount() {
+    if (getState() === 'shop') actions.closeShop();
+    if (getState() !== 'title' && canTransition('title')) transition('title');
+    if (getState() === 'title') actions.openAccount();
+  },
   async logIn(name: string, password: string) {
     set({ accountBusy: true, accountError: null });
     const r: AuthReply = await account.login(name.trim(), password, { base: remoteServer });
@@ -1055,8 +1134,10 @@ export const actions = {
   },
   async signUp(name: string, password: string) {
     set({ accountBusy: true, accountError: null });
-    const r: AuthReply = await account.register(name.trim(), password, { base: remoteServer });
-    if (r.ok && r.token && r.profile) signedIn(r.token, r.profile); else set({ accountBusy: false, accountError: r.error ?? 'Inscription impossible.' });
+    // the guest's pot goes with the registration and is emptied once the account exists (D10)
+    const pot = snapshot.guestPot;
+    const r: AuthReply = await account.register(name.trim(), password, { base: remoteServer, carry: pot.xp || pot.coins ? pot : null });
+    if (r.ok && r.token && r.profile) { resetGuestPot(); signedIn(r.token, r.profile); } else set({ accountBusy: false, accountError: r.error ?? 'Inscription impossible.' });
   },
   /** A new password for the account: the server closes its other sessions and hands this one a new token. Resolves to whether it took. */
   async changePassword(current: string, next: string): Promise<boolean> {

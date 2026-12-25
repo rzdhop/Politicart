@@ -11,7 +11,7 @@ import { WebSocket } from 'ws';
 
 import { hashPassword } from './accounts.js';
 import { ensureAdmin } from './admin.js';
-import { emptyStats, recordRace, recordSolo } from './dashboard.js';
+import { emptyStats, recordRace, recordSolo, flushStats } from './dashboard.js';
 import { startServer } from './server.js';
 import { openFileStore } from './store.js';
 
@@ -73,7 +73,7 @@ async function account(prefix = 'Dash') {
 }
 async function adminToken() { return (await (await post('/api/login', { name: 'rida', password: adminPw })).json()).token; }
 async function hello(token) {
-  const c = client(srv.port); await c.open; c.send({ t: 'hello', token }); c.welcome = await c.next(m => m.t === 'welcome'); return c;
+  const c = client(srv.port); await c.open; c.send({ t: 'hello', protocol: 5, token }); c.welcome = await c.next(m => m.t === 'welcome'); return c;
 }
 
 describe('who may use the dashboard', () => {
@@ -178,6 +178,7 @@ describe('rooms, connections and races', () => {
     await recordRace(s, { room, roster, results: { ranking: [{ name: 'A' }], teams: [{ team: 'bleu', points: 10 }] } });
     await recordRace(s, { room, roster, results: { ranking: [], teams: [], error: true } });
     await recordSolo(s);
+    await flushStats(s);                                   // the document is written a few seconds after a change; now, here
     const doc = await s.getDoc('stats');
     expect(doc).toMatchObject({ races: 2, finished: 1, solo: 1, byTrack: { 2: 2 } });
     expect(doc.recent[1]).toMatchObject({ code: 'ABCD', trackIdx: 2, humans: 1, gods: 1, winner: 'A', teams: [{ team: 'bleu', points: 10 }] });
@@ -195,6 +196,7 @@ describe('rooms, connections and races', () => {
       recordRace(s, { room, roster, results, drivers: ['u2', null], startedAt: now - 60_000, now }),
       recordSolo(s, { user: { id: 'u1' }, now }),
     ]);
+    await flushStats(s);                                   // the document is written a few seconds after a change; now, here
     const doc = await s.getDoc('stats');
     expect(doc.races).toBe(2);
     expect(doc.days['2026-12-24']).toEqual({ races: 2, solo: 1, users: ['u1', 'u2'] });
@@ -274,7 +276,7 @@ describe('absolute power over any room (DEC-031)', () => {
     const hostAcc = await account('Lazy');
     const h = await hello(hostAcc.token); h.send({ t: 'create' });
     const { room } = await h.next(isRoom(r => r.players.length === 1));
-    const guest = client(srv.port); await guest.open; guest.send({ t: 'hello', name: 'Invité' }); await guest.next(m => m.t === 'welcome');
+    const guest = client(srv.port); await guest.open; guest.send({ t: 'hello', protocol: 5, name: 'Invité' }); await guest.next(m => m.t === 'welcome');
     guest.send({ t: 'join', code: room.code });
     const both = await h.next(isRoom(r => r.players.length === 2));
     const guestId = both.room.players[1].id;
@@ -346,7 +348,7 @@ describe('the god seat over the WebSocket (DEC-030)', () => {
     await g.next(x => x.t === 'results');
     await new Promise(r => setTimeout(r, 50));
     expect((await (await get('/api/me', token)).json()).profile).toMatchObject({ xp: xpBefore, coins: coinsBefore, stats: statsBefore });
-    expect((await (await get('/api/me', host.token)).json()).profile).toMatchObject({ xp: expect.any(Number), coins: 45 + 20 + 50, stats: { races: 1, team: 1, teamWins: 1 } });   // second place, the winning team, the first race of the day
+    expect((await (await get('/api/me', host.token)).json()).profile).toMatchObject({ xp: expect.any(Number), coins: 45 + 50, stats: { races: 1, team: 0, solo: 1 } });   // second place, the first race of the day; the only human of the room (the god is no opponent): paid as a solo race, no team bonus
     expect((await (await get('/api/me', host.token)).json()).profile.xp).toBeGreaterThan(0);
     h.close(); m.close(); g.close();
   });

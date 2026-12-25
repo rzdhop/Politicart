@@ -15,7 +15,7 @@
 // at sea, sardine stalls, boules, gulls on the mooring posts and wheeling
 // over the water, umbrella pines and limestone down the Corniche's cliffs.
 // What repeats is instanced (decor/life.js and the street life of street.js).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, plane } from '../primitives.js';
 import { G, disposable, getPoly, isClear } from '../state.js';

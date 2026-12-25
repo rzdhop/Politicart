@@ -29,7 +29,8 @@
 // Nothing here runs on the game server: it builds its circuits without decor
 // (`decor: false`), and without a DOM gpuparticles.js builds no emitter, so
 // every function below returns early. The simulation never reads this module.
-import { pickClimate, setRainMaker } from './climate.js';
+import { nightVisible, pickClimate, setRainMaker } from './climate.js';
+import { CLIMATE_FLAGS } from './weather.js';
 import { createEmitter, particleRng, particlesLive, updateParticles } from './gpuparticles.js';
 import { G, disposable, getPoly } from './state.js';
 import { anchorsOf, crowdZones } from './decor/anchors.js';
@@ -86,7 +87,7 @@ function some(list, n, rng) { const a = [...list]; for (let i = a.length - 1; i 
  * The systems of circuit `id` for a climate, as createEmitter options ({ name, kind, count, spots, ... }): what
  * buildAmbient builds, readable without building (tests, the budget). Call it once the circuit's decor is built.
  */
-export function ambientPlan(track, climateId = pickClimate(track), { calm = ambientCalm() } = {}) {
+export function ambientPlan(track, climateId = pickClimate(track), { calm = ambientCalm(), plan: weather = null } = {}) {
   const id = track.id, counts = AMBIENT[id] ?? {}, t = tier(), N = G.N, night = climateId === 'night' || climateId === 'dusk', light = lightOf(climateId);
   const n = k => counts[k]?.[t] ?? 0, plan = [];
   const add = (name, kind, count, o = {}) => { if (count > 0) plan.push({ name, kind, count, seed: seedOf(track, name), ...o }); };
@@ -124,10 +125,11 @@ export function ambientPlan(track, climateId = pickClimate(track), { calm = ambi
   }
   if (id === 'versailles') {
     add('fountain', 'fountain', n('fountain'), { spots: weighted(anchorsOf('fountain')), tint: light });
-    if (night) add('fireflies', 'fireflies', n('fireflies'));
-    else if (!calm) {
-      add('petals', 'petals', n('petals'), { tint: light });   // by day, petals from the parterres drift over the allées
-    }
+    // Fireflies after dark, petals by day. A race whose weather (`plan`, weather.js) passes from one to the other has
+    // both, each marked with `when`: the weather shows the one that suits the hour (climate.js nightVisible).
+    const dark = weather ? weather.needs.night : night, day = weather ? weather.keys.some(k => !(CLIMATE_FLAGS[k.climate]?.night > 0)) : !night, both = dark && day;
+    if (dark) add('fireflies', 'fireflies', n('fireflies'), both ? { when: 'night' } : {});
+    if (day && !calm) add('petals', 'petals', n('petals'), { tint: light, ...(both ? { when: 'day' } : {}) });   // by day, petals from the parterres drift over the allées
   }
   if (id === 'montmartre') {
     if (!calm) add('leaves', 'leaves', n('leaves'), { tint: light });
@@ -172,8 +174,9 @@ export function* buildAmbient(world, track) {
   const make = (o, list) => {
     const e = createEmitter(o); if (!e) return;
     e.name = 'ambient:' + o.name; disposable(e.material); world.add(e); list.push(e);
+    if (o.when) nightVisible(e, o.when === 'night');
   };
-  for (const o of ambientPlan(track, climate, { calm })) { make(o, reg.emitters); yield; }
+  for (const o of ambientPlan(track, climate, { calm, plan: G.layout?.weather ?? null })) { make(o, reg.emitters); yield; }
   if (!calm) for (const o of celebrationPlan(track, climate)) { make(o, reg.celebration); yield; }
 }
 

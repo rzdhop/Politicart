@@ -5,7 +5,7 @@
 // Citroën 2CVs, bistro tables, the painters' red parasols and easels, vine
 // stocks, trees. Merged pieces go through versailles-props.js merged() (baked
 // to the shared finishes, merged by material: one draw per finish).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cone, cyl, mat, sph, tag, textPlane } from '../primitives.js';
 import { G, disposable } from '../state.js';

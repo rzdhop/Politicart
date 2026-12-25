@@ -35,7 +35,7 @@ import { settleUpdates, startUpdates } from './update.js';
 import { drawsStage, launching, renderPreview, restStage, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
-import { G } from './engine/state.js';
+import { DRIFT, G } from './engine/state.js';
 import { $, clamp, fmtTime } from './engine/util.js';
 import { hud } from './ui/Hud.tsx';
 import { mountUi } from './ui/mount.tsx';
@@ -64,7 +64,7 @@ function updateHUD(p) {
   h.lap.setText(lapText(p));
   h.time.setText(fmtTime(p.finished ? p.finishTime : p.time) + (p.bestLap < Infinity ? '  ·  meilleur tour ' + fmtTime(p.bestLap) : ''));
   h.speed.setValue(p.speed * 3.2);
-  h.drift.setValue(clamp(p.driftCharge / 2, 0, 1)); h.drift.setColor(p.driftCharge > 2 ? '#ff7a1a' : p.driftCharge > 1 ? '#ffd34d' : '#7cc4ff');
+  h.drift.setValue(clamp(p.driftCharge / DRIFT.super, 0, 1)); h.drift.setColor(p.driftCharge > DRIFT.super ? '#ff7a1a' : p.driftCharge > DRIFT.mini ? '#ffd34d' : '#7cc4ff');
   let shown;
   if (p.itemRolling) { const ids = Object.keys(ITEMS); const it = ITEMS[ids[Math.floor(p.time * 16) % ids.length]]; shown = it.icon + '|…'; }
   else if (p.item) shown = ITEMS[p.item].icon + '|' + ITEMS[p.item].name + '|' + (p.itemTier || 'common') + '|' + (p.itemUses || 1); else shown = '·|aucun objet';
@@ -134,6 +134,7 @@ window.addEventListener('keydown', e => {
   if (['ControlLeft', 'ControlRight', 'KeyE', 'Enter'].includes(e.code)) actions.useItem();
   if (['KeyF', 'ShiftLeft', 'ShiftRight'].includes(e.code)) actions.usePower();
   if (e.code === 'Escape' && !isNetRace()) { if (G.state === 'race' || G.state === 'countdown') actions.pause(); else if (G.state === 'paused') actions.resume(); }
+  else if (e.code === 'Escape') actions.askQuit();   // a team race cannot pause: Escape asks whether to leave it
   if (e.code === 'KeyM') actions.toggleMute(false);
   // The admin's god console over the race (DEC-031); the action ignores everyone else.
   if (e.code === 'KeyG' && ['race', 'countdown', 'paused'].includes(G.state)) actions.toggleGodConsole();
@@ -301,4 +302,4 @@ requestAnimationFrame(frame);
 // stream() is read-only: what a race that started before its decor was built still has to build and prime, null once done.
 // drawn() is read-only: the last frame's draw calls and triangles.
 // thumbs() is read-only: the circuits' thumbnails (thumbs.js thumbStatus): how many are rendered, the slices' cost.
-window.__kr = { endRace, karts: () => (G.karts || []).map(k => ({ charId: k.def.id, style: { ...k.style } })), stage: () => stageInfo(), prebuild: () => prebuildStatus(), stream: () => streamStatus(), drawn: () => { const { calls, triangles } = getRenderer().info.render; return { calls, triangles }; }, thumbs: () => thumbStatus() };
+window.__kr = { programs: () => getRenderer().info.programs.map(p => p.name + ' x' + p.usedTimes + ' ' + p.cacheKey.length), endRace, karts: () => (G.karts || []).map(k => ({ charId: k.def.id, style: { ...k.style } })), stage: () => stageInfo(), prebuild: () => prebuildStatus(), stream: () => streamStatus(), drawn: () => { const { calls, triangles } = getRenderer().info.render; return { calls, triangles }; }, thumbs: () => thumbStatus() };

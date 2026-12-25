@@ -12,7 +12,7 @@
 // (decor/trees.js), and below lampAt(), bench(), litterBin() and bollard()
 // furniture. They add nothing to the scene when called: their batches are
 // flushed after the decor (track.js), one draw per part and 200 m cell.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { bakeVertexColours, finishOf, mergeByMaterial, mergeInWorld } from '../geo.js';
 import { box, cone, cyl, imgPlane, mat, plane, sph, tag, textPlane, torus } from '../primitives.js';

@@ -84,6 +84,7 @@ test.describe('R-19 dashboard', () => {
     await expect(admin.locator('#dash-users tr')).toHaveCount(1);
     await expect(admin.locator('#dash-users')).toContainText(alice);
     await admin.locator('#dash-ban-reason').fill('spam');
+    admin.once('dialog', (dialog) => void dialog.accept());   // « Bannir … ? »: the dashboard asks before a ban
     await admin.locator('#dash-users tr').first().locator('button', { hasText: 'Bannir' }).click();
     await expect(admin.locator('#dash-status')).toContainText('Compte banni');
     await expect(admin.locator('#dash-users')).toContainText('banni·e : spam');

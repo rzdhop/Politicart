@@ -22,13 +22,19 @@ let ws = null;
  * are equal). /api/kr gives the server's; a page that finds another number is not the server's build, and looks for a
  * newer one (src/update.js).
  */
-export const PROTOCOL = 3;
+export const PROTOCOL = 5;
 
 let view = Object.freeze({ status: 'idle', id: null, room: null, error: null, friends: [], invite: null, notice: null });
 const viewListeners = new Set();
 const handlers = { race: null, snap: null, results: null, profile: null, kartJoin: null, pong: null };
 let pendingName = '';
 let pendingToken = null;
+// Coming back after a lost socket. The server holds a player's seat in a room for a moment (server.js holdMs) and
+// names it by the `resume` token of its welcome: a new socket that says it in hello takes the seat back, the same
+// player id, the race still running. BACKOFF: when the tries are made (ms after the previous one); they end well
+// inside the server's 20 seconds.
+const BACKOFF = [400, 800, 1600, 3200, 6400];
+let resume = null, lastUrl = null, tries = 0, retry = null, resuming = false;
 
 function publish(patch) {
   view = Object.freeze({ ...view, ...patch });
@@ -47,6 +53,8 @@ export function onNet(fn) { viewListeners.add(fn); return () => { viewListeners.
 /** Register the race consumers. Each takes the server's message. */
 export function onRace(fn) { handlers.race = fn; }
 export function onSnap(fn) { handlers.snap = fn; }
+/** fn(server, client): the protocol number the server speaks, at every welcome (a tab that outlived a deploy finds out here). */
+export function onProtocol(fn) { handlers.protocol = fn; }
 export function onResults(fn) { handlers.results = fn; }
 /** A kart joined the race in progress (the admin as a god). */
 export function onKartJoin(fn) { handlers.kartJoin = fn; }
@@ -143,9 +151,18 @@ export async function waitForServer({
 
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 
+// A page in the background says so: the server then sends it two race snapshots a second instead of thirty
+// (a phone player who switches apps was sent the whole stream for the rest of the race).
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => send({ t: 'vis', hidden: document.hidden === true }));
+
 function onMessage(raw) {
   let m; try { m = JSON.parse(typeof raw === 'string' ? raw : String(raw)); } catch { return; }
-  if (m.t === 'welcome') { publish({ id: m.id }); handlers.profile?.(m.profile ?? null, 0, 0, null); if (m.profile) send({ t: 'friends' }); }
+  if (m.t === 'welcome') {
+    handlers.protocol?.(m.protocol, PROTOCOL);
+    const lost = resuming && !m.resumed;          // back too late: the seat is gone, and the room with it
+    resume = typeof m.resume === 'string' ? m.resume : null; resuming = false; tries = 0;
+    publish(lost ? { id: m.id, room: null, error: 'Connexion au serveur perdue.' } : { id: m.id }); handlers.profile?.(m.profile ?? null, 0, 0, null); if (m.profile) send({ t: 'friends' });
+  }
   else if (m.t === 'room') publish({ room: m.room, error: null });
   else if (m.t === 'error') publish({ error: m.msg, notice: null });
   else if (m.t === 'notice') publish({ notice: m.msg, error: null });
@@ -168,20 +185,32 @@ function onMessage(raw) {
 export function connect(url, name, token) {
   pendingName = name ?? pendingName;
   if (token !== undefined) pendingToken = token;
-  const hello = () => send({ t: 'hello', name: pendingName, token: pendingToken || undefined });
+  const hello = () => send({ t: 'hello', name: pendingName, token: pendingToken || undefined, protocol: PROTOCOL, ...(resuming && resume ? { resume } : {}) });
   if (ws && (ws.readyState === 0 || ws.readyState === 1)) { if (ws.readyState === 1) hello(); return; }
   if (!Transport) { publish({ status: 'closed', error: 'Pas de WebSocket dans ce navigateur.' }); return; }
-  publish({ status: 'connecting', error: null });
+  if (!resuming) publish({ status: 'connecting', error: null });
+  lastUrl = url;
   const sock = new Transport(url); ws = sock;
-  sock.onopen = () => { if (ws !== sock) return; publish({ status: 'open' }); hello(); };
+  sock.onopen = () => { if (ws !== sock) return; publish({ status: 'open' }); hello(); if (typeof document !== 'undefined' && document.hidden) send({ t: 'vis', hidden: true }); };
   sock.onmessage = e => { if (ws === sock) onMessage(e.data); };
-  sock.onclose = () => { if (ws !== sock) return; ws = null; publish({ status: 'closed', room: null, friends: [], error: view.error ?? 'Connexion au serveur perdue.' }); };
-  sock.onerror = () => { if (ws === sock) publish({ error: 'Serveur injoignable.' }); };
+  sock.onclose = () => {
+    if (ws !== sock) return; ws = null;
+    // in a room: try to come back to the seat the server holds, a few times, before giving the room up
+    if (view.room && resume && tries < BACKOFF.length) {
+      resuming = true; publish({ status: 'reconnecting', error: null });
+      retry = setTimeout(() => { retry = null; if (resuming && !ws) connect(lastUrl); }, BACKOFF[tries++]);
+      return;
+    }
+    resuming = false;
+    publish({ status: 'closed', room: null, friends: [], error: view.error ?? 'Connexion au serveur perdue.' });
+  };
+  sock.onerror = () => { if (ws === sock && !resuming) publish({ error: 'Serveur injoignable.' }); };
 }
 
 /** Close the connection and forget the room. */
 export function disconnect() {
   const sock = ws; ws = null;
+  if (retry) clearTimeout(retry); retry = null; resuming = false; resume = null; tries = 0;
   if (sock) try { sock.close(); } catch { /* already closed */ }
   publish({ status: 'idle', room: null, error: null, friends: [], invite: null, notice: null });
 }

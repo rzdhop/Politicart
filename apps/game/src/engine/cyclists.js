@@ -19,14 +19,14 @@
 // Like the crossings, they are simulation state: the game server steps them
 // and sends their positions in each snapshot (netstate.js); a networked
 // client only places the meshes (applyCyclists).
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { sfxFor } from './audio.js';
 import { say } from './events.js';
 import { stunKart } from './items.js';
 import { box, cyl, mat, sph } from './primitives.js';
 import { G, bikeLaneOf } from './state.js';
-import { clamp, lerp, pick, rand, wrapAngle } from './util.js';
+import { clamp, doubles, lerp, pick, rand, wrapAngle } from './util.js';
 
 const HIT_R = 2.3;                // contact radius with a kart; a cargo bike is wider
 const JERSEYS = [0xe63946, 0xf2c14e, 0x2a9d8f, 0x1f3a93, 0xffffff, 0xff7f11, 0x7b2cbf, 0x9ad04f];
@@ -114,7 +114,7 @@ export function buildCyclists(scene, rng, n = RIDERS.min) {
     const d = (30 + i * gap + rng.rand(-0.3, 0.3) * gap + G.N) % G.N;
     const mesh = buildBike(); scene.add(mesh);
     const base = rng.rand(6, 9), mid = laneMid(G.samples[Math.floor(d) % G.N]);
-    const c = { d, lat: mid + rng.rand(-0.8, 0.8), target: mid, speed: base, want: base, base, dir: 1, timer: rng.rand(1, 6), fallen: 0, wob: rng.rand(0, 6.28), x: 0, z: 0, h: 0, y: 0, r: HIT_R, whim: 'lane', mesh };
+    const c = doubles({ d, lat: mid + rng.rand(-0.8, 0.8), target: mid, speed: base, want: base, base, dir: 1, timer: rng.rand(1, 6), fallen: 0, wob: rng.rand(0, 6.28), x: 0, z: 0, h: 0, y: 0, r: HIT_R, whim: 'lane', mesh });
     placeCyclist(c); G.cyclists.push(c);
   }
 }

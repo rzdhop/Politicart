@@ -38,6 +38,8 @@ async function clock(page: Page): Promise<number> {
 test.beforeEach(async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // a shader that does not compile is only a console error: three.js draws nothing for it and carries on
+  page.on('console', (m) => { if (m.type() === 'error' && /THREE\.WebGL(Program|Shader)|Can not resolve #include/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   await page.goto('/');
   // Three.js comes from a CDN and the renderer is built at script load, so a
   // page error here means nothing else in the spec is meaningful.

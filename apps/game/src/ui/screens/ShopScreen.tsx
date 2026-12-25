@@ -23,7 +23,7 @@ import {
 } from '@politikart/ui';
 
 import {
-  BOX_BUNDLE, BOX_ODDS, BOX_PRICE, CHAR_GRADE, CHAR_PRICE, COIN_DROPS, PART_CATEGORIES, PART_GRADE, PART_PRICE, REFUND, TRAIL_GRADE, TRAIL_OPTIONS,
+  BOX_BUNDLE, BOX_ODDS, BOX_PRICE, CHAR_GRADE, CHAR_PRICE, COIN_DROPS, PART_CATEGORIES, PART_GRADE, PART_PRICE, PITY_AT, REFUND, TRAIL_GRADE, TRAIL_OPTIONS, TRAIL_PRICE, boxPrice,
   ownsChar, ownsPart, ownsTrail,
 } from '../../engine/catalog.js';
 import { CHARACTERS } from '../../engine/data.js';
@@ -32,7 +32,8 @@ import { stageDrag } from '../../engine/stageinput.js';
 import { historyItems } from '../drops';
 import { GRADE_LABELS, optionLabel, PART_CHOICES, partPhrase, trailLabel } from '../kartChoices';
 import { PartArt } from '../PartArt';
-import { actions, ownedOf, type Grade, type Owned, type UiSnapshot } from '../store';
+import { potText, SignUpButton } from './ResultsScreen';
+import { actions, ownedOf, statsOf, type Grade, type Owned, type UiSnapshot } from '../store';
 import type { Character } from '../types';
 
 const CHARS = CHARACTERS as unknown as Character[];
@@ -75,8 +76,11 @@ const ODDS_ROWS = [
   { key: 'coins', label: 'Politicoins', odds: 1 - BOX_ODDS.char - BOX_ODDS.part },
   ...(COIN_DROPS as unknown as [number, number][]).map(([amount, odds]) => ({ key: 'coins-' + amount, label: fr(amount) + ' politicoins', odds, sub: true })),
 ];
+/** The least an opening gives back. */
+const FLOOR = Math.min(...(COIN_DROPS as unknown as [number, number][]).map(([a]) => a));
 const ODDS_CAPTION = 'Une urne dorée à ' + fr(BOX_PRICE) + ' politicoins, ou cinq pour ' + fr(BOX_BUNDLE.price) + '. On y trouve un·e candidat·e ' + pct(BOX_ODDS.char)
   + ' du temps, une pièce de kart ou une traînée ' + pct(BOX_ODDS.part) + ' du temps, et le reste du temps des politicoins. '
+  + 'Aucune urne ne rend moins de ' + fr(FLOOR) + ' politicoins. Garantie : après ' + (PITY_AT - 1) + ' urnes de politicoins d’affilée, la suivante contient une pièce ou une traînée que vous n’avez pas encore. '
   + 'Un doublon est remboursé selon sa rareté (de ' + fr(REFUND.rare) + ' à ' + fr(REFUND.incredible) + ' politicoins).';
 const JACKPOT = Math.max(...(COIN_DROPS as unknown as [number, number][]).map(([a]) => a));
 const BUNDLE_SAVING = Math.round((1 - BOX_BUNDLE.price / (BOX_PRICE * BOX_BUNDLE.count)) * 100);
@@ -93,7 +97,8 @@ const TRAILS = (TRAIL_OPTIONS as readonly string[]).filter(t => t !== 'none');
 export function collectionOf(owned: Owned | null) {
   const count = new Map<Grade, { have: number; total: number }>(GRADE_ORDER.map(g => [g, { have: 0, total: 0 }]));
   const add = (grade: Grade, have: boolean) => { const c = count.get(grade)!; c.total++; if (have) c.have++; };
-  for (const c of CHARS) add(CHAR_GRADES[c.id] ?? 'common', ownsChar(owned, c.id));
+  // The starters are everyone's from the first visit: they are not part of a collection (the account screen counts the same way).
+  for (const c of CHARS) if (!(STARTERS as readonly string[]).includes(c.id)) add(CHAR_GRADES[c.id] ?? 'common', ownsChar(owned, c.id));
   for (const [cat, v] of SELLABLE_PARTS) add(PART_GRADES[cat]![v]!, ownsPart(owned, cat, v));
   for (const t of TRAILS) add(TRAIL_GRADES[t]!, ownsTrail(owned, t));
   const shares: CollectionShare[] = GRADE_ORDER.map(g => ({ grade: g, ...count.get(g)!, label: GRADE_LABELS[g] + ' : ' + count.get(g)!.have + ' sur ' + count.get(g)!.total }));
@@ -142,28 +147,36 @@ function offerImage(ui: UiSnapshot, o: Offer) {
 function BoxPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest: boolean }) {
   const picks = guest ? { now: [], next: null } : picksFor(ui);
   const tryOn = ui.tryOn;
+  const stats = statsOf(ui.account?.profile.stats);
+  const one = boxPrice(1, guest ? 1 : stats.boxes) as number;   // an account's first box is free (D11)
+  const left = PITY_AT - stats.pity;                            // openings until the guarantee, this one included
   return (
     <div role="tabpanel" id="shop-panel-box" aria-labelledby="shop-tab-box" hidden={ui.shop.tab !== 'box'} style={COLUMN}>
       <ShopHero
         id="shop-hero"
         title="La Politibox"
-        tagline="Un·e candidat·e, une pièce rare ou une traînée introuvable ailleurs : tout peut sortir de l’urne dorée."
+        tagline="Un·e candidat·e, une pièce rare ou une traînée : tout peut sortir de l’urne dorée, et jamais moins de 30 politicoins."
         perks={[
           { label: 'Candidat·e', value: pct(BOX_ODDS.char) },
           { label: 'Pièce ou traînée', value: pct(BOX_ODDS.part) },
           { label: 'politicoins au jackpot', value: fr(JACKPOT) },
           { label: 'le lot de ' + BOX_BUNDLE.count, value: '−' + BUNDLE_SAVING + ' %' },
         ]}
-        flag="Traînées exclusives"
+        flag={'Garantie : ' + PITY_AT + ' urnes'}
       >
-        <Button id="b-open-box" disabled={guest || ui.shop.busy || coins < BOX_PRICE} onClick={() => { void actions.openBox(1); }}>
-          {'Ouvrir une Politibox · ' + fr(BOX_PRICE)}
+        <Button id="b-open-box" disabled={guest || ui.shop.busy || coins < one} onClick={() => { void actions.openBox(1); }}>
+          {one ? 'Ouvrir une Politibox · ' + fr(one) : 'Ouvrir votre première Politibox · offerte'}
         </Button>
         <Button id="b-open-box-five" variant="ghost" disabled={guest || ui.shop.busy || coins < BOX_BUNDLE.price} onClick={() => { void actions.openBox(5); }}>
           {'Ouvrir ×' + BOX_BUNDLE.count + ' · ' + fr(BOX_BUNDLE.price)}
         </Button>
       </ShopHero>
-      {!guest && coins < BOX_PRICE ? <Disclaimer>Gagnez des politicoins en course : chaque place rapporte, les pièces sur la route aussi, et la première course du jour un bonus.</Disclaimer> : null}
+      {guest ? null : (
+        <Disclaimer id="box-pity">
+          {left <= 1 ? 'Garantie : votre prochaine urne contient une pièce ou une traînée que vous n’avez pas.' : 'Garantie : une pièce ou une traînée que vous n’avez pas dans ' + left + ' urnes au plus.'}
+        </Disclaimer>
+      )}
+      {!guest && coins < one ? <Disclaimer>Gagnez des politicoins en course : chaque place rapporte, les pièces sur la route aussi, et la première course du jour un bonus.</Disclaimer> : null}
       {picks.now.length ? (
         <section id="shop-picks" className="shop-cat">
           <Heading level={3} style={{ fontSize: 22, textAlign: 'left' }}>À votre portée</Heading>
@@ -256,7 +269,7 @@ function CharsPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest
   );
 }
 
-/** Every part option above the commons, by category, and the trails (the Politibox's alone): each can be tried on, and an owned one equipped. */
+/** Every part option above the commons, by category, and the trails: each can be tried on and bought, and an owned one equipped. */
 function PartsPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest: boolean }) {
   const owned = ownedOf(ui);
   const tryOn = ui.tryOn;
@@ -304,13 +317,15 @@ function PartsPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest
           </section>
         );
       })}
-      {/* The trails are the Politibox's alone (DEC-036): a card each with its preview streaming behind a kart, no price, the reason on the button. */}
+      {/* The trails are sold like the parts, at TRAIL_PRICE, and still drop from the Politibox (D11): a card each with its preview streaming behind a kart. */}
       <section id="shop-trails" className="shop-cat">
-        <Heading level={3} style={{ fontSize: 20, textAlign: 'left' }}>Traînées · exclusivités Politibox</Heading>
+        <Heading level={3} style={{ fontSize: 20, textAlign: 'left' }}>Traînées</Heading>
         <div className="shop-grid">
           {TRAILS.map(t => {
             const grade = TRAIL_GRADES[t]!;
+            const price = (TRAIL_PRICE as Record<string, number>)[grade]!;
             const mine = ownsTrail(owned, t);
+            const locked = guest ? 'Compte requis' : coins < price ? 'Pas assez de politicoins' : undefined;
             return (
               <ShopCard
                 priceFormat={fr}
@@ -321,10 +336,14 @@ function PartsPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest
                 grade={grade}
                 gradeLabel={GRADE_LABELS[grade]}
                 image={<TrailStrip trail={t as TrailKind} label={trailLabel(t)} />}
+                price={price}
                 owned={mine}
-                locked="Politibox uniquement"
+                locked={locked}
+                spotlight={!mine && !locked ? 'À votre portée' : undefined}
+                onBuy={() => { void actions.buyPart('trail', t); }}
+                buyLabel="Acheter"
                 ownedLabel="Acquise"
-                buyProps={{ id: 'b-trail-' + t }}
+                buyProps={{ id: 'b-trail-' + t, ...busy(ui) }}
                 onTry={mine && !guest ? () => actions.equip('trail', t) : () => tryIt('trail', t)}
                 tryLabel={mine && !guest ? 'Équiper' : 'Essayer'}
                 trying={tryOn?.category === 'trail' && tryOn?.value === t}
@@ -341,7 +360,7 @@ function PartsPanel({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest
 /**
  * The fitting room beside the shelves (DEC-073): the player's kart on the
  * podium, wearing what they tried on, with what it is, its grade and the
- * way to own it -- buy it, win it in a Politibox (a trail), or equip it if
+ * way to own it -- buy it, or equip it if
  * it is already theirs -- and the way to take it off.
  */
 function FittingRoom({ ui, coins, guest }: { ui: UiSnapshot; coins: number; guest: boolean }) {
@@ -356,7 +375,7 @@ function FittingRoom({ ui, coins, guest }: { ui: UiSnapshot; coins: number; gues
   const owned = ownedOf(ui);
   const trail = t.category === 'trail';
   const grade = trail ? TRAIL_GRADES[t.value] ?? 'common' : PART_GRADES[t.category]?.[t.value] ?? 'common';
-  const price = trail ? null : PART_PRICE[grade];
+  const price = (trail ? TRAIL_PRICE as Record<string, number> : PART_PRICE)[grade];
   const mine = trail ? ownsTrail(owned, t.value) : ownsPart(owned, t.category, t.value);
   const name = trail ? 'Traînée ' + trailLabel(t.value).toLowerCase() : partPhrase(t.category, t.value);
   return (
@@ -369,8 +388,6 @@ function FittingRoom({ ui, coins, guest }: { ui: UiSnapshot; coins: number; gues
       <Row className="fitting-actions">
         {mine && !guest ? (
           <Button id="b-fit-equip" onClick={() => actions.equip(t.category, t.value)}>Équiper</Button>
-        ) : trail ? (
-          <Button id="b-fit-box" onClick={() => actions.shopTab('box')}>Tenter la Politibox</Button>
         ) : (
           <Button id="b-fit-buy" disabled={guest || ui.shop.busy || coins < (price ?? 0)} onClick={() => { void actions.buyPart(t.category, t.value); }}>
             {guest ? 'Compte requis' : coins < (price ?? 0) ? 'Encore ' + fr((price ?? 0) - coins) + ' politicoins' : 'Acheter · ' + fr(price ?? 0)}
@@ -404,7 +421,14 @@ export function ShopScreen({ ui }: { ui: UiSnapshot }) {
         <CoinCount value={coins} label="politicoins" size="lg" format={fr} valueProps={{ id: 'coins' }} />
         {guest ? null : <CollectionMeter id="shop-collection" label="Collection" have={coll.have} total={coll.total} shares={coll.shares} figure={coll.have + ' / ' + coll.total} />}
       </div>
-      {guest ? <Disclaimer id="shop-guest" style={{ color: 'var(--gold)' }}>Créez un compte pour gagner des politicoins.</Disclaimer> : null}
+      {guest ? (
+        <div id="shop-guest" className="guest-invite">
+          <Disclaimer style={{ color: 'var(--gold)' }}>
+            {ui.guestPot.xp || ui.guestPot.coins ? 'Votre cagnotte invité : ' + potText(ui.guestPot) + '. Un compte les encaisse et ouvre la Boutique.' : 'La Boutique s’ouvre avec un compte : vos courses y rapportent des politicoins.'}
+          </Disclaimer>
+          <SignUpButton id="b-shop-signup" />
+        </div>
+      ) : null}
       <Disclaimer id="shop-error" role="status" hidden={!ui.shop.error} style={{ color: '#ff8a8a' }}>{ui.shop.error ?? ''}</Disclaimer>
       <Disclaimer id="shop-notice" role="status" hidden={!ui.shop.notice} style={{ color: 'var(--gold)' }}>{ui.shop.notice ?? ''}</Disclaimer>
       <SelectLayout className="shop-layout">

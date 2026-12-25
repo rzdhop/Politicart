@@ -15,7 +15,7 @@
 // Mur des je t'aime. Street life: tourists in groups behind their guide,
 // painters, mimes, Citroën 2CVs parked along the streets, café terraces,
 // pigeons, terraced houses stepping up beside the climb, lamps lit at dusk.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { G, getPoly, isClear } from '../state.js';
 import { pick, rand } from '../util.js';

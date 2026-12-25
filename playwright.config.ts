@@ -100,6 +100,7 @@ export default defineConfig({
         PORT: '4180',
         HOST: '127.0.0.1',
         POLITIKART_MAX_RACE_S: '15',
+        POLITIKART_TEST_SOLO_MIN_S: '5',   // a solo race is paid from 5 s here, not 75 (shop.spec.ts reports one)
         POLITIKART_DATA: ':memory:',
         POLITIKART_ADMIN_USER: ADMIN_USER,
         POLITIKART_ADMIN_PASSWORD_HASH: process.env.POLITIKART_E2E_ADMIN_HASH,

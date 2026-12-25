@@ -2,7 +2,138 @@
 
 Current state only. History lives in git.
 
-## Latest task -- 2026-12-25: fifteen-agent review, plan, five workstreams, playtests (on main)
+## Where to pick up (written at the end of the second session, 2026-12-25)
+
+Everything is committed and pushed on `feature/optimistic-cerf-h8o0ju`
+(tip: "D14, the rest: shops on the Paris blocks, ..."), not merged, no PR.
+D14 (maps) is done but for the small items listed under point 3 below.
+**Next, in the order the owner agreed:** D12 d (live Workshop push), then
+the server-side reward quests ready for ads, then the server and interface
+leftovers (points 4 and 5 below), then the migration behind Cloudflare.
+The owner keeps the street walls as they stand (no stretch opened).
+
+To look at a race in a browser: `npm run build -w @politikart/game`, then
+`npx vite preview` in `apps/game` (port 4173); `?weathercapture=1` with
+`window.__weather = { keys: [{ t, climate }], t }` set before the race holds
+a chosen sky. Nothing of mine is left running outside the repository.
+
+## Latest task -- 2026-12-25 (second session): owner's decisions, Three.js 0.188, shared-server work
+
+Branch `feature/optimistic-cerf-h8o0ju`, pushed, **not merged, no PR** (the
+owner did not ask for one). Read `docs/PLAN.md` section 1.2 bis for the
+owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
+`docs/reviews/R01.md` .. `R16.md`.
+
+- **Checks at the tip:** typecheck clean; game 1,385 unit tests (70 files);
+  server 233; `packages/ui` 557 (not re-run since the CSS commits); build
+  about 443 kB brotli. E2E in headless Chromium (software WebGL): 66 of 84
+  passed on the full run; the 17 that fail are race specs that need more
+  than the 4 to 5 frames a second this machine draws (same frame rate on
+  0.128, measured on the same fixed race; the plan's TST-1 « test clock »
+  would fix them); the stale dashboard spec was fixed. Multiplayer spec: 5/5.
+- **Done and pushed in this session:**
+  - Phone layout (PT-4/5/6), hidden screens sit out store changes, request
+    timeouts, one collection count, offline title.
+  - Server hardening: login gate (scrypt queue, per-address budget, IPv6
+    /64 keys, `TRUST_PROXY=cloudflare`), connection caps, drain on SIGTERM
+    (`POLITIKART_DRAIN_S`), no source maps served, DB indexes and timeouts,
+    stats document kept in memory, roster with ETag and compression.
+  - Race fixes: results 40 s after the first human finisher (D12 b), parked
+    karts, reversing into walls and obstacles, megaphone NaN, idle detection
+    on input *changes*, away drivers not paid, a one-human room paid as solo.
+  - **Three.js 0.128 -> 0.188** in one hop, colour management off
+    (`engine/three.js` is the one import door). Portraits go through the
+    canvas (no render target). The race is visually the same on a fixed
+    seed (captures compared); the stage's velvet was retuned; other sheen
+    materials (hair, cloth) now render as the template's values say, a
+    little lighter than on 0.128: left as is, the owner may judge.
+    `renderer.info.render.calls` now includes the shadow pass (three's own
+    accounting change), so counts read about 300 higher than before.
+  - Race CPU: `util.js doubles()` and one wake-up per snapshot: 70.8 ->
+    45.1 ms of CPU per second of race (measured side by side).
+  - Bandwidth: thinned snapshots (protocol 4): 53.0 -> 28.0 kB/s per
+    player; a hidden tab gets 2 snapshots a second; a page from before a
+    deploy is told to reload.
+  - Reconnection (D12 c): seat held 20 s (`POLITIKART_HOLD_S`), client
+    retries and resumes the race.
+  - Deployment: `docker-compose.yml` (Cloudflare Tunnel, limits),
+    Dockerfile with jemalloc and HEALTHCHECK, `docs/SELF-HOSTING.md`
+    rewritten. **The image was never built** (no Docker daemon here).
+  - Gameplay (owner's D7, D8, D9): soft drift (`state.js DRIFT`), penalty
+    caps (`caps.test.js`), slipstream, rocket start, three levels with the
+    player starting mid-grid (`data.js DIFFICULTY`, `levels.test.js`).
+  - D12 a: Escape or the touch ✕ asks before leaving a team race
+    (`store.ts quitAsk`, `PauseScreen.tsx QuitPrompt`).
+  - D13: a solo race is paid only against the ticket of its start
+    (`POST /api/race/start`, `accounts.js`); `POLITIKART_TEST_SOLO_MIN_S`
+    is for the browser tests' server only.
+  - D11: Politibox floor (30) and guarantee (`catalog.js PITY_AT` 12, the
+    counter is `stats.pity`), trails sold (`TRAIL_PRICE`), first box free
+    (`boxPrice`), level bonus flat at 150.
+  - D10: the guest's pot (`catalog.js GUEST_CARRY`, localStorage
+    `politikart-guest`), « Créer un compte pour tout garder » on results,
+    select and shop, handed over at registration (`carry`). Not done: a
+    locked candidate's stats shown in place.
+- **Checks after those:** game 1,433 unit tests (73 files), server 241,
+  typecheck clean, build about 446 kB brotli; browser specs run: shop 5/5,
+  levels 2/2, multiplayer quit test passes (races on the test server last
+  15 s: a browser test in a race has about ten seconds to act).
+- **Not done yet, in the order planned:**
+  1. D12 d (live Workshop push); seed the last `Math.random`; tie-break
+     interpolation.
+  2. A server-side reward quest system ready for ads (no ad network
+     integrated: the owner's).
+  3. Maps (D14, PT-2, the owner's top priority), design in
+     `docs/reviews/R16.md` (11 steps). **Done:** weather drawn from the
+     race seed and changing during the race (`engine/weather.js`, pure;
+     `climate.js updateWeather` writes the same lights, fog, sky shader,
+     clouds, glows, rain and wet road, nothing built mid-race); street
+     walls from a painted façade atlas on Marseille, Montmartre and
+     Versailles, both tiers (`decor/facade-atlas.js`, `decor/streetwall.js`),
+     with windows that light at night; skyline rings and landmark cards on
+     the five circuits (`decor/skyline.js`); awnings and hanging signs in
+     relief on the street walls' shops (4 triangles a shop, same atlas);
+     the Paris blocks' ground floors are a painted street of shops
+     (`facade-atlas.js shopStrip`, `elysee-props.js kit().shops`), their
+     stone tile slid by whole bays per block and its windows varied
+     (`textures.js` facade); a brighter Versailles hedge; fireflies and
+     petals follow a day/night change (`climate.js nightVisible`); hills on
+     empty ground at Montmartre, Versailles and Marseille (`data.js hills`:
+     they stay behind the walls from the road, seen from the heights only).
+     **Left (smaller):** terrace and scooter cards against the walls on
+     « détaillés » (R16 § 3.4), the upper floors of the Paris blocks do not
+     light their windows with the weather (only the build-time batch does),
+     the particles' tint keeps the starting climate, `streetwall.open`
+     stretches (none set, the owner keeps the walls as they stand).
+     **Owner's answers (2026-12-25):**
+     the walls stay where they stand (no stretch forced open for now); rain
+     takes a little grip, not much: at its wettest a kart turns 6 % less
+     and a drift slides 18 % wider (`weather.js WET_TURN, WET_SLIDE`;
+     `G.wet` set by `race.js simStep` from the layout's weather, read by
+     `physics.js updateKart`, the same on the server and the clients).
+     PROTOCOL is 5 for it (client `engine/net.js`, server `server.js`).
+     Capture switch for visual checks: `?weathercapture=1` with
+     `window.__weather = { keys, t }`.
+  4. Server leftovers: binary snapshots, inputs on change, WebSocket Origin
+     check, friend presence cache, parallel team payout, gifts by account,
+     stale-chunk handling after a deploy, Docker build in CI, SRV-6.
+  5. Interface: PT-8, PT-9, PT-13, sticky foot on select/tracks, dashboard
+     confirmations, InviteBanner in garage/shop/lootbox.
+- **Checks after the maps work:** game 1,469 unit tests (77 files), server
+  241, typecheck clean, build about 457 kB brotli. The browser race tests
+  (`e2e/game.spec.ts`) time out on the countdown in this container (22.5 s
+  against a 20 s limit); the sources from before the maps work take 21.6 to
+  24.6 s on the same machine, so it is the software rendering here.
+  A new engine module that only a race needs must be listed in
+  `apps/game/scripts/chunks.mjs` RACE_MODULES, or the core and race chunks
+  import each other and the page stops at « Chargement… ».
+- **Traps met:** a `//` comment in the middle of a long engine line eats
+  the rest of the line (use `/* */`); the e2e game server listens on 4180
+  and the preview on 4173, both reused if already running, so a stale
+  `apps/game/dist` or another process on those ports gives false results
+  (rebuild before a run); Playwright needs nothing special here now.
+
+## Previous task -- 2026-12-25: fifteen-agent review, plan, five workstreams, playtests (on main)
 
 Read this before starting anything: it says what exists, so it is not redone.
 

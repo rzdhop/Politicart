@@ -109,15 +109,15 @@ describe('fabric textures, headless', () => {
   it('are blank textures: nothing is drawn without a document', () => {
     const { map, normalMap } = fabric('wool');
     expect(map).toBeInstanceOf(THREE.Texture);
-    expect(map.image).toBeUndefined();
-    expect(normalMap.image).toBeUndefined();
+    expect(map.image).toBeNull();
+    expect(normalMap.image).toBeNull();
     expect(fabricTextures().bytes).toBe(0);
   });
 
   it('are dressed: sRGB albedo, linear normals, tiling with the kind\'s repeat', () => {
     const { map, normalMap } = fabric('corduroy');
-    expect(map.encoding).toBe(THREE.sRGBEncoding);
-    expect(normalMap.encoding).toBe(THREE.LinearEncoding);
+    expect(map.colorSpace).toBe(THREE.SRGBColorSpace);
+    expect(normalMap.colorSpace).toBe(THREE.NoColorSpace);
     for (const t of [map, normalMap]) {
       expect(t.wrapS).toBe(THREE.RepeatWrapping);
       expect(t.wrapT).toBe(THREE.RepeatWrapping);
@@ -146,7 +146,7 @@ describe('fabric textures, headless', () => {
     expect(hemicycleFloor()).toBe(hemicycleFloor('high'));
     expect(hemicycleFloor('low')).not.toBe(hemicycleFloor('high'));
     expect(hemicycleFloor('low', { contact: [0.5, 0.7] })).not.toBe(hemicycleFloor('low'));
-    for (const t of [stripes(), roundel(3, 0xff0000), hemicycleFloor()]) { expect(t.image).toBeUndefined(); expect(t.encoding).toBe(THREE.sRGBEncoding); }
+    for (const t of [stripes(), roundel(3, 0xff0000), hemicycleFloor()]) { expect(t.image).toBeNull(); expect(t.colorSpace).toBe(THREE.SRGBColorSpace); }
   });
 });
 

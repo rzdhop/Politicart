@@ -27,6 +27,10 @@ FROM node:26.10.0-bookworm-slim
 # database. Mount a volume on /data or they are lost with the container.
 ENV NODE_ENV=production PORT=8080 HOST=0.0.0.0 POLITIKART_DATA=/data/politikart-accounts.json
 RUN mkdir -p /data && chown node:node /data
+# jemalloc gives a finished race's memory back to the machine; glibc's allocator keeps it (measured: about 400 MB
+# held after eight races, against about 115 MB). The bare library name resolves on amd64 and on arm64.
+RUN apt-get update && apt-get install -y --no-install-recommends libjemalloc2 && rm -rf /var/lib/apt/lists/*
+ENV LD_PRELOAD=libjemalloc.so.2
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY packages/ui/package.json packages/ui/
@@ -38,4 +42,7 @@ COPY apps/game/src/engine apps/game/src/engine
 COPY --from=build /app/apps/game/dist apps/game/dist
 USER node
 EXPOSE 8080
-CMD ["node", "apps/server/src/main.js"]
+# The image has no curl: Node asks its own server. /api/kr does not touch the database.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 CMD ["node", "-e", "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/api/kr').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+# 192 MB for the main thread's heap (it uses about 10); each race thread has its own limit (apps/server/src/race.js).
+CMD ["node", "--max-old-space-size=192", "apps/server/src/main.js"]

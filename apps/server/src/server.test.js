@@ -57,12 +57,24 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'assets', 'chunk-abc123.js.br'), brotliCompressSync(Buffer.from(CHUNK)));
   writeFileSync(join(dir, 'assets', 'chunk-abc123.js.gz'), gzipSync(Buffer.from(CHUNK)));
   writeFileSync(join(dir, 'assets', 'plain-def456.js'), 'export const plain = 1;');
-  srv = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000 });
+  srv = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000, now: () => Date.now() + skew });
 });
 afterAll(() => srv.close());
 
 const url = p => `http://127.0.0.1:${srv.port}${p}`;
 const post = (p, body, token) => fetch(url(p), { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+/** Milliseconds added to the main server's clock: a solo race's ticket is taken, then the race's time passes (solo). */
+let skew = 0;
+/**
+ * Play a solo race on the main server: its ticket at the start (D13), `after`
+ * seconds on the server's clock, then the result with the ticket. Resolves
+ * the result's response.
+ */
+async function solo(token, body, { after = (typeof body.time === 'number' ? body.time : 140) + 5, ticket } = {}) {
+  const t = await (await post('/api/race/start', { trackId: body.trackId ?? null, difficulty: body.difficulty }, token)).json();
+  skew = after * 1000;
+  try { return await post('/api/progress', { ...body, ticket: ticket === undefined ? t.ticket : ticket }, token); } finally { skew = 0; }
+}
 let seq = 0;
 /** A fresh account: its name and session token. */
 async function account(prefix = 'User') {
@@ -73,7 +85,7 @@ async function account(prefix = 'User') {
 /** An open socket that said hello, as an account (token) or a guest (name). */
 async function hello(who) {
   const c = client(srv.port); await c.open;
-  c.send({ t: 'hello', ...(typeof who === 'string' ? { name: who } : { token: who.token }) });
+  c.send({ t: 'hello', protocol: 5, ...(typeof who === 'string' ? { name: who } : { token: who.token }) });
   c.welcome = await c.next(m => m.t === 'welcome');
   return c;
 }
@@ -82,7 +94,7 @@ describe('http', () => {
   it('answers the probe the client uses to show the Multijoueur button', async () => {
     const r = await fetch(url('/api/kr'));
     expect(r.status).toBe(200);
-    expect(await r.json()).toMatchObject({ kr: 'server', protocol: 3 });
+    expect(await r.json()).toMatchObject({ kr: 'server', protocol: 5 });
   });
 
   it('lets a page on another origin read the probe', async () => {
@@ -111,6 +123,21 @@ describe('http', () => {
     expect((await fetch(url('/'), { headers: { 'x-forwarded-proto': 'https' } })).headers.get('strict-transport-security')).toMatch(/max-age=\d+/);
   });
 
+  it('gives one address its share of the sockets, tells them of a restart, and never serves a source map', async () => {
+    const closed = ws => new Promise(ok => ws.on('close', code => ok(code)));
+    const open = port => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); return new Promise(ok => ws.on('open', () => ok(ws))); };
+    const two = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000, maxConnsPerAddr: 2 });
+    const a = await open(two.port), b = await open(two.port), c = await open(two.port);
+    expect(await closed(c)).toBe(1013);                                     // the third from one address is turned away
+    const leaving = closed(a);
+    a.close(); await leaving;
+    const d = await open(two.port);                                         // a place freed is a place given back
+    const restart = Promise.all([closed(b), closed(d)]);
+    expect((await fetch(`http://127.0.0.1:${two.port}/assets/anything.js.map`)).status).toBe(404);
+    await two.close();
+    expect(await restart).toEqual([1012, 1012]);                            // « service restart », which a client may answer by reconnecting
+  });
+
   it('closes a socket that talks faster than any player, and takes no more sockets or races than it was given', async () => {
     const closed = ws => new Promise(ok => ws.on('close', code => ok(code)));
     const flood = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`); await new Promise(ok => flood.on('open', ok));
@@ -125,7 +152,7 @@ describe('http', () => {
       expect(await closed(second)).toBe(1013);                              // full: the second socket is turned away
       const said = t => new Promise(ok => first.on('message', raw => { const m = JSON.parse(String(raw)); if (m.t === t) ok(m); }));
       const reg = await (await fetch(`http://127.0.0.1:${small.port}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Plein', password: 'secret1' }) })).json();
-      const room = said('room'); first.send(JSON.stringify({ t: 'hello', token: reg.token })); first.send(JSON.stringify({ t: 'create' })); await room;
+      const room = said('room'); first.send(JSON.stringify({ t: 'hello', protocol: 5, token: reg.token })); first.send(JSON.stringify({ t: 'create' })); await room;
       const error = said('error'); first.send(JSON.stringify({ t: 'set', ready: true })); first.send(JSON.stringify({ t: 'start' }));
       expect((await error).msg).toMatch(/serveur est plein/);
       first.close();
@@ -258,12 +285,27 @@ describe('lobby over WebSocket', () => {
 
   it('rejects an unknown code and ignores garbage', async () => {
     const c = client(srv.port); await c.open;
-    c.send({ t: 'hello', name: 'Zoé' }); await c.next(m => m.t === 'welcome');
+    c.send({ t: 'hello', protocol: 5, name: 'Zoé' }); await c.next(m => m.t === 'welcome');
     c.send({ t: 'join', code: 'ZZZZ' });
     expect((await c.next(m => m.t === 'error')).msg).toMatch(/Aucune salle/);
     c.send({ t: '__proto__' }); c.send({ t: 'constructor' });
-    c.send({ t: 'hello', name: 'Zoé' }); await c.next(m => m.t === 'welcome');   // still alive
+    c.send({ t: 'hello', protocol: 5, name: 'Zoé' }); await c.next(m => m.t === 'welcome');   // still alive
     c.close();
+  });
+
+  it('tells a page built for another protocol to reload, and seats it in no room', async () => {
+    const host = await hello(await account('Hote')); host.send({ t: 'create' });
+    const { room } = await host.next(m => m.t === 'room' && m.room);
+    for (const hello of [{ t: 'hello', name: 'Vieux' }, { t: 'hello', name: 'Vieux', protocol: 3 }]) {   // a page from before the check sends no number
+      const c = client(srv.port); await c.open;
+      c.send(hello);
+      expect((await c.next(m => m.t === 'error')).msg).toMatch(/rechargez la page/);
+      await c.next(m => m.t === 'welcome');
+      c.send({ t: 'join', code: room.code });
+      expect((await c.next(m => m.t === 'error')).msg).toMatch(/rechargez la page/);
+      c.close();
+    }
+    host.close();
   });
 
   it('hands the race the departure of a player and drops an empty room', async () => {
@@ -310,30 +352,84 @@ describe('accounts', () => {
     expect(r.headers.get('access-control-allow-headers')).toMatch(/authorization/);
   });
 
-  it('awards experience for a solo race, at most once a minute', async () => {
+  it('takes a guest’s pot at registration, capped at a welcome bonus, and only there (D10)', async () => {
+    const reg = async carry => (await post('/api/register', { name: 'Pot' + (++seq), password: 'secret1', ...(carry === undefined ? {} : { carry }) })).json();
+    const plain = await reg();
+    expect(plain.carried).toEqual({ xp: 0, coins: 0 });
+    expect(plain.profile).toMatchObject({ xp: 0, coins: 0, level: 1 });
+    const some = await reg({ xp: 120, coins: 85, races: 3 });
+    expect(some.carried).toEqual({ xp: 120, coins: 85 });
+    expect(some.profile).toMatchObject({ xp: 120, coins: 85, level: 2 });           // experience levels the account; no level bonus on top
+    const greedy = await reg({ xp: 1e9, coins: 1e9 });
+    expect(greedy.carried).toEqual({ xp: 300, coins: 300 });
+    expect(greedy.profile).toMatchObject({ xp: 300, coins: 300 });
+    for (const odd of ['all', 7, null, [], { xp: -4, coins: 'many' }, { xp: NaN }]) expect((await reg(odd)).profile).toMatchObject({ xp: 0, coins: 0 });
+    // a login carries nothing
+    const again = await (await post('/api/login', { name: 'Pot' + seq, password: 'secret1', carry: { xp: 300, coins: 300 } })).json();
+    expect(again.profile).toMatchObject({ xp: 0, coins: 0 });
+  });
+
+  it('pays a solo race only against the ticket of its start, once, and never sooner than a race lasts', async () => {
     const u = await account();
-    const first = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
+    const first = await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 })).json();
     expect(first.gained).toBe(70);
     expect(first.profile.xp).toBe(70);
-    const again = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
-    expect(again).toMatchObject({ gained: 0, coins: 0, bonus: { daily: false, levelUp: false, levelUpCoins: 0 } });
+    expect(first.unpaid).toBeUndefined();
+    // no ticket at all: nothing paid, nothing counted, and the reply says so
+    const none = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
+    expect(none).toMatchObject({ gained: 0, coins: 0, unpaid: true, bonus: { daily: false, levelUp: false, levelUpCoins: 0 } });
+    expect(none.profile.stats.races).toBe(1);
+    // a ticket is used once: the same one again pays nothing
+    const t = (await (await post('/api/race/start', { trackId: 'elysee' }, u.token)).json()).ticket;
+    expect(typeof t).toBe('string'); expect(t.length).toBeGreaterThanOrEqual(16);
+    skew = 150_000;
+    try {
+      expect((await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket: t }, u.token)).json()).gained).toBe(70);
+      expect(await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket: t }, u.token)).json()).toMatchObject({ gained: 0, unpaid: true });
+    } finally { skew = 0; }
+    // somebody else's ticket, or a made-up one, is no ticket
+    const v = await account();
+    const theirs = (await (await post('/api/race/start', {}, v.token)).json()).ticket;
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: theirs })).json()).toMatchObject({ gained: 0, unpaid: true });
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: { $ne: null } })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a result ten seconds after the start is no race
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 10 })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a race time the clock since the ticket does not allow is paid as a retirement, like any time no race can have
+    const fast = await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 100 })).json();
+    expect(fast).toMatchObject({ gained: xpForRace({ rank: 0, field: 6, finished: false }) });
+    // a ticket left unused for more than half an hour is void
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 31 * 60 })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a new start replaces the ticket before it
+    const old = (await (await post('/api/race/start', {}, u.token)).json()).ticket;
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: old })).json()).toMatchObject({ gained: 0, unpaid: true });
     expect((await post('/api/progress', { rank: 0 })).status).toBe(401);
+    expect((await post('/api/race/start', {})).status).toBe(401);
+  });
+
+  it('pays the circuit and the level the ticket was issued for, whatever the result claims', async () => {
+    const u = await account();
+    const t = (await (await post('/api/race/start', { trackId: 'bourbon', difficulty: 'easy' }, u.token)).json()).ticket;
+    skew = 150_000;
+    let r;
+    try { r = await (await post('/api/progress', { rank: 1, field: 6, finished: true, time: 140, trackId: 'versailles', difficulty: 'hard', ticket: t }, u.token)).json(); } finally { skew = 0; }
+    expect(r).toMatchObject({ gained: 48, bonus: { level: 0.8 } });
+    expect(r.profile.stats.bestTime).toEqual({ bourbon: 140 });
   });
 
   it('pays a solo race in politicoins and keeps its stats: circuit, candidate, times', async () => {
     const u = await account();
-    const r = await (await post('/api/progress', { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25 }, u.token)).json();
+    const r = await (await solo(u.token, { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25 })).json();
     expect(r).toMatchObject({ gained: 60, coins: 45 + 50, bonus: { daily: true, levelUp: false, levelUpCoins: 0 } });
     expect(r.profile.coins).toBe(95);
     expect(r.profile.stats).toMatchObject({ races: 1, podiums: 1, wins: 0, solo: 1, team: 0, bestLap: { bourbon: 55.25 }, bestTime: { bourbon: 201.5 }, byChar: { gege: 1 }, coinsEarned: 95 });
     // anything else in those fields is ignored, never refused
     const v = await account();
-    const odd = await (await post('/api/progress', { rank: 5, field: 6, finished: true, trackId: 'nowhere', charId: '__proto__', time: 'fast', bestLap: 2 }, v.token)).json();
+    const odd = await (await solo(v.token, { rank: 5, field: 6, finished: true, trackId: 'nowhere', charId: '__proto__', time: 'fast', bestLap: 2 })).json();
     // a finish with no time a lap could take is paid as a retirement: the client's word is held to what a race can be
     expect(odd).toMatchObject({ gained: xpForRace({ rank: 5, field: 6, finished: false }), coins: DNF_COINS + 50 });
     expect(odd.profile.stats).toMatchObject({ races: 1, finished: 0, dnf: 1, bestLap: {}, bestTime: {}, byChar: {} });
     const w = await account();
-    const quick = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 30, pickups: 60, goals: 3 }, w.token)).json();
+    const quick = await (await solo(w.token, { rank: 0, field: 6, finished: true, time: 30, pickups: 60, goals: 3 }, { after: 140 })).json();
     expect(quick.profile.stats).toMatchObject({ finished: 0, wins: 0, dnf: 1, bestTime: {} });   // a lap in thirty seconds was not driven
   });
 
@@ -361,15 +457,29 @@ describe('accounts', () => {
     expect((await post('/api/register', { name: 'Hélène_2', password: 'secret1' })).status).toBe(200);                    // accents and digits are not another alphabet
   });
 
+  it('pays a solo race by its level: 1.3 times the place on hard, 0.8 on easy, and says which', async () => {
+    const race = { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5 };
+    const hard = await (await solo((await account()).token, { ...race, difficulty: 'hard' })).json();
+    expect(hard).toMatchObject({ gained: 78, coins: 59 + 50, bonus: { level: 1.3 } });
+    const easy = await (await solo((await account()).token, { ...race, difficulty: 'easy' })).json();
+    expect(easy).toMatchObject({ gained: 48, coins: 36 + 50, bonus: { level: 0.8 } });
+    const odd = await (await solo((await account()).token, { ...race, difficulty: { gain: 50 } })).json();
+    expect(odd).toMatchObject({ gained: 60, coins: 45 + 50, bonus: { level: 1 } });
+  });
+
   it('stops paying politicoins for solo races once the day\'s allowance is spent, and says so', async () => {
     const store = openFileStore(null), user = await store.createUser({ name: 'Marathon', hash: 'x' }), token = await store.createSession(user.id);
     let t = Date.UTC(2026, 0, 5, 0, 0, 0), coins = 0, capped = 0;
     const api = accountApi(store, { now: () => t });
-    const call = () => new Promise(ok => {
-      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ rank: 0, field: 6, finished: true, time: 140, pickups: 60, goals: 3 }))]), { method: 'POST', headers: { authorization: 'Bearer ' + token }, socket: {} });
-      api(req, { writeHead() {}, end: body => ok(JSON.parse(body)) }, '/api/progress');
+    const call = (path, body) => new Promise(ok => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: { authorization: 'Bearer ' + token }, socket: {} });
+      api(req, { writeHead() {}, end: out => ok(JSON.parse(out)) }, path);
     });
-    for (let i = 0; i < 20; i++) { t += 150_000; const r = await call(); coins += r.coins - r.bonus.levelUpCoins - (r.bonus.daily ? DAILY_COINS : 0); if (r.bonus.capped) capped++; expect(r.gained).toBeGreaterThan(0); }
+    for (let i = 0; i < 20; i++) {
+      const { ticket } = await call('/api/race/start', {}); t += 150_000;
+      const r = await call('/api/progress', { rank: 0, field: 6, finished: true, time: 140, pickups: 60, goals: 3, ticket });
+      coins += r.coins - r.bonus.levelUpCoins - (r.bonus.daily ? DAILY_COINS : 0); if (r.bonus.capped) capped++; expect(r.gained).toBeGreaterThan(0);
+    }
     expect(coins).toBe(SOLO_DAILY_COINS);                                // a forged perfect race every time still mints no more
     expect(capped).toBeGreaterThan(5);
   });
@@ -405,7 +515,7 @@ describe('accounts', () => {
     expect(p.gained).toBe(70 + 20);          // winner, and the winning team
     expect(p.profile.xp).toBe(90);
     expect(p.coins).toBe(60 + 20 + 50);      // first place, the winning team, the first race of the day
-    expect(p.bonus).toEqual({ daily: true, levelUp: false, levelUpCoins: 0, pickups: 0, goals: 0, goalXp: 0, goalCoins: 0, streak: 1, streakCoins: 0, capped: false });
+    expect(p.bonus).toEqual({ daily: true, levelUp: false, levelUpCoins: 0, pickups: 0, goals: 0, goalXp: 0, goalCoins: 0, streak: 1, streakCoins: 0, capped: false, level: 1 });   // a team race has no level: 1
     expect(p.profile.coins).toBe(130);
     expect(p.profile.stats).toMatchObject({ races: 1, wins: 1, podiums: 1, finished: 1, team: 1, teamWins: 1, solo: 0, bestLap: { elysee: 41.5 }, bestTime: { elysee: 130 } });
     expect(b.seen.some(m => m.t === 'profile')).toBe(false);
@@ -466,7 +576,7 @@ describe('race traffic', () => {
     const r = await fetch(`http://127.0.0.1:${own.port}/api/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pilote' + (++seq), password: 'secret1' }) });
     const { token } = await r.json();
     const c = client(own.port); await c.open;
-    c.send({ t: 'hello', token }); const welcome = await c.next(m => m.t === 'welcome', 5000);
+    c.send({ t: 'hello', protocol: 5, token }); const welcome = await c.next(m => m.t === 'welcome', 5000);
     c.send({ t: 'create' }); await c.next(isRoom(() => true));
     c.send({ t: 'start' }); await c.next(isRoom(room => room.phase === 'race'));
     return { own, c, token, welcome, race: races.at(-1) };
@@ -485,7 +595,7 @@ describe('race traffic', () => {
     const { own, c, token, race } = await racing({ store });
     try {
       slow = true;
-      c.send({ t: 'hello', token });                                    // a re-login: the store takes 400 ms
+      c.send({ t: 'hello', protocol: 5, token });                                    // a re-login: the store takes 400 ms
       c.send({ t: 'input', seq: 1, c: { throttle: true } });
       c.send({ t: 'ping', n: 1, at: 1 });
       await c.next(m => m.t === 'pong', 300);                           // well before the hello's answer
@@ -521,5 +631,76 @@ describe('race traffic', () => {
       await full.c.next(m => m.t === 'notice' && m.msg === 'après');
       expect(full.c.seen.some(m => m.t === 'snap')).toBe(false);
     } finally { full.c.close(); await full.own.close(); }
+  });
+
+  it('holds the seat of a socket that closes mid-race, and gives it back to the page that returns with its token', async () => {
+    const calls = [];
+    const watched = (room, roster, io) => ({ ...fakeRace(room, roster, io), away: id => calls.push(['away', id]), back: id => calls.push(['back', id]) });
+    const { own, c, token, welcome, race } = await racing({ runRace: watched, holdMs: 2000 });
+    try {
+      expect(welcome.resume).toEqual(expect.any(String));
+      c.close();
+      for (let n = 0; n < 40 && !calls.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(calls).toEqual([['away', welcome.id]]);                    // the AI takes the wheel; nobody left
+      expect(race.left).toEqual([]);
+      expect(own.rooms.size).toBe(1);
+      // somebody else's token, or another account with the right token, does not get the seat
+      const thief = client(own.port); await thief.open;
+      thief.send({ t: 'hello', protocol: 5, name: 'Voleur', resume: welcome.resume });
+      expect((await thief.next(m => m.t === 'welcome')).resumed).toBeUndefined();
+      thief.close();
+      // the same account on a new socket: the same player id, the room as it is, the race told
+      const back = client(own.port); await back.open;
+      back.send({ t: 'hello', protocol: 5, token, resume: welcome.resume });
+      const again = await back.next(m => m.t === 'welcome');
+      expect(again).toMatchObject({ id: welcome.id, resumed: true });
+      expect(again.resume).not.toBe(welcome.resume);                    // a token serves once
+      expect(await back.next(m => m.t === 'room')).toMatchObject({ room: { phase: 'race' } });
+      expect(calls.at(-1)).toEqual(['back', welcome.id]);
+      back.send({ t: 'input', seq: 1, c: { throttle: true } }); back.send({ t: 'ping', n: 1, at: 1 }); await back.next(m => m.t === 'pong');
+      expect(race.inputs.at(-1)).toEqual([welcome.id, { t: 'input', seq: 1, c: { throttle: true } }]);
+      race.io.sendRaw(welcome.id, '{"t":"snap","s":{"tk":9},"ev":[],"fx":[]}');
+      expect(await back.next(m => m.t === 'snap')).toMatchObject({ s: { tk: 9 } });
+      back.close();
+    } finally { await own.close(); }
+  });
+
+  it('lets the seat go when nobody comes back in time, and at once when no hold is asked', async () => {
+    const held = await racing({ holdMs: 150 });
+    try {
+      held.c.close();
+      await new Promise(ok => setTimeout(ok, 60));
+      expect(held.race.left).toEqual([]);                               // still held
+      for (let n = 0; n < 60 && !held.race.left.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(held.race.left).toEqual([held.welcome.id]);
+      expect(held.own.rooms.size).toBe(0);
+      const late = client(held.own.port); await late.open;
+      late.send({ t: 'hello', protocol: 5, token: held.token, resume: held.welcome.resume });
+      expect((await late.next(m => m.t === 'welcome')).resumed).toBeUndefined();
+      late.close();
+    } finally { await held.own.close(); }
+    const none = await racing();
+    try {
+      none.c.close();
+      for (let n = 0; n < 40 && !none.race.left.length; n++) await new Promise(ok => setTimeout(ok, 10));
+      expect(none.race.left).toEqual([none.welcome.id]);
+    } finally { await none.own.close(); }
+  });
+
+  it('sends a hidden page one snapshot in fifteen, and the whole stream again once it shows', async () => {
+    const { own, c, race, welcome } = await racing();
+    try {
+      const snap = tk => race.io.sendRaw(welcome.id, '{"t":"snap","s":{"tk":' + tk + '},"ev":[],"fx":[]}');
+      const flushed = async () => { race.io.send(welcome.id, { t: 'notice', msg: 'fin' }); await c.next(m => m.t === 'notice' && m.msg === 'fin'); };
+      const ticks = () => c.seen.filter(m => m.t === 'snap').map(m => m.s.tk);
+      c.send({ t: 'vis', hidden: true }); c.send({ t: 'ping', n: 1, at: 1 }); await c.next(m => m.t === 'pong');
+      for (let tk = 1; tk <= 45; tk++) snap(tk);
+      await flushed();
+      expect(ticks()).toEqual([15, 30, 45]);
+      c.send({ t: 'vis', hidden: false }); c.send({ t: 'ping', n: 2, at: 1 }); await c.next(m => m.t === 'pong' && m.n === 2);
+      for (let tk = 46; tk <= 50; tk++) snap(tk);
+      await flushed();
+      expect(ticks().slice(3)).toEqual([46, 47, 48, 49, 50]);
+    } finally { c.close(); await own.close(); }
   });
 });

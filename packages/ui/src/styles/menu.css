@@ -81,8 +81,6 @@
   border-radius:999px;
   border:1px solid var(--line);
   background:var(--panel);
-  backdrop-filter:blur(6px);
-  -webkit-backdrop-filter:blur(6px);
   font-size:13px;
   color:var(--muted);
   pointer-events:none;
@@ -355,8 +353,6 @@
   border:1px solid var(--line);
   border-radius:16px;
   background:linear-gradient(180deg,rgba(31,58,147,.42),rgba(12,18,48,.86) 70%);
-  backdrop-filter:blur(6px);
-  -webkit-backdrop-filter:blur(6px);
   box-shadow:0 4px 0 rgba(0,0,0,.4);
   color:var(--fg);
   font:inherit;
@@ -470,8 +466,6 @@
   border:1px solid var(--line);
   border-radius:999px;
   background:rgba(12,18,48,.74);
-  backdrop-filter:blur(6px);
-  -webkit-backdrop-filter:blur(6px);
   color:var(--fg);
   font-family:var(--font-display);
   font-size:14px;
@@ -526,8 +520,6 @@
   justify-content:center;
   padding-top:24px;
   background:rgba(6,9,26,.66);
-  backdrop-filter:blur(3px);
-  -webkit-backdrop-filter:blur(3px);
 }
 
 .sheet {

@@ -439,7 +439,14 @@ function Connections({ connections }: { connections: DashConn[] }) {
 function Recent({ stats }: { stats: DashStats | null }) {
   const [who, setWho] = useState('');
   const [track, setTrack] = useState('');
-  if (!stats || !stats.races.recent.length) return null;
+  if (!stats) return null;
+  // No team race yet: the section stays, and says so, or the admin looks for it in vain.
+  if (!stats.races.recent.length) return (
+    <Panel style={{ ...COLUMN, gap: 8, ...WIDE }}>
+      <Heading level={3} style={{ fontSize: 20 }}>Dernières courses (0)</Heading>
+      <Disclaimer id="dash-recent-empty">Aucune course en équipe pour l'instant. Les courses solo sont seulement comptées.</Disclaimer>
+    </Panel>
+  );
   const needle = who.trim().toLowerCase();
   const list = stats.races.recent.filter((r: DashRecent) => (track === '' || r.trackIdx === Number(track))
     && (!needle || r.code.toLowerCase().includes(needle) || (r.winner ?? '').toLowerCase().includes(needle) || (r.players ?? []).some(p => p.toLowerCase().includes(needle))));
@@ -485,7 +492,8 @@ export function DashboardScreen({ ui }: { ui: UiSnapshot }) {
   const open = ui.state === 'dashboard';
   useEffect(() => {
     if (!open) return;
-    const timer = setInterval(() => { void actions.refreshDashboard(); }, REFRESH_MS);
+    // Not from a tab left in the background: each refresh makes the server read every account.
+    const timer = setInterval(() => { if (!document.hidden) void actions.refreshDashboard(); }, REFRESH_MS);
     return () => clearInterval(timer);
   }, [open]);
   const d = ui.dashboard;

@@ -49,7 +49,7 @@
 //
 // Headless-safe: without a renderer the build phases run and the priming is
 // skipped; nothing here touches the DOM.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { applyClimate, lightLamps } from './climate.js';
 import { CHARACTERS, TRACKS } from './data.js';
@@ -78,9 +78,9 @@ const now = () => (typeof performance !== 'undefined' ? performance.now() : Date
  * captured after it, put into G by applyPrebuilt.
  */
 export const FIELDS = Object.freeze(['track', 'samples', 'N', 'trackLength', 'animated', 'crowd', 'hazards', 'projectiles', 'itemBoxes', 'boxBatch', 'coins', 'coinMesh', 'ramps', 'pits', 'pads', 'crossings', 'cyclists',
-  'seed', 'layout', 'rng', 'hw', 'entitySeq', 'lamps', 'disposables', 'climate', 'sun', 'sunOffset']);
+  'seed', 'layout', 'rng', 'hw', 'entitySeq', 'lamps', 'disposables', 'climate', 'sun', 'sunOffset', 'weather', 'wetMats', 'nightMats', 'hazeMats', 'nightVis']);
 const freshState = track => ({ track, samples: [], N: 0, trackLength: 0, animated: [], crowd: [], hazards: [], projectiles: [], itemBoxes: [], boxBatch: null, coins: [], coinMesh: null, ramps: [], pits: [], pads: [], crossings: [], cyclists: [],
-  seed: 0, layout: null, rng: null, hw: track.roadHalfWidth ?? CFG.roadHalfWidth, entitySeq: 0, lamps: [], disposables: [], climate: null, sun: null, sunOffset: null });
+  seed: 0, layout: null, rng: null, hw: track.roadHalfWidth ?? CFG.roadHalfWidth, entitySeq: 0, lamps: [], disposables: [], climate: null, sun: null, sunOffset: null, weather: null, wetMats: [], nightMats: [], hazeMats: [], nightVis: [] });
 
 /** The one job: the circuit being built ahead, or null. */
 let job = null;
@@ -180,7 +180,7 @@ function unlight(j) {
     }
     G.animated.length = animated;
     for (const d of G.disposables.splice(disposables)) if (d && typeof d.dispose === 'function') d.dispose();
-    G.climate = null; G.sun = null; G.sunOffset = null;
+    G.climate = null; G.sun = null; G.sunOffset = null; G.weather = null;
     j.scene.fog = null; j.scene.background = null;
   } finally { leave(j); }
   j.lights = null;

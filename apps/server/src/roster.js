@@ -33,6 +33,9 @@
 // so the admin sees why an edit did not take. Only images whose bytes match
 // their declared type get in, and never SVG, since every client renders them.
 
+import { createHash } from 'node:crypto';
+import zlib, { brotliCompressSync, gzipSync } from 'node:zlib';
+
 import { BASE, CHARACTERS } from '../../game/src/engine/data.js';
 import { cleanStyle } from '../../game/src/engine/kartstyle.js';
 import { isJson, readJsonBody } from './body.js';
@@ -289,7 +292,29 @@ export function rosterApi(store, { requireAdmin, characters = CHARACTERS, base =
   let settings = defaultGame();
   let queue = Promise.resolve();
 
-  const use = roster => { applyRoster(roster, characters, base); settings = gameOf(roster); json = JSON.stringify(roster); };
+  // What GET /api/roster answers, kept ready: the document can weigh megabytes (liveries and posters as base64) and
+  // every page load asks for it. It carries an ETag, so a browser that has it gets a 304 and no body, and a
+  // compressed copy per encoding, made on the first request after a save and not at each one.
+  let served = { etag: '', br: null, gzip: null };
+  const use = roster => {
+    applyRoster(roster, characters, base); settings = gameOf(roster); json = JSON.stringify(roster);
+    served = { etag: '"' + createHash('sha1').update(json).digest('base64url') + '"', br: null, gzip: null };
+  };
+  const packed = (kind) => {
+    const now = served;                          // a save may replace `served` while this one compresses
+    now[kind] ??= kind === 'br'
+      ? brotliCompressSync(json, { params: { [zlib.BROTLI_PARAM_QUALITY]: 5, [zlib.BROTLI_PARAM_SIZE_HINT]: Buffer.byteLength(json) } })
+      : gzipSync(json, { level: 6 });
+    return now[kind];
+  };
+  function serveRoster(req, res) {
+    const head = { 'content-type': 'application/json', 'cache-control': 'no-cache', etag: served.etag, vary: 'Accept-Encoding', 'access-control-allow-origin': '*', 'access-control-expose-headers': 'etag' };
+    if (req.headers['if-none-match'] === served.etag) { res.writeHead(304, head); res.end(); return; }
+    const accept = String(req.headers['accept-encoding'] ?? '');
+    const kind = json.length < 1024 ? null : /\bbr\b/.test(accept) ? 'br' : /\bgzip\b/.test(accept) ? 'gzip' : null;
+    if (kind) { res.writeHead(200, { ...head, 'content-encoding': kind }); res.end(packed(kind)); }
+    else { res.writeHead(200, head); res.end(json); }
+  }
 
   const reply = (res, status, body, headers = {}) => {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers });
@@ -320,7 +345,7 @@ export function rosterApi(store, { requireAdmin, characters = CHARACTERS, base =
   }
 
   const routes = {
-    'GET /api/roster': (_req, res) => reply(res, 200, json),
+    'GET /api/roster': serveRoster,
     'PUT /api/admin/roster': async (req, res) => {
       // Rejected before the body is read; `connection: close` stops an upload nobody will read.
       if (!(await requireAdmin(req))) return reply(res, 401, { error: 'Réservé à l’administrateur : connectez-vous avec son compte.' }, { connection: 'close' });

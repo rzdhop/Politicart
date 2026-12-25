@@ -19,6 +19,7 @@ export const SALT_LAYOUT = 0x4c41594f;      // which variant, climate, cyclist c
 export const SALT_FEATURES = 0x46454154;    // obstacle kinds and yaw, chicane side, crossing phase
 export const SALT_CYCLISTS = 0x4359434c;    // the riders' spawns and base speeds
 export const SALT_RACE = 0x52414345;        // G.rng: the race's own stream (AI draws, later stages)
+export const SALT_WEATHER = 0x57544852;     // the weather's changes during the race (weather.js); the starting climate stays the layout's
 
 /** mulberry32: the generator behind every seeded draw. Returns a function giving floats in [0, 1). */
 export function mulberry32(seed) {

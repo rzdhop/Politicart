@@ -11,7 +11,7 @@
 // flocks that are up with batch.move(). Its clock is its own (dt summed),
 // so birds still fly during the countdown's revs. Headless it does nothing
 // (life.js moving()): nobody watches the server's pigeons.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cone } from '../primitives.js';
 import { G, getPoly } from '../state.js';

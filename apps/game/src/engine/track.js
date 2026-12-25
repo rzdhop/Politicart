@@ -24,7 +24,7 @@
 // builders also register into G.animated, G.crowd, G.itemBoxes, G.ramps,
 // G.pits, G.pads, G.crossings and G.hazards as a side effect of building,
 // which is how the physics step later finds them.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { getCustom } from './custom.js';
 import { box, canvasTexture, cone, cyl, mat, tag, textPlane } from './primitives.js';
@@ -39,6 +39,8 @@ import { buildBallotBoxes } from './ballotbox.js';
 import { buildCoins } from './coins.js';
 import { EMBANK, GROUND_CELLS, GROUND_SIZE, LAYOUT_SCALE, PAVEMENT, STILL, TERRAIN_REACH, nOf, setDecorScale, setTerrain, shapeGround, still, terrainFlat, terrainY, yAt } from './decor/context.js';
 import { buildAmbient } from './ambient.js';
+import { buildSkyline } from './decor/skyline.js';
+import { buildStreetWall } from './decor/streetwall.js';
 import { crowdZones } from './decor/anchors.js';
 import { BUILDERS, DECOR_SURFACES, decorIdOf, decorState, loadDecor } from './decor/index.js';
 import { flushInstanced, resetInstanced } from './decor/instanced.js';
@@ -445,7 +447,9 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const rg = new THREE.BufferGeometry(); rg.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); rg.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); rg.setIndex(idx); rg.computeVertexNormals();
   // the cobbles are tinted down: the pale stones would otherwise wash out next to the pavement
   const ribbons = ribbonChunks();
-  ribbons.lay('road', rg, disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide })), RS);
+  const roadMat = disposable(new THREE.MeshStandardMaterial({ map: roadTex, normalMap: roadSurf.normalMap, roughnessMap: roadSurf.roughnessMap, color: track.cobble ? 0x8f8a82 : 0xffffff, roughness: 0.95, side: THREE.DoubleSide }));
+  G.wetMats.push({ mat: roadMat, color: roadMat.color.getHex(), roughness: roadMat.roughness });   // the rain darkens and smooths it (climate.js updateWeather)
+  ribbons.lay('road', rg, roadMat, RS);
   ribbons.flush(scene, N);
   yield TRACK_PHASES[1];
 
@@ -527,6 +531,10 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   if (themed && typeof themed.next === 'function') for (const _ of themed) yield TRACK_PHASES[6];   // a generator builder yields between its sections
   for (const _ of spreadDecor(decor, world, S)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];   // the repeated props' batches, placed like small decor (decor/instanced.js)
+  // the street walls: painted house fronts along the stretches the circuit's own decor left empty (decor/streetwall.js, both tiers)
+  for (const _ of buildStreetWall(world, track, layout)) yield TRACK_PHASES[6];
+  // the skyline: the town on the horizon and the landmarks the straights point at (decor/skyline.js), in the scene itself, which the far culling leaves alone
+  buildSkyline(scene, track);
   // the roadside's dressing reads what now stands (decor/roadside.js, "détaillés" only); its own batches are made by a second flush
   for (const _ of dressRoadside(world, track, layout)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];
@@ -634,7 +642,7 @@ function* spreadDecor(decor, world, S) {
   const size = new THREE.Vector3(), centre = new THREE.Vector3(), bb = new THREE.Box3();
   let n = 0;
   for (const child of [...decor.children]) {
-    bb.setFromObject(child).getSize(size); bb.getCenter(centre);
+    bb.setFromObject(child, true).getSize(size); bb.getCenter(centre);
     if (Math.max(size.x, size.z) < 14) { child.position.x *= S; child.position.z *= S; child.position.y += yAt(child.position.x, child.position.z); world.add(child); }
     else child.position.y += yAt(centre.x * S, centre.z * S);
     if (++n % SLICE_CHILDREN === 0) yield;

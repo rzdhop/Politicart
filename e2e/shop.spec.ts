@@ -10,10 +10,10 @@ import { ADMIN_PASSWORD, ADMIN_USER } from './fixtures/admin';
  * Coins come from the admin's grant (POST /api/admin/coins with the request
  * fixture), not from a race: a desktop race is too slow under this
  * container's software WebGL. Experience comes from the solo-race report a
- * finished race sends (POST /api/progress), which the server pays at most
- * once a minute per account: a candidate needs level 2 before it can be
- * bought (DEC-034), so the first report is sent by the first test and the
- * candidate is bought by the last, once a second report is accepted.
+ * finished race sends (POST /api/progress, with the ticket of its start): a
+ * candidate needs level 2 before it can be bought (DEC-034), so the first
+ * report is sent by the first test and the candidate is bought by the last,
+ * after a second report.
  *
  * The tests share one account and run in order.
  */
@@ -62,11 +62,20 @@ async function profile(): Promise<{ id: string; coins: number; level: number }> 
   return (await r.json()).profile;
 }
 
-/** Report a won solo race for the account, as the game does when one ends: what it paid. */
+/**
+ * Report a won solo race for the account, as the game does when one ends:
+ * the ticket at its start (D13), the race's time (five seconds on this
+ * server, POLITIKART_TEST_SOLO_MIN_S), then the result. Returns what it paid.
+ */
 async function reportWin(): Promise<{ gained: number; coins: number }> {
+  const headers = { authorization: 'Bearer ' + await tokenOf(NAME, PASSWORD) };
+  const start = await api.post('api/race/start', { data: { trackId: 'elysee', difficulty: 'normal' }, headers });
+  expect(start.status()).toBe(200);
+  const { ticket } = await start.json();
+  await new Promise(ok => setTimeout(ok, 5300));
   const r = await api.post('api/progress', {
-    data: { rank: 0, field: 6, finished: true, trackId: 'elysee', charId: 'victor', time: 190.5, bestLap: 61.2 },
-    headers: { authorization: 'Bearer ' + await tokenOf(NAME, PASSWORD) },
+    data: { rank: 0, field: 6, finished: true, trackId: 'elysee', charId: 'victor', time: 5.5, bestLap: 5.2, ticket },
+    headers,
   });
   expect(r.status()).toBe(200);
   return r.json();
@@ -92,14 +101,18 @@ test.afterEach(async () => {
 });
 
 test.describe.serial('R-21 shop', () => {
-  test('a new account sees the Boutique at 0 politicoins, nothing affordable, and the candidates behind their level', async ({ browser }) => {
+  test('a new account sees the Boutique at 0 politicoins, its first Politibox offered, and the candidates behind their level', async ({ browser }) => {
     const page = await visit(browser);
     await signIn(page, { register: true });
     await expect(page.locator('#b-shop')).toBeVisible();
     await openShop(page);
     await expect(page.locator('#shop-guest')).toHaveCount(0);
     await expect(page.locator('#coins')).toHaveText('0');
-    await expect(page.locator('#b-open-box')).toBeDisabled();
+    // nothing to buy with, but an account's first Politibox is offered (D11); the bundle is not
+    await expect(page.locator('#b-open-box')).toBeEnabled();
+    await expect(page.locator('#b-open-box')).toHaveText('Ouvrir votre première Politibox · offerte');
+    await expect(page.locator('#b-open-box-five')).toBeDisabled();
+    await expect(page.locator('#box-pity')).toContainText('dans 12 urnes au plus');
 
     await page.locator('#shop-tab-chars').click();
     await expect(page.locator('#shop-char-lucie')).toBeVisible();
@@ -142,7 +155,7 @@ test.describe.serial('R-21 shop', () => {
     await expect.poll(() => coins(page)).toBe(before + 1000 - 400);
     const afterPart = before + 600;
 
-    // A Politibox: 120, then whatever it holds. Two taps on the stage skip to the prize.
+    // A Politibox, the account's first, so offered: whatever it holds. Two taps on the stage skip to the prize.
     await page.locator('#shop-tab-box').click();
     await expect(page.locator('#b-open-box')).toBeEnabled();
     await page.locator('#b-open-box').click();
@@ -158,15 +171,21 @@ test.describe.serial('R-21 shop', () => {
     await page.locator('#b-box-back').click();
     await expect(page.locator('#s-shop')).toBeVisible();
     const afterBox = await coins(page);
-    expect(afterBox).toBeGreaterThanOrEqual(afterPart - 120);
-    expect(afterBox).toBeLessThanOrEqual(afterPart - 120 + 1000);
+    expect(afterBox).toBeGreaterThanOrEqual(afterPart);            // nothing charged
+    expect(afterBox).toBeLessThanOrEqual(afterPart + 1000);
+    await expect(page.locator('#b-open-box')).toHaveText('Ouvrir une Politibox · 120');   // the next one has its price
     expect(afterBox).toBe((await profile()).coins);
   });
 
-  test('a guest on the server sees the Boutique with every button disabled', async ({ browser }) => {
+  test('a guest on the server sees the Boutique with every purchase disabled, and a button to create the account that opens it', async ({ browser }) => {
     const page = await visit(browser);
     await openShop(page);
-    await expect(page.locator('#shop-guest')).toHaveText('Créez un compte pour gagner des politicoins.');
+    await expect(page.locator('#shop-guest')).toContainText('La Boutique s’ouvre avec un compte');
+    // the invitation is a button (D10): it leads to the account screen, and back
+    await page.locator('#b-shop-signup').click();
+    await expect(page.locator('#s-account')).toBeVisible();
+    await page.locator('#b-acc-back').click();
+    await openShop(page);
     await expect(page.locator('#coins')).toHaveText('0');
     await expect(page.locator('#b-open-box')).toBeDisabled();
     await page.locator('#shop-tab-parts').click();
@@ -184,8 +203,8 @@ test.describe.serial('R-21 shop', () => {
 
   test('at level 2 a candidate is bought, and drives on the roster at once', async ({ browser }) => {
     test.setTimeout(150_000);
-    // The second won race reaches level 2, as soon as the server pays one again (once a minute).
-    await expect.poll(async () => (await reportWin()).gained, { timeout: 90_000, intervals: [5_000] }).toBeGreaterThan(0);
+    // The second won race reaches level 2.
+    expect((await reportWin()).gained).toBeGreaterThan(0);
     expect((await profile()).level).toBeGreaterThanOrEqual(2);
 
     const page = await visit(browser);

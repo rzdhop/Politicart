@@ -26,7 +26,7 @@ import { readInput } from './input.js';
 import { BOX_SPIN, buildHazard, buildProjectileMesh } from './items.js';
 import { poseProjectile } from './itemmeshes.js';
 import { getState, transition } from './machine.js';
-import { applyKart, bracket, decodeVfx, extrapolateKart, lerpKart } from './netstate.js';
+import { applyKart, bracket, decodeVfx, extrapolateKart, fillSnapshot, lerpKart } from './netstate.js';
 import { onKartJoin, onNet, onPong, onRace, onResults, onSnap, sendInput, sendPing } from './net.js';
 import { updateKartVisual } from './physics.js';
 import { blend, errorOffset, estimateDelay, lastSeq, predictTick, reconcile, recordTick, resetPrediction } from './predict.js';
@@ -46,6 +46,7 @@ const HANDOFF_RATE = 4;          // our kart, no longer predicted past the line,
 
 let active = false;
 let buffer = [];
+let held = {};                    // what the server's thinned snapshots leave out, as last received (netstate.js fillSnapshot)
 let presses = { item: 0, power: 0 };
 let drawn = false;               // has a frame of this race been drawn yet?
 let hazards = new Map(), projectiles = new Map();
@@ -102,7 +103,7 @@ export function beginNetRace(m) {
     const def = CHARACTERS.find(c => c.id === s.charId);
     return { def, isAI: s.isAI, team: s.team, god: s.god === true, local: i === m.you, ...(s.style ? { style: playerStyle(def, s.style) } : {}) };
   });
-  active = true; buffer = []; presses = { item: 0, power: 0 }; drawn = false;
+  active = true; buffer = []; held = {}; presses = { item: 0, power: 0 }; drawn = false;
   lastResults = null; hazards = new Map(); projectiles = new Map(); statics = new Map();
   est = null; shown = null; devs = []; delay = START_DELAY; interval = 2;
   acc = 0; predicting = false; lead = 0; me = null; prev = null; handoff = null; handoffAt = null; lastPing = -Infinity; rtt = null;
@@ -135,6 +136,7 @@ export function receiveSnap(m) {
   const s = m.s;
   const last = buffer[buffer.length - 1];
   if (last && s.tk <= last.tk) return;   // out of order: drop
+  if (!fillSnapshot(held, s)) return;    // the server leaves out what has not changed (netstate.js): nothing whole has come yet
   if (last) interval += (clamp(s.tk - last.tk, 1, 12) - interval) * 0.1;
   buffer.push(s); if (buffer.length > BUFFER) buffer.shift();
   clockSample(s.tk, now());
@@ -319,7 +321,18 @@ onSnap(receiveSnap);
 onPong(receivePong);
 onResults(finishNetRace);
 onKartJoin(receiveKartJoin);
+let away = false;                  // the socket is lost and the client is trying to come back to its seat (net.js)
 onNet(view => {
-  if (active && view.status !== 'open') { emit('toast', 'CONNEXION PERDUE'); abortNetRace(); }
-  else if (active && !view.room) abortNetRace();      // out of the room mid-race: excluded by the admin, or the room was closed
+  if (active && view.status === 'reconnecting') { if (!away) { away = true; emit('toast', 'RECONNEXION…'); } return; }
+  if (active && view.status !== 'open') { away = false; emit('toast', 'CONNEXION PERDUE'); abortNetRace(); }
+  else if (active && !view.room) { away = false; abortNetRace(); }      // out of the room mid-race: excluded by the admin, the room was closed, or the seat was no longer held
+  else if (active && away) {
+    // Back on a new socket, the same seat. The race that ended meanwhile is over here too; otherwise the clocks
+    // start again from the next snapshot, as at a race's start: what was buffered is seconds old.
+    away = false;
+    if (view.room.phase !== 'race') { abortNetRace(); return; }
+    buffer = []; est = null; shown = null; devs = []; delay = START_DELAY; interval = 2; acc = 0; prev = null; handoff = null; handoffAt = null;
+    resetPrediction();
+    emit('toast', 'RECONNECTÉ');
+  }
 });

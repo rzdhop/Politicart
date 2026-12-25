@@ -24,18 +24,17 @@
 //
 // Browser-only in practice (it needs a renderer for withLook and the
 // environment), but importing it is headless-safe: it touches no DOM.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 /** The renderer settings the stage renders with: the template's, in r128 terms. */
 export const STAGE_LOOK = Object.freeze({
   toneMapping: THREE.ACESFilmicToneMapping, // r128 and r184 share the fitted curve (exposure / 0.6)
   toneMappingExposure: 1.08,
-  outputEncoding: THREE.sRGBEncoding, // r152+ outputColorSpace = SRGBColorSpace
-  physicallyCorrectLights: true, // r155+ default; the template's intensities assume it
+  outputColorSpace: THREE.SRGBColorSpace,
 });
 
 /** The four renderer fields a look sets, and withLook() restores. */
-export const LOOK_FIELDS = Object.freeze(['toneMapping', 'toneMappingExposure', 'outputEncoding', 'physicallyCorrectLights']);
+export const LOOK_FIELDS = Object.freeze(['toneMapping', 'toneMappingExposure', 'outputColorSpace']);
 
 /**
  * Run `fn` with the renderer in `look` and return what it returns. All four
@@ -95,7 +94,7 @@ export function setRimTint(c, strength) {
 
 // r128's physical/standard fragment shader ends with this line where r154+
 // has #include <opaque_fragment>; the rim is added to outgoingLight before it.
-const RIM_ANCHOR = 'gl_FragColor = vec4( outgoingLight, diffuseColor.a );';
+const RIM_ANCHOR = '#include <opaque_fragment>';
 const rimTerm = (k = 1) => 'float rimF = pow( 1.0 - clamp( dot( normalize( normal ), normalize( vViewPosition ) ), 0.0, 1.0 ), 3.0 );\n\toutgoingLight += uRimC * rimF * uRimS' + (k === 1 ? '' : ' * ' + k.toFixed(3)) + ';\n\t';
 let rimWarned = false;
 /** The onBeforeCompile hook every rim material shares (one function, one program key). Three passes the renderer second: never read it. */
@@ -181,12 +180,13 @@ function build(kind, spec) {
     if (spec.clearcoat != null) m.clearcoat = spec.clearcoat;
     if (spec.clearcoatRoughness != null) m.clearcoatRoughness = spec.clearcoatRoughness;
     // r184's sheen (a weight) x sheenColor is r128's one sheen Color; r128 has no sheenRoughness
-    if (spec.sheen) m.sheen = linear(spec.sheenColor == null ? 0xffffff : spec.sheenColor).multiplyScalar(spec.sheen);
+    if (spec.sheen) { m.sheen = spec.sheen; m.sheenColor.copy(linear(spec.sheenColor == null ? 0xffffff : spec.sheenColor)); }
   }
   m.envMapIntensity = spec.envMapIntensity != null ? spec.envMapIntensity : ENV_INTENSITY[kind === 'phys' ? 'high' : 'low'];
   const rim = spec.rim === undefined || spec.rim === true ? 1 : spec.rim === false ? 0 : Math.max(0, Math.min(1, +spec.rim));
   if (rim === 1) { m.onBeforeCompile = injectRim; m.customProgramCacheKey = rimKey; }
   else if (rim > 0) { const p = partialRim(rim); m.onBeforeCompile = p.hook; m.customProgramCacheKey = p.key; }
+  m.forceSinglePass = true;   // a see-through two-sided surface in one pass, as r128 drew it: r144+ draws back then front, two programs and twice the fill
   m.userData.stage = kind;
   return m;
 }

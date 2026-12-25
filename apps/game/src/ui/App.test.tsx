@@ -51,10 +51,12 @@ import { G } from '../engine/state.js';
 import { App } from './App';
 import { hud } from './Hud';
 import { loadGarage, myStyle, resetGarage } from '../engine/garage.js';
+import { coinsForRace, GUEST_CARRY } from '../engine/catalog.js';
+import { xpForRace } from '../engine/progress.js';
 import { STREAM } from '../engine/prebuild.js';
 import { loadRace } from '../engine/racegate.js';
 import { startRace } from '../engine/race.js';
-import { actions, getSnapshot, ownedOf } from './store';
+import { actions, getSnapshot, ownedOf, resetGuestPot } from './store';
 import { setTouchMode } from '../touch';
 import { TAGLINES } from './screens/TitleScreen';
 
@@ -115,7 +117,7 @@ const STARTER_IDS = ['victor', 'gege', 'maurice', 'capucine'];
 const profileOf = (who: Who, o: { coins?: number; owned?: Owned; stats?: Record<string, unknown> } = {}) => ({
   id: who === 'admin' ? 'u-admin' : 'u-player', name: who === 'admin' ? 'rida' : 'Marianne', xp: 0, level: 1, xpInto: 0, xpNext: 120,
   reachable: [...STARTER_IDS, 'lucie'], unlocked: [...STARTER_IDS, ...(o.owned?.chars ?? [])], coins: o.coins ?? 0,
-  owned: o.owned ?? { chars: [], parts: [], trails: [] }, stats: o.stats ?? {},
+  owned: o.owned ?? { chars: [], parts: [], trails: [] }, stats: o.stats ?? { boxes: 1 },   // past the free first Politibox (catalog.js boxPrice), unless a test says otherwise
   ...(who === 'admin' ? { admin: true as const } : {}),
 });
 
@@ -172,6 +174,8 @@ function fakeServer(o: FakeOptions = {}) {
     const who = auth ? state.sessions.get(auth.slice(7)) : undefined;
     if (url === './api/kr') return answer(200, { kr: 'server' });
     if (url === './api/roster') return answer(200, state.roster);
+    // a sign-up opens the player's session; the guest's pot it carries is kept in `calls`
+    if (url === './api/register') { state.sessions.set('tok-player', 'player'); return answer(200, { token: 'tok-player', profile: me('player') }); }
     if (url === './api/me') return who ? answer(200, { profile: me(who) }) : answer(401, { error: 'Session expirée.' });
     // The economy, priced like the catalogue (lucie 300, wheels:gold 400, a box 120); bodies never carry a price.
     if (url === './api/shop/char' || url === './api/shop/part' || url === './api/box/open') {
@@ -277,6 +281,7 @@ afterEach(async () => {
   await act(async () => { await actions.detectServer(); });
   vi.unstubAllGlobals();
   setRoster({ chars: {}, ads: [] });
+  resetGuestPot();
   localStorage.clear();
 });
 
@@ -1164,7 +1169,11 @@ describe('the Boutique and the Politibox (DEC-032..037)', () => {
     fireEvent.click($(container, 'b-shop')!);
     expect(getState()).toBe('shop');
     expect($(container, 's-shop')!.hidden).toBe(false);
-    expect($(container, 'shop-guest')?.textContent).toBe('Créez un compte pour gagner des politicoins.');
+    expect($(container, 'shop-guest')?.textContent).toBe('La Boutique s’ouvre avec un compte : vos courses y rapportent des politicoins.Créer un compte pour tout garder');
+    fireEvent.click($(container, 'b-shop-signup')!);               // the button leads to the account screen (D10)
+    expect(getState()).toBe('account');
+    act(() => { actions.closeAccount(); });
+    fireEvent.click($(container, 'b-shop')!);
     expect($(container, 'coins')?.textContent).toBe('0');
     expect(disabled(container, 'b-open-box')).toBe(true);
     expect(disabled(container, 'b-buy-char-lucie')).toBe(true);
@@ -1282,7 +1291,7 @@ describe('the Boutique and the Politibox (DEC-032..037)', () => {
     // the shop: the odds as the library's table, the bundle button at its price, the history
     expect(container.querySelector('#box-odds')?.className).toBe('odds-table');
     expect(container.querySelector('#box-odds caption')?.textContent).toContain('cinq pour 550');
-    expect([...container.querySelectorAll('#box-odds tbody tr')].map(r => r.textContent)).toEqual(['Candidat·e2 %', 'Pièce ou traînée4 %', 'Politicoins94 %', '5 politicoins40 %', '10 politicoins30 %', '50 politicoins16 %', '100 politicoins6 %', '500 politicoins2 %']);
+    expect([...container.querySelectorAll('#box-odds tbody tr')].map(r => r.textContent)).toEqual(['Candidat·e2 %', 'Pièce ou traînée4 %', 'Politicoins94 %', '30 politicoins40 %', '40 politicoins30 %', '60 politicoins16 %', '120 politicoins6 %', '500 politicoins2 %']);
     expect($(container, 'b-open-box-five')?.textContent).toBe('Ouvrir ×5 · 550');
     expect(disabled(container, 'b-open-box-five')).toBe(false);
     expect([...container.querySelectorAll('#shop-history .drop-chip')].map(c => c.textContent + '|' + c.getAttribute('data-grade'))).toEqual(['10 politicoins|common', 'Roues dorées|mythic', 'Laser|incredible']);
@@ -1314,6 +1323,29 @@ describe('the Boutique and the Politibox (DEC-032..037)', () => {
     fireEvent.click($(container, 'b-box-back')!);
     expect(getState()).toBe('shop');
     expect(getSnapshot().shop.drops).toEqual([]);
+  });
+
+  it('offer an account its first Politibox, show the guarantee’s countdown, and sell the trails at their price (D11)', async () => {
+    const { container, server } = await renderServed({ server: true, who: 'player', coins: 1600, stats: { boxes: 0, pity: 9 } });
+    fireEvent.click($(container, 'b-shop')!);
+    expect($(container, 'b-open-box')?.textContent).toBe('Ouvrir votre première Politibox · offerte');
+    expect(disabled(container, 'b-open-box')).toBe(false);
+    expect($(container, 'box-pity')?.textContent).toBe('Garantie : une pièce ou une traînée que vous n’avez pas dans 3 urnes au plus.');
+    expect(container.querySelector('#box-odds caption')?.textContent).toContain('Aucune urne ne rend moins de 30 politicoins');
+    fireEvent.click($(container, 'shop-tab-parts')!);
+    expect($(container, 'shop-trail-ribbon')?.textContent?.replace(/\s/g, ' ')).toContain('1 500');
+    expect(disabled(container, 'b-trail-ribbon')).toBe(false);          // 1,600 politicoins buy a rare trail
+    expect(disabled(container, 'b-trail-laser')).toBe(true);            // not the laser, at 4,000
+    fireEvent.click($(container, 'b-trail-ribbon')!);
+    await settle();
+    expect(server.calls.find(c => c.url === './api/shop/part')?.body).toEqual({ category: 'trail', value: 'ribbon' });
+  });
+
+  it('say when the next Politibox is the guaranteed one', async () => {
+    const { container } = await renderServed({ server: true, who: 'player', coins: 500, stats: { boxes: 30, pity: 11 } });
+    fireEvent.click($(container, 'b-shop')!);
+    expect($(container, 'box-pity')?.textContent).toBe('Garantie : votre prochaine urne contient une pièce ou une traînée que vous n’avez pas.');
+    expect($(container, 'b-open-box')?.textContent).toBe('Ouvrir une Politibox · 120');
   });
 
   it('keep "Encore une !" disabled under the price of a box', async () => {
@@ -1390,7 +1422,8 @@ describe('the fitting room and the Garage everywhere (DEC-072, DEC-073)', () => 
     fireEvent.click($(container, 'shop-tab-parts')!);
     fireEvent.click($(container, 'b-try-trail-laser')!);
     expect(myStyle(CHARACTERS[G.charIdx]!).trail).toBe('laser');
-    expect($(container, 'b-fit-box')?.textContent).toBe('Tenter la Politibox');   // trails are won, never sold
+    expect($(container, 'b-fit-box')).toBeNull();
+    expect($(container, 'b-fit-buy')?.textContent?.replace(/\s/g, ' ')).toBe('Encore 4 000 politicoins');   // trails are sold (D11): the laser costs 4,000
     fireEvent.click($(container, 'b-try-trail-laser')!);                          // the same again takes it off
     expect(getSnapshot().tryOn).toBeNull();
     fireEvent.click($(container, 'b-try-part-exhaust-turbine')!);
@@ -1808,15 +1841,51 @@ describe('the kart card and the coin line (stage 7)', () => {
     expect($(container, 'r-xp')?.querySelector('.gain-notes')?.textContent).toMatch(/Plafond solo du jour atteint.*l’expérience continue.*équipe/);
   });
 
-  it('says nothing about politicoins to a guest, who is invited to sign up', async () => {
+  it('puts a guest’s race in a pot kept on the device, up to its cap, and hands it over at sign-up (D10)', async () => {
     const { container, server } = await renderServed({ server: true });
     raceWith({});
     act(() => { transition('race'); transition('results'); });
     await settle();
     expect(server.calls.find(c => c.url === './api/progress')).toBeUndefined();
-    expect($(container, 'r-xp')?.textContent).toBe('Créez un compte pour gagner de l’expérience et débloquer des candidat·es.');
-    expect($(container, 'r-xp')?.textContent).not.toContain('politicoins');
+    // a win alone on the grid: the place's experience and politicoins, by the account's tables
+    const xp = xpForRace({ rank: 0, field: 1, finished: true }), coins = coinsForRace({ rank: 0, field: 1, finished: true });
+    expect([...$(container, 'r-xp')!.querySelectorAll('.gain-line')].map(l => l.textContent)).toEqual(['+' + xp + ' XP', '+' + coins + ' politicoins']);
+    expect($(container, 'r-xp')?.querySelector('.gain-notes')?.textContent).toBe('Cagnotte invité : ' + xp + ' XP et ' + coins + ' politicoins, gardés sur cet appareil.');
+    expect(getSnapshot().guestPot).toEqual({ xp, coins, races: 1 });
+    expect(JSON.parse(localStorage.getItem('politikart-guest')!)).toEqual({ xp, coins, races: 1 });
     expect($(container, 'r-kart')).not.toBeNull();                 // the card needs no account
+    // more races fill the pot, never past its cap, and the results say what an account would have had
+    for (let i = 0; i < 20; i++) { act(() => { transition('title'); }); raceWith({}); act(() => { transition('race'); transition('results'); }); }
+    await settle();
+    expect(getSnapshot().guestPot).toEqual({ ...GUEST_CARRY, races: 21 });
+    expect($(container, 'r-xp')?.querySelector('.gain-notes')?.textContent).toContain('Cagnotte pleine (300 XP et 300 politicoins) : avec un compte, cette course valait ' + xp + ' XP et ' + coins + ' politicoins.');
+    // the select screen and the results both lead to the account screen
+    fireEvent.click($(container, 'b-r-signup')!);
+    expect(getState()).toBe('account');
+    // signing up sends the pot and empties it
+    await act(async () => { await actions.signUp('Marianne', 'république'); });
+    expect(server.calls.find(c => c.url === './api/register')?.body).toEqual({ name: 'Marianne', password: 'république', carry: { ...GUEST_CARRY, races: 21 } });
+    expect(getSnapshot().guestPot).toEqual({ xp: 0, coins: 0, races: 0 });
+    expect(localStorage.getItem('politikart-guest')).toBeNull();
+  });
+
+  it('tells a guest on the select screen what an account unlocks, with the button, and nothing of the kind without a server', async () => {
+    const { container } = await renderServed({ server: true });
+    fireEvent.click($(container, 'b-play')!);
+    expect($(container, 'sel-guest')?.textContent).toBe('12 autres candidat·es se débloquent avec un compte.Créer un compte pour tout garder');
+    fireEvent.click($(container, 'b-sel-signup')!);
+    expect(getState()).toBe('account');
+  });
+
+  it('shows a guest of the static build no pot and no invitation: there are no accounts', async () => {
+    const { container } = render(<App />);
+    fireEvent.click($(container, 'b-play')!);
+    expect($(container, 'sel-guest')).toBeNull();
+    act(() => { transition('title'); });
+    raceWith({});
+    act(() => { transition('race'); transition('results'); });
+    expect($(container, 'r-xp')).toBeNull();
+    expect($(container, 'b-r-signup')).toBeNull();
   });
 });
 

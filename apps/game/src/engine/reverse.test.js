@@ -61,3 +61,30 @@ describe('reverse', () => {
     expect(k.speed).toBeGreaterThan(30 - BRAKE * 0.3 - 0.5); expect(k.speed).toBeLessThan(30 - BRAKE * 0.3 + 1);
   });
 });
+
+describe('a kart left alone on a slope', () => {
+  const idle = k => { k.ctrl = () => ({ throttle: false, brake: false, left: false, right: false, drift: false }); };
+
+  it('stays parked, whichever way it faces', () => {
+    const k = solo(); idle(k);
+    for (const i of [steepest(1), steepest(-1)]) {
+      for (const turned of [0, Math.PI]) {
+        place(k, i, 0); k.heading += turned;
+        const x = k.pos.x, z = k.pos.z;
+        hold(k, 3);
+        expect(Math.hypot(k.pos.x - x, k.pos.z - z), `slope ${G.samples[i].slope.toFixed(3)}, turned ${turned ? 'back' : 'forward'}`).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  it('is pulled down the hill when it coasts, facing up it or down it', () => {
+    const k = solo(); idle(k);
+    const up = steepest(1);
+    // facing the lap's way on a climb: the hill takes speed away
+    place(k, up, 10); updateKart(k, STEP); const facingUp = k.speed;
+    // turned round on the same climb, the kart faces downhill: the hill gives speed
+    place(k, up, 10); k.heading += Math.PI; updateKart(k, STEP); const facingDown = k.speed;
+    expect(facingDown).toBeGreaterThan(facingUp);
+    expect(facingDown - facingUp).toBeCloseTo(2 * G.samples[up].slope * SLOPE_PULL * STEP, 4);
+  });
+});

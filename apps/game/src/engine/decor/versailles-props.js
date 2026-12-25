@@ -8,7 +8,7 @@
 // finishes, then merged by material), so it costs one draw per finish on both
 // tiers instead of one per part; a piece that is repeated is a prop maker for
 // instanced(). Round parts take fewer segments on "légers" (rs()).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { bakeVertexColours, finishOf, mergeByMaterial } from '../geo.js';
 import { box, cone, cyl, plane, sph, tag } from '../primitives.js';

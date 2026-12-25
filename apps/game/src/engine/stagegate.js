@@ -12,7 +12,7 @@
 //
 // Headless-safe: the game server never imports this, and nothing here
 // touches the DOM at import.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { CHARACTERS } from './data.js';
 import { clearCanvas } from './render.js';

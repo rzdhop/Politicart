@@ -3,7 +3,7 @@ import {
   type GainLine, type PodiumEntry, type ResultsRow,
 } from '@politikart/ui';
 
-import { DAILY_COINS } from '../../engine/catalog.js';
+import { DAILY_COINS, GUEST_CARRY, potFull } from '../../engine/catalog.js';
 import { goalsOf } from '../../engine/goals.js';
 import { CHARACTERS } from '../../engine/data.js';
 import { G } from '../../engine/state.js';
@@ -28,16 +28,45 @@ const VERDICTS = [
 const fr = (n: number) => n.toLocaleString('fr-FR');
 const TEAM_COLOR: Record<string, string> = { bleu: 'var(--blue)', rouge: 'var(--red)' };
 
+/** "Créer un compte pour tout garder" (D10): shown wherever a guest is told an account is needed, on a game server. */
+export function SignUpButton({ id }: { id: string }) {
+  // outlined in gold: a real button, but never louder than the screen's own next step
+  return <Button id={id} variant="ghost" className="signup-cta" onClick={actions.createAccount}>Créer un compte pour tout garder</Button>;
+}
+
+/** What a guest's pot holds, in words. */
+export const potText = (pot: { xp: number; coins: number }) => fr(pot.xp) + ' XP et ' + fr(pot.coins) + ' politicoins';
+
+/**
+ * What the race earned a guest (D10): the same breakdown, put in the pot
+ * kept on this device, with what the pot holds and the button that turns
+ * it into an account's. Without a game server there are no accounts, and
+ * nothing is shown.
+ */
+function GuestLine({ ui }: { ui: UiSnapshot }) {
+  if (!ui.netAvailable) return null;
+  const g = ui.guestGain, pot = ui.guestPot;
+  if (!g) return <><Disclaimer id="r-xp">Créez un compte pour gagner de l’expérience et débloquer des candidat·es.</Disclaimer><SignUpButton id="b-r-signup" /></>;
+  const full = potFull(pot) as boolean;
+  const lines: GainLine[] = [{ key: 'xp', label: 'XP', value: g.xp, tone: 'xp' }, { key: 'coins', label: 'politicoins', value: g.coins, tone: 'coin' }];
+  const notes = [
+    'Cagnotte invité : ' + potText(pot) + ', gardés sur cet appareil.',
+    ...(full ? ['Cagnotte pleine (' + potText(GUEST_CARRY as { xp: number; coins: number }) + ') : avec un compte, cette course valait ' + potText({ xp: g.worthXp, coins: g.worthCoins }) + '.'] : []),
+  ];
+  return <><GainBreakdown id="r-xp" lines={lines} notes={notes} format={fr} /><SignUpButton id="b-r-signup" /></>;
+}
+
 /**
  * What the race earned the account, as a breakdown that counts up:
  * experience, politicoins, the daily and level-up bonuses (economy.js
- * settleRace), then a new level and new candidates as notes. Guests see an
- * invitation to sign up, and nothing about coins.
+ * settleRace), then a new level and new candidates as notes. Guests see
+ * what went into their pot (GuestLine).
  */
 export function XpLine({ ui }: { ui: UiSnapshot }) {
   const g: Gain | null = ui.lastGain;
-  if (!ui.account) return ui.netAvailable ? <Disclaimer id="r-xp">Créez un compte pour gagner de l’expérience et débloquer des candidat·es.</Disclaimer> : null;
-  if (!g) return <Disclaimer id="r-xp">{'Niveau ' + ui.account.profile.level}</Disclaimer>;
+  if (!ui.account) return <GuestLine ui={ui} />;
+  // nothing gained: the level alone, and why when the race could not be counted (D13)
+  if (!g) return <Disclaimer id="r-xp">{'Niveau ' + ui.account.profile.level + (ui.soloUnpaid ? ' · course non comptée : le serveur n’a pas répondu au départ ou à l’arrivée' : '')}</Disclaimer>;
   const chars = CHARACTERS as unknown as Character[];
   const names = g.unlockedNow.map(id => chars.find(c => c.id === id)?.name ?? id);
   const lines: GainLine[] = [{ key: 'xp', label: 'XP' + (g.goalXp > 0 ? ' (dont ' + g.goalXp + ' d’objectifs)' : ''), value: g.gained, tone: 'xp' }];
@@ -51,6 +80,7 @@ export function XpLine({ ui }: { ui: UiSnapshot }) {
   const notes = [
     ...(g.levelUp ? ['Niveau ' + g.level + ' atteint !'] : []), ...(names.length ? ['Débloqué : ' + names.join(', ')] : []),
     // the day's solo allowance is spent: said plainly, with what still pays, rather than a total that does not add up
+    ...(g.mult !== 1 ? ['Niveau ' + (g.mult > 1 ? 'Difficile' : 'Facile') + ' : la place paie ×' + g.mult.toLocaleString('fr-FR') + '.'] : []),
     ...(g.capped ? ['Plafond solo du jour atteint : l’expérience continue, et les courses en équipe paient toujours.'] : []),
   ];
   return <GainBreakdown id="r-xp" lines={lines} notes={notes} format={fr} />;

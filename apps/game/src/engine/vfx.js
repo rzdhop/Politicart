@@ -37,10 +37,11 @@
 // It also keeps G.fxHud for the HUD and the camera: the local kart's hit
 // flash, the camera shake and landing dip, the boost kick, the lap flash and
 // a counter bumped each time the player's item goes (payload.js).
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { fxAnchorsOf } from './kart.js';
-import { G, disposable, getPoly } from './state.js';
+import { uploadFirst } from './geo.js';
+import { DRIFT, G, disposable, getPoly } from './state.js';
 
 /** Every kind spawnVfx knows, the network's vocabulary (netstate.js encodeVfx). */
 export const VFX_KINDS = Object.freeze(['impact', 'shockwave', 'puff', 'stars', 'aura', 'confetti', 'streak', 'flame', 'splash', 'dust', 'swath', 'gas', 'flash', 'papers', 'coins', 'windup', 'pop', 'rocket', 'bubble', 'siren', 'pans', 'beam']);
@@ -141,7 +142,7 @@ function layerGeometry(name, tier) {
 }
 const ADDITIVE = new Set(['glow', 'streak', 'ring', 'flame']);
 function layerMaterial(name) {
-  if (ADDITIVE.has(name)) return new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, side: name === 'ring' ? THREE.DoubleSide : THREE.FrontSide });
+  if (ADDITIVE.has(name)) return new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, forceSinglePass: true, side: name === 'ring' ? THREE.DoubleSide : THREE.FrontSide });
   if (name === 'puff') return new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false });
   return new THREE.MeshBasicMaterial({ color: 0xffffff, side: name === 'flake' ? THREE.DoubleSide : THREE.FrontSide });
 }
@@ -461,8 +462,8 @@ function deriveKart(k, dt, t, cam) {
     if (k.boost > 0 && k.boost > m.boost + 0.25) { KINDS.streak({}, k); KINDS.flame({}, k); if (me) hud.kick = 1; }
     if (k.boost > 0) drawFlames(k, t);
     // the drift: sparks off the rear wheels in the tier's colour, more of them the longer it charges
-    if (k.drift.active && k.drift.charge > 0.35) {
-      const c = DRIFT_TIERS[k.drift.charge > 2 ? 2 : k.drift.charge > 1 ? 1 : 0], ws = k.mesh.userData.wheels;
+    if (k.drift.active && k.drift.charge > DRIFT.sparks) {
+      const c = DRIFT_TIERS[k.drift.charge > DRIFT.super ? 2 : k.drift.charge > DRIFT.mini ? 1 : 0], ws = k.mesh.userData.wheels;
       for (let n = due(m.acc, 'drift', 24 + k.drift.charge * 12, dt); n > 0; n--) for (const w of [ws[2], ws[3]]) {
         if (!w) continue; tmpV.set(w.position.x, 0.15, w.position.z - 0.3).applyMatrix4(k.mesh.matrix);
         const p = emit('glow', tmpV.x, tmpV.y, tmpV.z, rnd(0.25, 0.4), c); p.vx = rnd(-3, 3) - Math.sin(k.heading) * 4; p.vz = rnd(-3, 3) - Math.cos(k.heading) * 4; p.vy = rnd(2, 5); p.grav = 16; p.s0 = 1.1; p.s1 = 0.4;
@@ -545,7 +546,7 @@ export function updateVfx(dt) {
   for (const name of LAYERS) stepLayer(V.layers[name], dt);
   for (const name of LAYERS) {
     const L = V.layers[name]; L.mesh.count = L.n; L.mesh.visible = L.n > 0;
-    if (L.n) { L.mesh.instanceMatrix.updateRange.count = L.n * 16; L.mesh.instanceMatrix.needsUpdate = true; L.mesh.instanceColor.updateRange.count = L.n * 3; L.mesh.instanceColor.needsUpdate = true; }
+    if (L.n) { uploadFirst(L.mesh.instanceMatrix, L.n * 16); uploadFirst(L.mesh.instanceColor, L.n * 3); }
   }
   const fall = (v, rate) => Math.max(0, v - dt * rate);
   hud.hit = fall(hud.hit, 2.2); hud.shake = fall(hud.shake, 2.5); hud.dip = fall(hud.dip, 1.6); hud.kick = fall(hud.kick, 2.5); hud.lap = fall(hud.lap, 1.6);

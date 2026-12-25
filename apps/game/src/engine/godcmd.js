@@ -17,6 +17,7 @@
 // `actor` (the admin's own kart, or null from the dashboard). Commands that
 // move one kart, or need one, refuse 'all'. The drivers affected read what
 // was done to them; the caller gets `{ ok, text }` back.
+import { slow } from './util.js';
 import { sfxFor } from './audio.js';
 import { CHARACTERS, ITEMS } from './data.js';
 import { hintFor, say } from './events.js';
@@ -88,7 +89,7 @@ export function applyGodCommand(cmd, actor = null) {
     }
     case 'slow': {
       if (!many.length) return no('Personne à ralentir.');
-      for (const k of many) { k.slowed = Math.max(k.slowed, 5); sfxFor(k, 'motion'); say(k, DIVINE + 'RALENTI·E'); }
+      for (const k of many) { slow(k, 5); sfxFor(k, 'motion'); say(k, DIVINE + 'RALENTI·E'); }
       return ok(count(many.length, 'kart') + ' ralenti' + (many.length > 1 ? 's' : '') + '.');
     }
     case 'boost': {

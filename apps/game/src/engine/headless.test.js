@@ -11,6 +11,7 @@ import { chooseLayout, seedForVariant } from './layout.js';
 import { getState, resetMachine } from './machine.js';
 import { animateCrowd, simStep, startField, startRace } from './race.js';
 import { drain, resolveFor } from './events.js';
+import { FINISH_WAIT } from './physics.js';
 import { countMeshes, countTriangles } from './geo.js';
 import { CFG, G, getPoly, togglePoly } from './state.js';
 import { PAVEMENT, terrainY } from './decor/context.js';
@@ -245,18 +246,20 @@ describe('several humans in one race', () => {
     expect(Math.abs(b.speed)).toBeLessThan(3);   // idle controls: b coasts at the line
   });
 
-  it('arms the results timer only once every human has finished, and tells each one', () => {
+  it('gives the others a limited time once a first human has finished, tells each one, and 5 s once all have', () => {
     const [a, b] = G.karts;
     for (const k of [a, b]) { k.isAI = false; k.ctrl = () => ({ throttle: true, brake: false, left: false, right: false, drift: false }); }
     for (let n = 0; n < 4 * 60; n++) simStep(STEP);   // countdown over, race running
     drain();
     onFinalStraight(a); simStep(STEP);
     expect(a.finished).toBe(true);
-    expect(G.resultsAt).toBe(Infinity);                // b and the player are still racing
-    const toA = drain().map(e => resolveFor(e, a)).filter(Boolean);
-    expect(toA.some(t => t.startsWith('ARRIVÉE !'))).toBe(true);
+    // b and the player are still racing: they have FINISH_WAIT seconds, not the whole race cap
+    expect(G.resultsAt).toBeCloseTo(G.time + FINISH_WAIT, 1);
+    const events = drain();
+    expect(events.map(e => resolveFor(e, a)).filter(Boolean).some(t => t.startsWith('ARRIVÉE !'))).toBe(true);
+    expect(events.map(e => resolveFor(e, b)).filter(Boolean).some(t => t.includes('A FINI') && t.includes(FINISH_WAIT + ' S'))).toBe(true);
     onFinalStraight(b); onFinalStraight(G.player); simStep(STEP);
-    expect(G.resultsAt).toBeLessThan(Infinity);
+    expect(G.resultsAt).toBeCloseTo(G.time + 5, 1);   // everyone is in: no reason to wait
   });
 });
 

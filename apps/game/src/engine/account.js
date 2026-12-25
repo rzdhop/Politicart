@@ -6,14 +6,19 @@
 // { ok, status, ...body }, where a failed call carries `error`, a French
 // sentence ready to show. Keeping the token is the caller's business.
 
-async function call(fetchImpl, base, method, path, { token, body } = {}) {
+/** How long a call may take before it is given up as « Serveur injoignable. »; an upload (the Workshop's images) gets longer. */
+const TIMEOUT_MS = 15_000, SLOW_MS = 30_000;
+
+async function call(fetchImpl, base, method, path, { token, body, cache = 'no-store' } = {}) {
   if (typeof fetchImpl !== 'function') return { ok: false, status: 0, error: 'Serveur injoignable.' };
   const url = (base ? base.replace(/\/+$/, '') : '.') + path;
   const headers = {};
   if (body) headers['content-type'] = 'application/json';
   if (token) headers.authorization = 'Bearer ' + token;
   try {
-    const r = await fetchImpl(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+    // A server that never answers would leave every button that waits on this call disabled for good.
+    const signal = typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(method === 'PUT' ? SLOW_MS : TIMEOUT_MS) : undefined;
+    const r = await fetchImpl(url, { method, headers, body: body ? JSON.stringify(body) : undefined, cache, signal });
     let j = {}; try { j = await r.json(); } catch { /* an empty or non-JSON answer */ }
     return { ok: r.ok, status: r.status, ...j, error: r.ok ? undefined : j.error || 'Erreur du serveur (' + r.status + ').' };
   } catch {
@@ -21,9 +26,16 @@ async function call(fetchImpl, base, method, path, { token, body } = {}) {
   }
 }
 
-/** Create an account: { ok, token, profile } or { ok: false, error }. */
-export const register = (name, password, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
-  call(fetchImpl, base, 'POST', '/api/register', { body: { name, password } });
+/**
+ * Create an account: { ok, token, profile } or { ok: false, error }.
+ * `carry` is the guest's pot (catalog.js GUEST_CARRY), handed over once.
+ *
+ * @param {string} name
+ * @param {string} password
+ * @param {{ fetchImpl?: typeof fetch, base?: string, carry?: { xp: number, coins: number, races?: number } | null }} [options]
+ */
+export const register = (name, password, { fetchImpl = globalThis.fetch, base = '', carry = null } = {}) =>
+  call(fetchImpl, base, 'POST', '/api/register', { body: carry ? { name, password, carry } : { name, password } });   // carry: the guest's pot (catalog.js GUEST_CARRY)
 
 /** Log in: { ok, token, profile } or { ok: false, error }. */
 export const login = (name, password, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
@@ -42,16 +54,28 @@ export const me = (token, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
   call(fetchImpl, base, 'GET', '/api/me', { token });
 
 /**
+ * A solo race starts: ask the server for its ticket (owner decision D13).
+ * The result is only paid with it, and the circuit and the level it was
+ * issued for are the ones the reward uses. Resolves `{ ok, ticket }`.
+ *
+ * @param {string} token
+ * @param {{ trackId?: string | null, difficulty?: string }} [race]
+ */
+export const startSoloRace = (token, { trackId = null, difficulty = 'normal' } = {}, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
+  call(fetchImpl, base, 'POST', '/api/race/start', { token, body: { trackId, difficulty } });
+/**
  * Report a finished solo race: { ok, profile, gained, coins, bonus }, where
  * `gained` is the experience, `coins` the politicoins and `bonus`
  * { daily, levelUp, levelUpCoins } what they include. `trackId`, `charId`,
- * `time` and `bestLap` (seconds) feed the account's stats.
+ * `time` and `bestLap` (seconds) feed the account's stats. `ticket` is the
+ * one startSoloRace returned when this race began: without it the server pays
+ * nothing and answers `unpaid: true`.
  *
  * @param {string} token
- * @param {{ rank: number, field: number, finished: boolean, trackId?: string | null, charId?: string | null, time?: number | null, bestLap?: number | null, pickups?: number, goals?: number }} race
+ * @param {{ rank: number, field: number, finished: boolean, trackId?: string | null, charId?: string | null, time?: number | null, bestLap?: number | null, pickups?: number, goals?: number, ticket?: string | null }} race
  */
-export const reportRace = (token, { rank, field, finished, trackId = null, charId = null, time = null, bestLap = null, pickups = 0, goals = 0 }, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
-  call(fetchImpl, base, 'POST', '/api/progress', { token, body: { rank, field, finished, trackId, charId, time, bestLap, pickups, goals } });   // pickups and goals: the run's own (DEC-064)
+export const reportRace = (token, { rank, field, finished, trackId = null, charId = null, time = null, bestLap = null, pickups = 0, goals = 0, ticket = null }, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
+  call(fetchImpl, base, 'POST', '/api/progress', { token, body: { rank, field, finished, trackId, charId, time, bestLap, pickups, goals, ticket } });   // pickups and goals: the run's own (DEC-064)
 
 // ---------- The politicoins economy (DEC-032..035) ----------
 // Every call is the account's own. The server prices and rolls everything;
@@ -128,7 +152,8 @@ export const dashboard = {
 
 /** The cast the admin set, the same for every player: { ok, roster } or { ok: false, error }. Public. */
 export const fetchRoster = async ({ fetchImpl = globalThis.fetch, base = '' } = {}) =>
-  rosterReply(await call(fetchImpl, base, 'GET', '/api/roster'));
+  // 'no-cache': the browser keeps the cast and asks the server whether it changed (its ETag); unchanged, the megabytes are not sent again
+  rosterReply(await call(fetchImpl, base, 'GET', '/api/roster', { cache: 'no-cache' }));
 
 /**
  * The admin saves the cast for every player: { ok, roster } (the roster as

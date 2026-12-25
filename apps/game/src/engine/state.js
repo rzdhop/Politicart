@@ -18,6 +18,22 @@ import { getState } from './machine.js';
 // feature pinches it), and that is what the engine reads. A bike lane runs along the road's
 // right-hand edge (lateral offsets, right is +): bikeLane is its offsets at the default
 // width, bikeLaneOf(hw) the same lane on a road of half-width hw.
+/**
+ * The drift's tuning (owner decision D7), measured with a driver who drifts
+ * every bend on the five circuits. Before: 43 to 104 s of a race against a
+ * wall and no super mini-turbo, for two reasons. `slip` is how far the kart's
+ * travel swings outside its nose, in radians: 0.35 threw it 1 m outwards for
+ * every 3 m travelled. And a drift turned at `turn` +/- `steer` of the
+ * normal rate, 0.6 at the least with full counter-steer: a circle of 31 m at
+ * top speed, tighter than any bend here, so a held drift always ended in the
+ * inside wall. With `turn` equal to `steer`, counter-steer holds the kart
+ * straight and steering in turns tighter than without drifting: the same
+ * driver now touches a wall for under a second on four circuits (4 s at
+ * Versailles) and earns 5 to 10 super mini-turbos.
+ * `mini` and `super` are the seconds of drift that earn each mini-turbo,
+ * `sparks` when the sparks show.
+ */
+export const DRIFT = { slip: 0.15, turn: 0.65, steer: 0.65, sparks: 0.25, mini: 0.7, super: 1.4 };
 export const CFG = { roadHalfWidth: 15, samples: 1800, laps: 1, numAI: 5, powerCooldown: 24, bikeLane: { inner: 10.3, outer: 13.9 } };
 /** The bike lane's lateral offsets on a road of half-width `hw`: 4.7 m to 1.1 m in from the right-hand kerb. */
 export const bikeLaneOf = hw => ({ inner: hw - 4.7, outer: hw - 1.1 });
@@ -70,6 +86,9 @@ export const G = {
   // The race's climate (climate.js applyClimate): the preset applied, the sun's offset from the followed kart, the lamp heads
   // the decor registered (lit at night), and what the race allocated and frees with its scene (disposable, race.js disposeScene).
   climate: null, sunOffset: null, lamps: [], disposables: [],
+  // The weather as the scene shows it now (climate.js updateWeather), and the ground materials the rain darkens (track.js).
+  weather: null, wetMats: [], nightMats: [], hazeMats: [], nightVis: [],
+  wet: 0,   // how wet the road is at this instant of the race, 0..1 (race.js simStep, from the layout's weather): the physics reads it
   // True while a networked client re-simulates its own kart (predict.js, DEC-052): messages, sounds, laps,
   // the item roll and the mesh's pose are the server's word or the frame's, so the step leaves them alone.
   replaying: false,

@@ -18,9 +18,9 @@
 // The people and the pigeons are street.js's instanced crowd and flocks.
 // Everything here is cosmetic and draws on Math.random (util.js), never on
 // the race's seeded streams.
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
-import { CLIMATES } from '../climate.js';
+import { CLIMATES, nightMaterial } from '../climate.js';
 import { bakeVertexColours, finishOf, mergeByMaterial } from '../geo.js';
 import { box, cone, cyl, mat, tag, textPlane } from '../primitives.js';
 import { G, SHADOWS, disposable, getPoly } from '../state.js';
@@ -28,13 +28,15 @@ import { surface } from '../textures.js';
 import { pick, rand } from '../util.js';
 import { particlesLive } from '../gpuparticles.js';
 import { anchor } from './anchors.js';
+import { ATLAS_M, shopStrip } from './facade-atlas.js';
 import { DS, EMBANK, GROUND_CELLS, GROUND_SIZE, K, PAVEMENT, TERRAIN_REACH, nOf, still, terrainY } from './context.js';
 import { fromBuilder, instanced } from './instanced.js';
 import { cafe, crowd, flock, lampMat, metroEntrance, sedan } from './street.js';
 
 export const high = () => getPoly() === 'high';
 /** Whether the race's climate lights the lamps (dusk, night): the shop windows and some flats glow then. */
-export const lampsLit = () => !!CLIMATES[G.layout?.climate ?? G.track?.climates?.[0]]?.lampsOn;
+/** Whether this race lights its lamps and windows: its weather reaches dusk or night at some point (weather.js), not only at the start. */
+export const lampsLit = () => G.layout?.weather?.needs.night ?? !!CLIMATES[G.layout?.climate ?? G.track?.climates?.[0]]?.lampsOn;
 
 /** The ground's height at world (x, z), `lat` metres past the road's edge: the pavement's top (0.35 m over the road) to 6 m out, then down the embankment (track.js) to the terrain. */
 export const groundAt = (x, z, lat) => groundY(x, z) + 0.35 * Math.max(0, Math.min(1, lat <= 6 ? 1 : 1 - (lat - 6) / 34));
@@ -69,7 +71,7 @@ export function compact(g, keep = () => false) {
  * hundredths of a millimetre, enough to warp a rifle's thin faces. Returns g.
  */
 export function centred(g) {
-  const c = new THREE.Box3().setFromObject(g).getCenter(new THREE.Vector3()); c.y = 0;
+  const c = new THREE.Box3().setFromObject(g, true).getCenter(new THREE.Vector3()); c.y = 0;
   for (const o of g.children) o.position.sub(c);
   g.position.add(c);
   return g;
@@ -84,7 +86,8 @@ export const slab = (w, h, d, color, x, y, z, ry = 0) => { const m = box(w, h, d
 /**
  * The textured materials of one build: `stone(i)` the Haussmann facade in
  * one of three tints, `zinc` the mansard roofs, `cobble` the paved courts,
- * `awning(c)` a striped awning of colour c, and `window` the shop windows,
+ * `awning(c)` a striped awning of colour c, `shops` the blocks' painted
+ * ground floors, and `window` the shop windows of the hand-built fronts,
  * dark glass by day and lit when the climate lights the lamps. Built once per
  * circuit build (the materials are the race's: disposable), so blocks share
  * them and merge.
@@ -98,8 +101,12 @@ export function kit() {
   const awnings = new Map();
   const lit = lampsLit();
   const glass = disposable(lit ? new THREE.MeshBasicMaterial({ color: 0xffd98a }) : new THREE.MeshStandardMaterial({ color: 0x1e2a3a, roughness: 0.15, metalness: 0.5 }));
+  // the blocks' ground floors: a painted street of shop fronts (facade-atlas.js shopStrip), lit after dark by the weather
+  const strip = shopStrip('paris');
+  const shops = disposable(new THREE.MeshLambertMaterial({ map: strip.map, emissiveMap: strip.glow, emissive: 0xffffff, emissiveIntensity: 0 }));
+  nightMaterial(shops, 1.1);
   return {
-    lit, zinc, cobble, window: glass,
+    lit, zinc, cobble, window: glass, shops,
     stone: i => stone[((i % 3) + 3) % 3],
     awning: c => { if (!awnings.has(c)) awnings.set(c, disposable(new THREE.MeshStandardMaterial({ map: as.map, normalMap: as.normalMap, roughness: 0.9, color: c }))); return awnings.get(c); },
   };
@@ -166,7 +173,7 @@ export class Merger {
       pos[v] = e[0] * x + e[4] * y + e[8] * z + e[12]; pos[v + 1] = e[1] * x + e[5] * y + e[9] * z + e[13]; pos[v + 2] = e[2] * x + e[6] * y + e[10] * z + e[14];
       const ox = n[0] * a + n[3] * c + n[6] * d, oy = n[1] * a + n[4] * c + n[7] * d, oz = n[2] * a + n[5] * c + n[8] * d, l = Math.sqrt(ox * ox + oy * oy + oz * oz) || 1;
       nor[v] = ox / l; nor[v + 1] = oy / l; nor[v + 2] = oz / l;
-      if (!U) { uv[t] = 0; uv[t + 1] = 0; } else if (uvScale) { const f = uvScale[i >> 2]; uv[t] = U[i * 2] * f[0]; uv[t + 1] = U[i * 2 + 1] * f[1]; } else { uv[t] = U[i * 2]; uv[t + 1] = U[i * 2 + 1]; }
+      if (!U) { uv[t] = 0; uv[t + 1] = 0; } else if (uvScale) { const f = uvScale[i >> 2]; uv[t] = U[i * 2] * f[0] + (f[2] || 0); uv[t + 1] = U[i * 2 + 1] * f[1]; } else { uv[t] = U[i * 2]; uv[t + 1] = U[i * 2 + 1]; }
       if (coloured) { col[v] = C.r; col[v + 1] = C.g; col[v + 2] = C.b; }
     }
     if (ix) for (let i = 0; i < icount; i++) b.idx[b.ni + i] = base + ix[i];
@@ -176,10 +183,10 @@ export class Merger {
   }
   /** A w x h x d box of plain `color` at (x, y, z) in the frame, turned `ry` about y then `rx` about x. */
   box(w, h, d, color, x, y, z, ry = 0, rx = 0) { L.compose(P3.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), S3.set(w, h, d)); return this.geo(UNIT_BOX, finishOf(mat(color)), L, color); }
-  /** The same box on a textured `material`, a tile every `ru` metres across each face and `rv` up it (uvBox). */
-  texBox(w, h, d, material, ru, rv, x, y, z, ry = 0, rx = 0) {
+  /** The same box on a textured `material`, a tile every `ru` metres across each face and `rv` up it (uvBox); `uo` slides the tile along each face, in tiles. */
+  texBox(w, h, d, material, ru, rv, x, y, z, ry = 0, rx = 0, uo = 0) {
     L.compose(P3.set(x, y, z), Q.setFromEuler(E.set(rx, ry, 0, 'YXZ')), S3.set(w, h, d));
-    return this.geo(UNIT_BOX, material, L, 0xffffff, [[d / ru, h / rv], [d / ru, h / rv], [w / ru, d / rv], [w / ru, d / rv], [w / ru, h / rv], [w / ru, h / rv]]);
+    return this.geo(UNIT_BOX, material, L, 0xffffff, [[d / ru, h / rv, uo], [d / ru, h / rv, uo], [w / ru, d / rv, uo], [w / ru, d / rv, uo], [w / ru, h / rv, uo], [w / ru, h / rv, uo]]);
   }
   /** A w x h upright plane facing local +z on `material` at (x, y, z), turned `ry`. */
   plane(w, h, material, x, y, z, ry = 0, color = 0xffffff) { L.compose(P3.set(x, y, z), Q.setFromEuler(E.set(0, ry, 0)), S3.set(w, h, 1)); return this.geo(UNIT_PLANE, material, L, color); }
@@ -210,13 +217,14 @@ export class Merger {
  */
 export function haussmann(M, k, x, y, z, w, d, h, rotY, { tint = Math.floor(Math.random() * 3), shops = true, detail = high(), awnings = [0x1f3a93, 0xc8102e, 0x2e5d3a, 0x5c1a33, 0x222222, 0xb08a3a] } = {}) {
   const gf = 5.2; M.at(x, y, z, rotY);
-  M.texBox(w, h - gf, d, k.stone(tint), 12, 9.6, 0, gf + (h - gf) / 2, 0);
-  M.box(w, gf, d, 0xcdbf9f, 0, gf / 2, 0);                                                              // the ground floor's rusticated stone
+  M.texBox(w, h - gf, d, k.stone(tint), 12, 9.6, 0, gf + (h - gf) / 2, 0, 0, 0, Math.floor(Math.random() * 5) / 5);   // the tile slid by whole bays, so two blocks do not start on the same windows
+  // the ground floor: a painted street of shop fronts, each block starting somewhere else along it; plain rusticated stone on a back street
+  if (shops) M.texBox(w, gf, d, k.shops, ATLAS_M, gf, 0, gf / 2, 0, 0, 0, Math.random()); else M.box(w, gf, d, 0xcdbf9f, 0, gf / 2, 0);
   M.box(w + 0.8, 0.7, d + 0.8, 0xd9cfb8, 0, h + 0.35, 0);                                               // the cornice
   M.box(w + 0.3, 0.35, d + 0.3, 0xd9cfb8, 0, gf, 0);                                                    // the string course over the shops
   L.makeTranslation(0, h + 0.7, 0); M.geo(mansardOf(w, d), k.zinc, L);
   for (const fy of high() ? [gf + 3.2, h - 3.0] : []) M.box(w * 0.98, 0.12, 0.9, 0x2a2a2a, 0, fy, d / 2 + 0.45);   // the balconies of the second and the fifth floors
-  if (shops) for (let sx = -w / 2 + 4; sx < w / 2 - 3; sx += high() ? rand(7, 10) : rand(16, 22)) { M.plane(4.4, 2.8, k.window, sx + 2, 1.9, d / 2 + 0.02); M.box(5, 0.12, 1.8, pick(awnings), sx + 2, 3.9, d / 2 + 0.9, 0, 0.3); }
+  if (shops && high()) for (let sx = -w / 2 + 4; sx < w / 2 - 3; sx += rand(9, 14)) M.box(5, 0.12, 1.8, pick(awnings), sx + 2, 3.9, d / 2 + 0.9, 0, 0.3);   // awnings in relief over the painted fronts ("détaillés")
   if (detail) {
     for (let dx = -w / 2 + 3; dx < w / 2 - 2; dx += 6.4) M.box(1.3, 1.5, 1.2, 0x5b626d, dx, h + 2.6, d / 2 - 1.6);     // the dormers
     for (let dx = -w / 2 + 6; dx < w / 2 - 4; dx += rand(11, 16)) { M.box(1.4, 2.6, 0.7, 0xb5795c, dx, h + 5.7, 0); M.box(0.4, 0.5, 0.4, 0x8a4a34, dx - 0.4, h + 7.2, 0); M.box(0.4, 0.5, 0.4, 0x8a4a34, dx + 0.4, h + 7.2, 0); }   // the chimney stacks and their pots

@@ -36,6 +36,7 @@ const TEAM_COLOR: Record<TeamId, string> = { bleu: 'var(--blue)', rouge: 'var(--
 const STATUS = {
   idle: 'Hors ligne',
   connecting: 'Connexion au serveur…',
+  reconnecting: 'Connexion perdue : reconnexion…',
   open: 'Connecté au serveur',
   closed: 'Déconnecté',
 } as const;

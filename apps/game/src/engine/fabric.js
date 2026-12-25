@@ -27,7 +27,7 @@
 // - Fine weaves keep their size on screen at any resolution: below its
 //   reference size a `fit` kind halves its frequencies and doubles its
 //   repeat instead of aliasing into moiré.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { canvasTexture } from './primitives.js';
 
@@ -228,7 +228,7 @@ function pixelTexture(size, bytes) {
 }
 function dress(t, name, srgb, repeat, anisotropy) {
   t.name = name;
-  t.encoding = srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+  t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.anisotropy = anisotropy;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(repeat[0], repeat[1]); }
   return t;

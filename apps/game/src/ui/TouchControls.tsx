@@ -71,8 +71,11 @@ export function TouchControls({ live, paused }: { live: boolean; paused: boolean
       if (itemIco.current && itemIco.current.textContent !== icon) itemIco.current.textContent = icon;
       itemBtn.current?.classList.toggle('ready', filled);
     };
+    let shown = '';
     touchHud.power = (charge, ready) => {
-      powerBtn.current?.style.setProperty('--charge', String(Math.max(0, Math.min(1, charge))));
+      // Rounded and written only when it changes: the property drives a conic gradient, repainted on every write.
+      const next = Math.max(0, Math.min(1, charge)).toFixed(2);
+      if (next !== shown) { shown = next; powerBtn.current?.style.setProperty('--charge', next); }
       powerBtn.current?.classList.toggle('ready', ready);
     };
     return () => { touchHud.item = null; touchHud.power = null; };
@@ -90,7 +93,9 @@ export function TouchControls({ live, paused }: { live: boolean; paused: boolean
   return (
     <div id="touch" className="touch" hidden={!touch || !live || paused}>
       <div className="touch-top">
-        {!isNetRace() && <button id="t-pause" type="button" className="touch-small" aria-label="Pause" onClick={actions.pauseIfSolo}>❚❚</button>}
+        {isNetRace()
+          ? <button id="t-quit" type="button" className="touch-small" aria-label="Quitter la course" onClick={actions.askQuit}>✕</button>
+          : <button id="t-pause" type="button" className="touch-small" aria-label="Pause" onClick={actions.pauseIfSolo}>❚❚</button>}
         {canFullscreen && <button id="t-full" type="button" className="touch-small" aria-label="Plein écran" onClick={toggleFullscreen}>⛶</button>}
       </div>
       <SteerPad />

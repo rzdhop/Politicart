@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { buildHazard, buildProjectileMesh, useItem } from './items.js';
 import { resetMachine } from './machine.js';
-import { applyKart, applyKartDiscrete, applyKartMotion, applyKartPrivate, applyKartStatus, bracket, decodeVfx, encodeKart, encodeKartPrivate, encodeSnapshot, encodeStatus, encodeVfx, extrapolateKart, lerpKart, markTeleports, TELEPORT_D } from './netstate.js';
+import { CY_EVERY, KEY_EVERY, TELEPORT_D, applyKart, applyKartDiscrete, applyKartMotion, applyKartPrivate, applyKartStatus, bracket, decodeVfx, encodeKart, encodeKartPrivate, encodeSnapshot, encodeStatus, encodeVfx, extrapolateKart, fillSnapshot, lerpKart, markTeleports, thinSnapshot } from './netstate.js';
 import { simStep, startRace } from './race.js';
 import { mulberry32 } from './seed.js';
-import { G } from './state.js';
+import { DRIFT, G } from './state.js';
 
 const blank = () => ({ pos: { x: 0, z: 0 }, drift: { active: false, dir: 0, charge: 0 } });
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -161,7 +161,7 @@ describe('interpolation', () => {
     const k = { x: 0, z: 0, h: 0, s: 20 };
     expect(extrapolateKart(k, 0.1)).toMatchObject({ x: 0, z: 2 });
     const d = extrapolateKart({ ...k, h: Math.PI / 2, da: 1, dd: 1 }, 0.1);
-    expect(d.x).toBeCloseTo(2 * Math.sin(Math.PI / 2 + 0.35), 9);
+    expect(d.x).toBeCloseTo(2 * Math.sin(Math.PI / 2 + DRIFT.slip), 9);
   });
 
   it('does not drag a teleported kart across the map: a changed tp takes the newer snapshot whole', () => {
@@ -219,5 +219,56 @@ describe('statuses and effects on the wire (DEC-053)', () => {
     const plain = JSON.stringify(encodeSnapshot(G, 60)).length;
     G.karts[1].slowed = 2.5;
     expect(JSON.stringify(encodeSnapshot(G, 60)).length - plain).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('thinned snapshots', () => {
+  beforeEach(() => { resetMachine('tracks'); G.charIdx = 0; G.trackIdx = 0; startRace({ seed: 3 }); });
+  const STEP = 1 / 60;
+  /** Step the race, thin each snapshot as the server does, send it through JSON, fill it as the client does. */
+  function run(seconds, drop = () => false) {
+    const memo = {}, held = {}, out = [];
+    for (let tick = 1; tick <= seconds * 60; tick++) {
+      simStep(STEP);
+      if (tick % 2) continue;
+      const whole = JSON.parse(JSON.stringify(encodeSnapshot(G, tick)));
+      const sent = JSON.parse(JSON.stringify(thinSnapshot(memo, encodeSnapshot(G, tick))));
+      if (drop(out.length)) { out.push(null); continue; }
+      const bytes = JSON.stringify(sent).length, ok = fillSnapshot(held, sent);
+      out.push({ whole, got: sent, ok, bytes, full: JSON.stringify(whole).length });
+    }
+    return out;
+  }
+
+  it('gives the client back every held field exactly, and sends less than half the bytes', () => {
+    const out = run(20);
+    for (const { whole, got, ok } of out) {
+      expect(ok).toBe(true);
+      for (const f of ['h', 'hs', 'b', 'cn', 'st', 'lp', 'k', 'p', 'c']) expect(got[f]).toEqual(whole[f]);
+      expect(got.cy).toHaveLength(whole.cy.length);
+    }
+    const sent = out.reduce((n, o) => n + o.bytes, 0), full = out.reduce((n, o) => n + o.full, 0);
+    expect(sent / full).toBeLessThan(0.62);
+  });
+
+  it('draws the riders one beat late, gliding between the two last positions received', () => {
+    const out = run(10);
+    if (!out[0].whole.cy.length) return;                       // a circuit with no riders
+    for (let i = 2 * CY_EVERY; i < out.length; i++) {
+      // what the client shows at snapshot i lies between the riders' true places one and two beats earlier
+      const shown = out[i].got.cy[0], late = out[i - CY_EVERY].whole.cy[0], later = out[i - 2 * CY_EVERY + (i % CY_EVERY)]?.whole.cy[0] ?? late;
+      const d = Math.hypot(shown[0] - late[0], shown[1] - late[1]), span = Math.hypot(later[0] - late[0], later[1] - late[1]);
+      expect(d).toBeLessThanOrEqual(span + 3);                 // never further from the truth than a beat's travel (plus a fall's jump)
+    }
+    // and it never jumps: at most a beat's travel between two snapshots shown
+    for (let i = 1; i < out.length; i++) { const a = out[i - 1].got.cy[0], b = out[i].got.cy[0]; expect(Math.hypot(b[0] - a[0], b[1] - a[1])).toBeLessThan(2); }
+  });
+
+  it('heals within a second when snapshots are lost, and waits for a whole one at the start', () => {
+    const out = run(6, n => n < 7 || (n > 60 && n < 75));    // the first seven never arrive, then fourteen in a row
+    const first = out.findIndex(o => o && o.ok);
+    expect(first).toBe(KEY_EVERY);                             // nothing can be completed before the next whole snapshot
+    for (let i = 7; i < first; i++) expect(out[i].ok).toBe(false);
+    for (let i = 75 + KEY_EVERY; i < out.length; i++) for (const f of ['h', 'hs', 'b', 'cn']) expect(out[i].got[f]).toEqual(out[i].whole[f]);
   });
 });

@@ -26,6 +26,7 @@ import { unlockLevel } from '../../engine/progress.js';
 import { setPreviewFrame } from '../../engine/stagegate.js';
 import { stageDrag } from '../../engine/stageinput.js';
 import { actions, garageNews, unlockedOf, type UiSnapshot } from '../store';
+import { potText, SignUpButton } from './ResultsScreen';
 import { useTouchMode } from '../TouchControls';
 import type { Character } from '../types';
 
@@ -107,7 +108,18 @@ export function SelectScreen({ ui }: { ui: UiSnapshot }) {
       <Heading size="screen">Choisissez votre candidat·e</Heading>
     </div>
   );
+  // A guest on a game server (D10): what the locked candidates need, said once, with the button that gets it.
+  const invite = !ui.account && ui.netAvailable ? (
+    <div id="sel-guest" className="guest-invite">
+      <Disclaimer style={{ color: 'var(--gold)' }}>
+        {ui.guestPot.xp || ui.guestPot.coins ? 'Cagnotte invité : ' + potText(ui.guestPot) + '. Un compte les encaisse et débloque les autres candidat·es.' : (characters.length - unlocked.length) + ' autres candidat·es se débloquent avec un compte.'}
+      </Disclaimer>
+      <SignUpButton id="b-sel-signup" />
+    </div>
+  ) : null;
   const buttons = (
+    <>
+    {invite}
     <Row>
       <Button id="b-back1" variant="ghost" onClick={actions.toTitle}>Retour</Button>
       {/* The Garage, made to be seen (DEC-072): a blue button with its wrench, and the count of parts not yet seen there. */}
@@ -118,6 +130,7 @@ export function SelectScreen({ ui }: { ui: UiSnapshot }) {
       </Button>
       <Button id="b-next1" onClick={actions.toTracks}>Choisir le circuit →</Button>
     </Row>
+    </>
   );
   const hint = <Disclaimer className="stage-hint">Glissez sur la scène pour faire pivoter le podium.</Disclaimer>;
   const footer = wide ? (

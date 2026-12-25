@@ -23,6 +23,7 @@ import { networkInterfaces } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 import { adminConfig, ensureAdmin } from './admin.js';
+import { flushStats } from './dashboard.js';
 import { runRace } from './race.js';
 import { startServer } from './server.js';
 import { openStore } from './store.js';
@@ -45,7 +46,13 @@ console.log(admin.enabled ? `admin: enabled for the account "${admin.user}"` : `
 await ensureAdmin(store, admin);
 const inputDelayMs = Math.max(0, Number(process.env.POLITIKART_TEST_DELAY_MS) || 0);
 if (inputDelayMs) console.log(`test mode: race inputs held back ${inputDelayMs} ms (POLITIKART_TEST_DELAY_MS)`);
-const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs });
+// A player whose socket closes keeps their seat this long (POLITIKART_HOLD_S, 20 by default; 0: not at all): a proxy
+// that resets the connection, or a phone that changes network, comes back to the same race.
+const holdMs = Math.max(0, Number(process.env.POLITIKART_HOLD_S ?? 20)) * 1000;
+// Browser tests only: the shortest solo race the server pays, in seconds (75 otherwise: accounts.js SOLO_MIN_S).
+const soloMinS = Number(process.env.POLITIKART_TEST_SOLO_MIN_S) > 0 ? Number(process.env.POLITIKART_TEST_SOLO_MIN_S) : undefined;
+if (soloMinS) console.log(`test mode: solo races paid from ${soloMinS} s (POLITIKART_TEST_SOLO_MIN_S)`);
+const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs, holdMs, soloMinS });
 
 const lan = Object.values(networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 console.log(`Politikart -- serveur de course en équipe sur le port ${srv.port}`);
@@ -53,6 +60,15 @@ console.log(`  ici :        http://127.0.0.1:${srv.port}/`);
 for (const ip of lan) console.log(`  réseau local : http://${ip}:${srv.port}/`);
 console.log(`  comptes :     ${store.kind === 'postgres' ? 'base Postgres (DATABASE_URL)' : store.kind === 'memory' ? 'en mémoire seulement' : 'fichier ' + (process.env.POLITIKART_DATA || 'apps/server/data/politikart-accounts.json')}`);
 
-const stop = () => { srv.close().then(() => store.close()).then(() => process.exit(0)); };
+// On a stop (a deploy, `docker stop`), the races under way get POLITIKART_DRAIN_S seconds to finish and be paid
+// (the container's stop grace period must be longer); a second signal, or a stop that hangs, ends at once.
+const drainMs = Math.max(0, Number(process.env.POLITIKART_DRAIN_S ?? 0)) * 1000;
+let stopping = false;
+const stop = () => {
+  if (stopping) process.exit(0);
+  stopping = true;
+  setTimeout(() => process.exit(0), drainMs + 5000).unref();
+  srv.close({ drainMs }).then(() => flushStats(store)).then(() => store.close()).catch(e => console.error('stop failed:', e)).finally(() => process.exit(0));
+};
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

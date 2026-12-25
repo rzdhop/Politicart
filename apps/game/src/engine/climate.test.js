@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { CLIMATE_IDS, CLIMATES, SHADOW_HALF, SHADOW_MAP, aimSun, applyClimate, headlightCone, pickClimate, sunOffset } from './climate.js';
+import { CLIMATE_IDS, CLIMATES, LEGACY, SHADOW_HALF, SHADOW_MAP, WET_ROUGHNESS, WET_SHADE, aimSun, applyClimate, headlightCone, nightVisible, pickClimate, sunOffset, updateWeather } from './climate.js';
 import { TRACKS } from './data.js';
 import { chooseLayout } from './layout.js';
 import { resetMachine } from './machine.js';
@@ -19,7 +19,7 @@ const named = (scene, name) => { const out = []; scene.traverse(o => { if (o.nam
 function fresh(heads = []) {
   const scene = new THREE.Scene();
   G.lamps = heads.map(([x, y, z]) => { const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); head.position.set(x, y, z); scene.add(head); return { head, rise: 6.4 }; });
-  G.animated = []; G.disposables = []; G.layout = null;
+  G.animated = []; G.disposables = []; G.layout = null; G.wetMats = []; G.nightVis = []; G.weather = null; G.scene = scene;
   return scene;
 }
 
@@ -77,7 +77,7 @@ describe('applyClimate, headless', () => {
     expect(scene.background.getHex()).toBe(c.fog.color);
     const o = sunOffset(c.sun); expect(G.sunOffset).toEqual(o);
     expect(G.sun.position.toArray()).toEqual([o.x, o.y, o.z]);
-    expect(G.sun.color.getHex()).toBe(c.sun.color); expect(G.sun.intensity).toBe(c.sun.intensity);
+    expect(G.sun.color.getHex()).toBe(c.sun.color); expect(G.sun.intensity).toBe(c.sun.intensity * Math.PI);
     expect(named(scene, 'sky')).toHaveLength(1);
     expect(named(scene, 'disc')).toHaveLength(c.disc ? 1 : 0);
     expect(named(scene, 'cloud')).toHaveLength(c.clouds.count);
@@ -142,7 +142,7 @@ describe('applyClimate, headless', () => {
     const scene = fresh();
     expect(applyClimate(scene, {}, 'monsoon').id).toBe('noon');
     expect(G.climate.id).toBe('noon');
-    expect(G.disposables.length).toBeGreaterThan(3);
+    expect(G.disposables.length).toBeGreaterThanOrEqual(3);            // the dome's, the disc's and the clouds' materials (the stars' map is the session's)
     for (const d of G.disposables) expect(typeof d.dispose).toBe('function');
   });
 
@@ -162,6 +162,107 @@ describe('applyClimate, headless', () => {
     const p = cone.geometry.attributes.position;
     expect(p.getZ(0)).toBeCloseTo(1.9, 5); expect(p.getZ(2)).toBeCloseTo(11, 5);   // from just ahead of the nose to 11 m out
     expect(Math.abs(p.getX(2))).toBeGreaterThan(Math.abs(p.getX(0)));             // widening
+  });
+});
+
+describe('the weather during a race (D14)', () => {
+  const hexOf = c => c.getHex();
+  /** noon until 50 s, overcast by 80 s, then night from 120 to 150 s. */
+  const plan = { keys: [{ t: 0, climate: 'noon' }, { t: 50, climate: 'noon' }, { t: 80, climate: 'overcast' }, { t: 120, climate: 'overcast' }, { t: 150, climate: 'night' }], needs: { night: true, rain: true } };
+  const built = () => {
+    const scene = fresh([[0, 6, 0], [10, 6, 0]]);
+    const road = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }); G.wetMats = [{ mat: road, color: 0xffffff, roughness: 0.95 }];
+    applyClimate(scene, { dim: { noon: 0.8 } }, 'noon', plan);
+    return { scene, road };
+  };
+
+  it('builds at the start everything the plan will show, at zero strength, and shows the start', () => {
+    const { scene, road } = built();
+    expect(lightsOf(scene).sort()).toEqual(['AmbientLight', 'DirectionalLight', 'HemisphereLight']);
+    expect(named(scene, 'lampGlow')).toHaveLength(1); expect(named(scene, 'lampPool')).toHaveLength(1); expect(named(scene, 'rain')).toHaveLength(1);
+    expect(named(scene, 'lampGlow')[0].material.opacity).toBe(0);
+    expect(named(scene, 'rain')[0].material.opacity).toBe(0);
+    expect(named(scene, 'cloud')).toHaveLength(CLIMATES.overcast.clouds.count);                       // the most any of its skies has
+    expect(named(scene, 'cloud').filter(c => c.visible)).toHaveLength(CLIMATES.noon.clouds.count);
+    expect(hexOf(G.sun.color)).toBe(CLIMATES.noon.sun.color);
+    expect(G.sun.intensity).toBeCloseTo(CLIMATES.noon.sun.intensity * 0.8 * LEGACY, 6);               // the circuit's correction for noon
+    expect(G.climate).toMatchObject({ id: 'noon', lampsOn: true, rain: true });                       // what to build, for the whole race
+    expect(G.weather).toMatchObject({ night: 0, rain: 0, wet: 0 });
+    expect(road.roughness).toBe(0.95);
+  });
+
+  it('draws a glow hidden at the start through the first frames, then hides it until the night', () => {
+    const { scene } = built(), glow = named(scene, 'lampGlow')[0], drops = named(scene, 'rain')[0];
+    expect(glow.visible).toBe(true); expect(drops.visible).toBe(true);                               // compiled before the race
+    for (let i = 0; i < 4; i++) updateWeather(0);
+    expect(glow.visible).toBe(false); expect(drops.visible).toBe(false);
+    updateWeather(65); expect(drops.visible).toBe(true); expect(drops.material.opacity).toBeCloseTo(0.3, 6);
+    updateWeather(135); expect(glow.visible).toBe(true); expect(glow.material.opacity).toBeCloseTo(0.85 * 0.5, 6);
+    updateWeather(200); expect(glow.material.opacity).toBeCloseTo(0.85, 6); expect(drops.visible).toBe(false);
+  });
+
+  it('moves the same lights, sky and fog from one preset to the next, and builds nothing while it does', () => {
+    const { scene, road } = built();
+    for (let i = 0; i < 4; i++) updateWeather(0);
+    const before = { children: scene.children.length, disposables: G.disposables.length, animated: G.animated.length, sun: G.sun, offset: G.sunOffset };
+    const sky = named(scene, 'sky')[0].material.uniforms;
+    for (let t = 0; t <= 200; t += 0.25) updateWeather(t);
+    expect([scene.children.length, G.disposables.length, G.animated.length]).toEqual([before.children, before.disposables, before.animated]);
+    expect(lightsOf(scene)).toHaveLength(3);
+    expect(G.sun).toBe(before.sun); expect(G.sunOffset).toBe(before.offset);                         // the same objects, moved
+    // at the end: the night preset, with no correction (the circuit has none for the night)
+    const n = CLIMATES.night, off = sunOffset(n.sun);
+    expect(hexOf(G.sun.color)).toBe(n.sun.color); expect(G.sun.intensity).toBeCloseTo(n.sun.intensity * LEGACY, 6);
+    expect(G.sunOffset.x).toBeCloseTo(off.x, 6); expect(G.sunOffset.y).toBeCloseTo(off.y, 6);
+    expect(hexOf(scene.fog.color)).toBe(n.fog.color); expect(scene.fog.far).toBe(n.fog.far); expect(hexOf(scene.background)).toBe(n.fog.color);
+    expect([hexOf(sky.uTop.value), hexOf(sky.uMid.value), hexOf(sky.uHorizon.value), sky.uStars.value]).toEqual([...n.sky, 1]);
+    expect(named(scene, 'cloud').filter(c => c.visible)).toHaveLength(n.clouds.count);
+    expect(named(scene, 'disc')[0].scale.x).toBeCloseTo(n.disc.r / CLIMATES.noon.disc.r, 6);
+    // halfway into the first change the sun is between the two, and the disc is shrinking towards the overcast sky's none
+    updateWeather(65);
+    expect(G.sun.intensity).toBeCloseTo((CLIMATES.noon.sun.intensity + CLIMATES.overcast.sun.intensity) / 2 * 0.9 * LEGACY, 6);
+    expect(named(scene, 'disc')[0].scale.x).toBeCloseTo(0.5, 6);
+    updateWeather(100); expect(named(scene, 'disc')[0].visible).toBe(false);
+    // the road: dark and smooth at its wettest, dry again a minute after the rain
+    expect(road.roughness).toBeCloseTo(WET_ROUGHNESS, 6); expect(road.color.r).toBeCloseTo(WET_SHADE, 6);
+    updateWeather(150 + 60); expect(road.roughness).toBeCloseTo(0.95, 6); expect(road.color.r).toBe(1);
+  });
+
+  it('costs nothing outside a change: the same instant twice writes nothing', () => {
+    built();
+    for (let i = 0; i < 4; i++) updateWeather(10);
+    G.sun.intensity = 123;                                              // a mark: a second call at a steady instant leaves it
+    updateWeather(20);
+    expect(G.sun.intensity).toBe(123);
+    updateWeather(60);                                                  // in a change: written again
+    expect(G.sun.intensity).not.toBe(123);
+  });
+
+  it('shows what belongs to the night after dark and what belongs to the day before it, both drawn through the first frames', () => {
+    const { scene } = built(), fireflies = new THREE.Object3D(), petals = new THREE.Object3D();
+    scene.add(fireflies, petals); nightVisible(fireflies, true); nightVisible(petals, false);
+    updateWeather(0); expect([fireflies.visible, petals.visible]).toEqual([true, true]);          // priming
+    for (let i = 0; i < 4; i++) updateWeather(0);
+    expect([fireflies.visible, petals.visible]).toEqual([false, true]);
+    updateWeather(200); expect([fireflies.visible, petals.visible]).toEqual([true, false]);
+    const late = nightVisible(new THREE.Object3D(), false); expect(late.visible).toBe(false);     // registered once the race is lit: set at once
+  });
+
+  it('a race whose plan never reaches night or rain builds neither', () => {
+    const scene = fresh([[0, 6, 0]]);
+    applyClimate(scene, {}, 'noon', { keys: [{ t: 0, climate: 'noon' }, { t: 40, climate: 'noon' }, { t: 70, climate: 'golden' }], needs: { night: false, rain: false } });
+    expect(named(scene, 'lampGlow')).toHaveLength(0); expect(named(scene, 'rain')).toHaveLength(0);
+    expect(G.climate.lampsOn).toBe(false);
+  });
+
+  it('follows the layout’s plan when the race has one, and a steady sky otherwise', () => {
+    const track = TRACKS[0];
+    let seed = 1; while (chooseLayout(track, seed).weather.keys.length < 3) seed++;
+    const scene = fresh(); G.layout = chooseLayout(track, seed);
+    applyClimate(scene, track);
+    expect(G.weather.plan).toBe(G.layout.weather);
+    const other = fresh(); applyClimate(other, track, 'night');
+    expect(G.weather.plan.keys).toEqual([{ t: 0, climate: 'night' }]);
   });
 });
 

@@ -6,7 +6,7 @@
 // third of the trees each frame so a big park stays cheap. The wind blows
 // harder under an overcast sky (the mistral, the gusts before the rain).
 // Headless the trees stand still (life.js moving()).
-import * as THREE from 'three';
+import * as THREE from '../three.js';
 
 import { box, cone, cyl, sph } from '../primitives.js';
 import { G, getPoly } from '../state.js';

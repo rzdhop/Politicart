@@ -20,6 +20,10 @@ import { castOf, tuningOf } from './roster.js';
 
 const WORKER = new URL('./race-worker.js', import.meta.url);
 
+// A race's own heap, bounded: about 21 MB is live, and V8 left to itself keeps some 25 MB more per race as slack
+// it never gives back. A race that outgrows this ends through the worker's 'error' handler below, alone.
+const RACE_HEAP = { maxYoungGenerationSizeMb: 4, maxOldGenerationSizeMb: 64 };
+
 export function runRace(room, roster, io, { fast = false, hold, idle, seed = newSeed() } = {}) {
   const slotOf = new Map();
   roster.forEach((s, slot) => { if (s.playerId) slotOf.set(s.playerId, slot); });
@@ -36,7 +40,7 @@ export function runRace(room, roster, io, { fast = false, hold, idle, seed = new
 
   // The worker has its own copy of CHARACTERS, still at the defaults: hand it
   // the admin's names, which the powers quote in their messages, and the stats it must simulate with.
-  const worker = new Worker(WORKER, { workerData: { trackIdx: room.trackIdx, roster: grid, cast, fast, hold, idle, seed } });
+  const worker = new Worker(WORKER, { workerData: { trackIdx: room.trackIdx, roster: grid, cast, fast, hold, idle, seed }, resourceLimits: RACE_HEAP });
   let over = false;
   let seq = 0; const pending = new Map();         // god command id -> resolve
   const sendRaw = io.sendRaw ?? ((id, text) => io.send(id, JSON.parse(text)));
@@ -86,6 +90,10 @@ export function runRace(room, roster, io, { fast = false, hold, idle, seed = new
       });
     },
     input(playerId, m) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'input', slot, seq: m.seq, c: m.c, item: m.item, power: m.power }); },
+    /** The player's socket closed and their seat is held: the AI drives until they are back. */
+    away(playerId) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'away', slot }); },
+    /** The player is back on a new socket: their controls drive again, and their next snapshot is whole. */
+    back(playerId) { const slot = slotOf.get(playerId); if (slot !== undefined) worker.postMessage({ t: 'back', slot }); },
     leave(playerId) { const slot = slotOf.get(playerId); if (slot === undefined) return; slotOf.delete(playerId); worker.postMessage({ t: 'leave', slot }); },
     stop() { over = true; worker.terminate(); },
   };

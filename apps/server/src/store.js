@@ -309,6 +309,8 @@ alter table politikart_users add column if not exists banned jsonb;
 alter table politikart_users add column if not exists coins integer not null default 0;
 alter table politikart_users add column if not exists owned jsonb;
 alter table politikart_users add column if not exists stats jsonb not null default '{}'::jsonb;
+create index if not exists politikart_sessions_user on politikart_sessions (user_id);
+create index if not exists politikart_friends_b on politikart_friends (b);
 update politikart_sessions set token = 'h:' || encode(sha256(convert_to(token, 'UTF8')), 'hex') where token not like 'h:%';`;
 
 const row = r => (r ? {
@@ -324,7 +326,10 @@ const NOT_OWNED = `not (coalesce(owned #> $2, '[]'::jsonb) ? $3)`;
 export async function openPgStore(databaseUrl, { Pool } = {}) {
   if (!Pool) ({ Pool } = (await import('pg')).default);
   // TLS follows the URL: hosted databases hand out URLs ending in ?sslmode=require.
-  const pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000 });
+  // No query may hold a connection for ever: five that hang used to fill the pool, and every login then failed.
+  // The database gives up a statement at 15 s; the client gives up waiting at 20 s whatever the database does.
+  const pool = new Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 10_000, idleTimeoutMillis: 30_000,
+    statement_timeout: 15_000, query_timeout: 20_000, keepAlive: true });
   // An idle connection the database closes (Neon suspends after a few minutes) is reported here: unheard, it would be
   // an uncaught exception and end the process. The pool drops that client itself; the next query opens another.
   pool.on?.('error', e => console.error('store: an idle database connection failed:', e.message));

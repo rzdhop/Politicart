@@ -24,7 +24,7 @@
 // - In r128 every map of a material shares the colour map's offset and
 //   repeat (one uvTransform), so a builder that needs its own repeat clones
 //   the map alone and keeps the shared normal map.
-import * as THREE from 'three';
+import * as THREE from './three.js';
 
 import { cellBump, fbm, hash2, smooth, textureTier } from './fabric.js';
 import { canvasTexture } from './primitives.js';
@@ -177,10 +177,24 @@ const KINDS = {
         const wx = (cu - 0.29) / 0.42, wy = (t - 0.12) / 0.6, edge = Math.min(wx, 1 - wx) < 0.07 || Math.min(wy, 1 - wy) < 0.04;
         const bar = Math.abs(wx - 0.5) < 0.04 || Math.abs(wy - 0.45) < 0.025, lit = hash2(bay, floor, N.s(28));
         o.h = 0.4; if (edge || bar) { o.h = 0.55; set(o, rgb(0xe9e0cc)); } else { set(o, mix(rgb(0x2d3b55), rgb(0x9fb4cf), (1 - wy) * 0.35 + lit * 0.15)); }
+        // No two windows alike (D14): by the window's own draw, closed slatted shutters, a blind half down, or
+        // curtains drawn back; and the wall's thickness shades the top and the left of every opening.
+        const what = hash2(bay + 11, floor + 3, N.s(28));
+        if (!edge) {
+          if (what < 0.22) { const slat = line(wy * 22, 0.35); o.h = 0.5 + slat * 0.08; set(o, mix(rgb(0x8f9aa3), rgb(0x6f7b85), slat), bar && Math.abs(wx - 0.5) < 0.04 ? 0.7 : 1); }
+          else if (what < 0.4 && wy < 0.42 + what) { o.h = 0.5; set(o, rgb(0xe6dcc2), 1 - line(wy * 14, 0.2) * 0.08); }
+          else if (what > 0.7 && !bar && Math.abs(wx - 0.5) > 0.24) { o.h = 0.46; set(o, mix(rgb(0xf1e6cf), rgb(0xc9b48f), Math.abs(Math.sin(wx * 40))), 0.95); }
+          if (!bar && (wy < 0.1 || wx < 0.13)) { o.r *= 0.62; o.g *= 0.62; o.b *= 0.66; }
+        }
       }
+      // the shade under the cornice and under each balcony's slab
+      if (t >= 0.04 && t < 0.1) { const k = 0.78 + 0.22 * (t - 0.04) / 0.06; o.r *= k; o.g *= k; o.b *= k; }
+      if (t > 0.72 && t < 0.78 && Math.abs(cu - 0.5) < 0.27) { o.r *= 0.82; o.g *= 0.82; o.b *= 0.84; }
       if (Math.abs(cu - 0.5) < 0.27 && t > 0.5 && t < 0.72) {                                             // the balcony's railing
         const rail = line(cu * 14, 0.1) > 0.5 || t < 0.515 || t > 0.705;
         if (rail) { o.h = 0.85; set(o, rgb(0x2e2e2e)); }
+        // geraniums along some rails
+        if (hash2(bay + 5, floor + 9, N.s(28)) < 0.3 && t > 0.5 && t < 0.56) { const f = hash2(Math.floor(cu * 60), Math.floor(t * 180), N.s(27)); o.h = 0.9; set(o, f < 0.45 ? rgb(0xc8343a) : f < 0.6 ? rgb(0xe98bb0) : rgb(0x3f7d3a)); }
       }
     } },
   // Brick: running bond with light mortar, four bays of white-framed windows.

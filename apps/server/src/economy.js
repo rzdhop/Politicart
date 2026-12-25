@@ -24,10 +24,10 @@
 //
 // Per-account stats are read-modify-write (A-034): one race or purchase at a
 // time per account is what the game does; only the coins are atomic.
-import { CHARACTERS, TRACKS } from '../../game/src/engine/data.js';
+import { CHARACTERS, TRACKS, difficultyOf } from '../../game/src/engine/data.js';
 import {
-  BOX_BUNDLE, BOX_PRICE, canBuyChar, canBuyPart, cleanOwned, coinsForRace, collection, DAILY_COINS, EVERYTHING, GOAL_COINS, GOAL_XP, GOALS_PER_RUN, GRADES, levelUpCoins, partKey,
-  PICKUP_CAP, priceOf, rollBox, SOLO_DAILY_COINS, SOLO_DAILY_XP, streakCoins,
+  BOX_BUNDLE, boxPrice, canBuyChar, canBuyPart, cleanOwned, coinsForRace, collection, DAILY_COINS, EVERYTHING, GOAL_COINS, GOAL_XP, GOALS_PER_RUN, GRADES, levelUpCoins, partKey,
+  nextPity, PICKUP_CAP, priceOf, rollBox, SOLO_DAILY_COINS, SOLO_DAILY_XP, streakCoins,
 } from '../../game/src/engine/catalog.js';
 import { levelFromXp, STARTERS, unlockedIds, unlockLevel, xpForRace } from '../../game/src/engine/progress.js';
 import { bearer } from './accounts.js';
@@ -40,7 +40,7 @@ const CHAR_IDS = CHARACTERS.map(c => c.id);
 const DROP_KINDS = ['char', 'part', 'trail', 'coins'];
 /** How many of the last Politibox drops an account's stats keep (newest first). */
 export const RECENT_DROPS = 10;
-const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent', 'podiumStreak', 'bestStreak', 'goals', 'pickups'];
+const COUNTERS = ['races', 'wins', 'podiums', 'finished', 'dnf', 'solo', 'team', 'teamWins', 'boxes', 'coinsEarned', 'coinsSpent', 'podiumStreak', 'bestStreak', 'goals', 'pickups', 'pity'];   // pity: Politibox openings in a row that gave only politicoins (catalog.js PITY_AT)
 
 /** A lap or race time worth keeping: finite seconds in 5..3600, else null. */
 export const seconds = v => (typeof v === 'number' && Number.isFinite(v) && v >= 5 && v <= 3600 ? v : null);
@@ -113,7 +113,7 @@ export function bonusOf(gain) {
   return {
     daily: !!gain?.daily, levelUp: !!gain?.levelUp, levelUpCoins: gain?.levelUpCoins ?? 0,
     pickups: gain?.pickups ?? 0, goals: gain?.goals ?? 0, goalXp: gain?.goalXp ?? 0, goalCoins: gain?.goalCoins ?? 0, streak: gain?.streak ?? 0, streakCoins: gain?.streakCoins ?? 0,
-    capped: !!gain?.capped,
+    capped: !!gain?.capped, level: gain?.level ?? 1,
   };
 }
 
@@ -178,7 +178,9 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   const today = utcDay(now);
   // Solo, the experience is the client's word too: held to what is left of the day's allowance, read from the stored
   // stats, so that repeated reports cannot climb levels (and collect each level's politicoins) without limit.
-  let xp = Math.round((xpForRace(outcome) + goals * GOAL_XP) * xpMult), soloXpBefore = 0;
+  // The solo level (owner decision D9) multiplies what the place pays, coins and experience; a team race has none.
+  const level = outcome.solo ? difficultyOf(outcome.difficulty).gain : 1;
+  let xp = Math.round((xpForRace(outcome) * level + goals * GOAL_XP) * xpMult), soloXpBefore = 0;
   if (outcome.solo) {
     const fresh = await store.user(user.id);
     const st = normaliseStats((fresh ?? user).stats);
@@ -195,7 +197,7 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   // the podium streak: one more for a finished race in the top three, back to zero otherwise
   const podium = outcome.finished === true && Math.floor(Number(outcome.rank) || 0) <= 2;
   const streak = podium ? before.podiumStreak + 1 : 0;
-  const place = coinsForRace(outcome), streakBonus = streakCoins(place, streak);
+  const place = Math.round(coinsForRace(outcome) * level), streakBonus = streakCoins(place, streak);
   // What the race itself paid. Solo, it is the client's word: held to what is left of the day's allowance (the last race
   // is paid up to it, never refused), while the day's bonus and a new level's come on top; the experience has its own allowance above.
   const earned = Math.round((place + pickups + goals * GOAL_COINS + streakBonus) * coinMult);
@@ -222,7 +224,7 @@ export async function settleRace(store, user, outcome, { now = Date.now(), game 
   if (outcome.solo) { s.soloDay = today; s.soloCoins = soloBefore + raceCoins; s.soloXp = soloXpBefore + xp; }
   s.lastRaceAt = now;
   const after = (await store.setStats(user.id, s)) ?? withCoins;
-  return { after, gain: { xp, coins, daily, levelUp: levelAfter > levelBefore, levelUpCoins: bonus, pickups, goals, goalXp: goals * GOAL_XP, goalCoins: goals * GOAL_COINS, streak, streakCoins: streakBonus, capped: raceCoins < earned, xpMult, coinMult } };
+  return { after, gain: { xp, coins, daily, levelUp: levelAfter > levelBefore, levelUpCoins: bonus, pickups, goals, goalXp: goals * GOAL_XP, goalCoins: goals * GOAL_COINS, streak, streakCoins: streakBonus, capped: raceCoins < earned, xpMult, coinMult, level } };
 }
 
 /** What the shop says to each refusal of catalog.js canBuyChar / canBuyPart. */
@@ -264,6 +266,7 @@ export function economyApi(store, { profile, onProfile = () => {}, isAdmin = () 
   };
 
   /** Write the account's stats changed by `change`, and tell its sockets. */
+  const opening = new Set();        // user ids with a Politibox opening under way
   const recordAndTell = async (user, change) => {
     const s = normaliseStats(user.stats); change(s);
     const after = (await store.setStats(user.id, s)) ?? user;
@@ -287,43 +290,50 @@ export function economyApi(store, { profile, onProfile = () => {}, isAdmin = () 
     },
     'POST /api/shop/part': async (res, user, b) => {
       const { category, value } = b;
-      if (category === 'trail') return fail(res, [400, 'Les traînées ne s’achètent pas.']);
       if (typeof category !== 'string' || typeof value !== 'string') return fail(res, [400, 'Option inconnue.']);
       const why = canBuyPart(category, value, { owned: await owned(user), coins: user.coins });
       if (why === 'unknown') return fail(res, [400, 'Option inconnue.']);
       if (why) return fail(res, REFUSED[why]);
-      const key = partKey(category, value), price = priceOf({ kind: 'part', id: key });
-      const r = await store.buy(user.id, { kind: 'parts', item: key, price });
+      // a trail is kept by its id in `trails`, a part by its key in `parts`
+      const trail = category === 'trail', key = trail ? value : partKey(category, value), price = priceOf({ kind: trail ? 'trail' : 'part', id: key });
+      const r = await store.buy(user.id, { kind: trail ? 'trails' : 'parts', item: key, price });
       if (r === null) return reply(res, 401, { error: 'Session expirée.' });
       if (typeof r === 'string') return fail(res, REFUSED[r]);
       const after = await recordAndTell(r, s => { s.coinsSpent += price; });
-      reply(res, 200, { profile: await profile(after), bought: { kind: 'part', key, price } });
+      reply(res, 200, { profile: await profile(after), bought: { kind: trail ? 'trail' : 'part', key, price } });
     },
     'POST /api/box/open': async (res, user, b) => {
       const n = b.count === undefined ? 1 : b.count;
       if (n !== 1 && n !== BOX_BUNDLE.count) return fail(res, [400, 'Nombre d’ouvertures inconnu.']);
-      const price = n === 1 ? BOX_PRICE : BOX_BUNDLE.price;
-      const mine = await owned(user);           // seeds a pre-economy account before anything is granted
-      const paid = await store.spendCoins(user.id, price);   // one charge for the whole bundle: short of it, nothing is rolled
-      if (!paid) return fail(res, REFUSED.coins);
-      // the bundle's later rolls see what its earlier ones granted, so a second copy inside it is a duplicate
-      const held = { chars: [...mine.chars], parts: [...mine.parts], trails: [...mine.trails] };
-      const drops = [], at = now();
-      let after = paid, earned = 0;
-      for (let i = 0; i < n; i++) {
-        const drop = rollBox(rng, held);
-        drops.push(drop);
-        if (drop.kind === 'coins') earned += drop.amount;
-        else if (drop.duplicate) earned += drop.refund;
-        else { after = (await store.grant(user.id, { kind: drop.kind + 's', item: drop.id })) ?? after; held[drop.kind + 's'].push(drop.id); }
-      }
-      if (earned) after = (await store.addCoins(user.id, earned)) ?? after;
-      after = await recordAndTell(after, s => {
-        s.boxes += n; for (const d of drops) s.drops[d.kind]++;
-        s.coinsSpent += price; s.coinsEarned += earned;
-        s.recent = [...drops.map(d => recentDrop(d, at)).reverse(), ...s.recent].slice(0, RECENT_DROPS);   // newest first
-      });
-      reply(res, 200, { profile: await profile(after), drop: drops[0], drops });
+      // one opening at a time per account: the free first box and the guarantee's counter are read, then written
+      if (opening.has(user.id)) return fail(res, [409, 'Une ouverture est déjà en cours.']);
+      opening.add(user.id);
+      try {
+        const before = normaliseStats(user.stats);
+        const price = boxPrice(n, before.boxes);  // the account's first box, opened alone, is free (D11)
+        const mine = await owned(user);           // seeds a pre-economy account before anything is granted
+        const paid = price ? await store.spendCoins(user.id, price) : user;   // one charge for the whole bundle: short of it, nothing is rolled
+        if (!paid) return fail(res, REFUSED.coins);
+        // the bundle's later rolls see what its earlier ones granted, so a second copy inside it is a duplicate
+        const held = { chars: [...mine.chars], parts: [...mine.parts], trails: [...mine.trails] };
+        const drops = [], at = now();
+        let after = paid, earned = 0, pity = before.pity;   // the guarantee's counter runs through the bundle (catalog.js PITY_AT)
+        for (let i = 0; i < n; i++) {
+          const drop = rollBox(rng, held, { pity });
+          pity = nextPity(pity, drop);
+          drops.push(drop);
+          if (drop.kind === 'coins') earned += drop.amount;
+          else if (drop.duplicate) earned += drop.refund;
+          else { after = (await store.grant(user.id, { kind: drop.kind + 's', item: drop.id })) ?? after; held[drop.kind + 's'].push(drop.id); }
+        }
+        if (earned) after = (await store.addCoins(user.id, earned)) ?? after;
+        after = await recordAndTell(after, s => {
+          s.boxes += n; s.pity = pity; for (const d of drops) s.drops[d.kind]++;
+          s.coinsSpent += price; s.coinsEarned += earned;
+          s.recent = [...drops.map(d => recentDrop(d, at)).reverse(), ...s.recent].slice(0, RECENT_DROPS);   // newest first
+        });
+        reply(res, 200, { profile: await profile(after), drop: drops[0], drops });
+      } finally { opening.delete(user.id); }
     },
     'GET /api/stats/friends': async (res, user) => {
       const links = (await store.links(user.id)).filter(l => l.status === 'friend');
