@@ -32,6 +32,7 @@
 import { randomBytes, scrypt as scryptCb, scryptSync, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
+import { cleanPot } from '../../game/src/engine/catalog.js';
 import { CHARACTERS, TRACKS, difficultyOf } from '../../game/src/engine/data.js';
 import { profileOf } from '../../game/src/engine/progress.js';
 import { adminConfig, isAdminUser, isReservedName } from './admin.js';
@@ -280,10 +281,15 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
       const name = typeof b.name === 'string' ? b.name.trim() : b.name;
       const why = badName(name) || badPassword(b.password); if (why) return reply(res, 400, { error: why });
       if (isReservedName(adminCfg, name)) return reply(res, 409, { error: 'Ce pseudo est réservé.' });
-      const user = await store.createUser({ name, hash: await hashPassword(b.password) });
+      let user = await store.createUser({ name, hash: await hashPassword(b.password) });
       if (!user) return reply(res, 409, { error: 'Ce pseudo est déjà pris.' });
       await store.touchSeen(user.id);
-      reply(res, 200, { token: await store.createSession(user.id), profile: await profile(user) });
+      // What the player earned as a guest (D10), handed over once, here: the client's word, so cleanPot caps it at
+      // GUEST_CARRY, a welcome bonus at most. It levels the account like any experience, without the level's coins.
+      const pot = cleanPot(b.carry);
+      if (pot.xp) user = (await store.addXp(user.id, pot.xp)) ?? user;
+      if (pot.coins) user = (await store.addCoins(user.id, pot.coins)) ?? user;
+      reply(res, 200, { token: await store.createSession(user.id), profile: await profile(user), carried: { xp: pot.xp, coins: pot.coins } });
     },
     'POST /api/login': async (req, res) => {
       // The try is counted here, before anything is awaited, and given back if the password was right. Counted

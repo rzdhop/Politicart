@@ -26,9 +26,16 @@ async function call(fetchImpl, base, method, path, { token, body, cache = 'no-st
   }
 }
 
-/** Create an account: { ok, token, profile } or { ok: false, error }. */
-export const register = (name, password, { fetchImpl = globalThis.fetch, base = '' } = {}) =>
-  call(fetchImpl, base, 'POST', '/api/register', { body: { name, password } });
+/**
+ * Create an account: { ok, token, profile } or { ok: false, error }.
+ * `carry` is the guest's pot (catalog.js GUEST_CARRY), handed over once.
+ *
+ * @param {string} name
+ * @param {string} password
+ * @param {{ fetchImpl?: typeof fetch, base?: string, carry?: { xp: number, coins: number, races?: number } | null }} [options]
+ */
+export const register = (name, password, { fetchImpl = globalThis.fetch, base = '', carry = null } = {}) =>
+  call(fetchImpl, base, 'POST', '/api/register', { body: carry ? { name, password, carry } : { name, password } });   // carry: the guest's pot (catalog.js GUEST_CARRY)
 
 /** Log in: { ok, token, profile } or { ok: false, error }. */
 export const login = (name, password, { fetchImpl = globalThis.fetch, base = '' } = {}) =>

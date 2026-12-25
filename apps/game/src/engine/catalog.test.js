@@ -6,7 +6,7 @@ import {
   BOX_BUNDLE, BOX_ODDS, BOX_PRICE, canBuyChar, canBuyPart, CHAR_GRADE, CHAR_PRICE, cleanOwned, COIN_DROPS, coinsForRace, collection, DAILY_COINS,
   DNF_COINS, drivableIds, emptyOwned, EVERYTHING, GRADE_LABEL, GRADES, gradeOf, levelUpCoins, ownedStyle, ownsChar, ownsPart, ownsTrail,
   PART_CATEGORIES, PART_GRADE, PART_OPTIONS, PART_PRICE, parsePartKey, partKey, priceOf, RACE_COINS, REFUND, refundOf, rollBox,
-  TEAM_WIN_COINS, TRAIL_GRADE, TRAIL_OPTIONS, TRAIL_PRICE, boxPrice, LEVEL_UP_COINS, nextPity, PITY_AT,
+  TEAM_WIN_COINS, TRAIL_GRADE, TRAIL_OPTIONS, TRAIL_PRICE, boxPrice, LEVEL_UP_COINS, nextPity, PITY_AT, cleanPot, GUEST_CARRY, potAfter, potFull,
 } from './catalog.js';
 import { CHARACTERS } from './data.js';
 import { builtinStyle, cleanStyle, EXHAUSTS, MASTS, NOSES, SKINS, SPOILERS, STICKERS, TRAILS, UNDERGLOWS, WHEELS } from './kartstyle.js';
@@ -340,5 +340,29 @@ describe('rollBox', () => {
     expect(Math.abs(kinds.coins / N - (1 - BOX_ODDS.char - BOX_ODDS.part))).toBeLessThan(0.01);
     for (const [amount, odds] of COIN_DROPS) expect(Math.abs((amounts[amount] || 0) / N - odds)).toBeLessThan(0.02);
     expect(Object.keys(amounts).map(Number).sort((a, b) => a - b)).toEqual(COIN_DROPS.map(([a]) => a));
+  });
+});
+
+describe('the guest’s pot (D10)', () => {
+  it('holds at most GUEST_CARRY, in whole numbers from 0, whatever it is given', () => {
+    expect(GUEST_CARRY).toEqual({ xp: 300, coins: 300 });
+    expect(cleanPot(null)).toEqual({ xp: 0, coins: 0, races: 0 });
+    expect(cleanPot({ xp: 120.9, coins: 45, races: 2 })).toEqual({ xp: 120, coins: 45, races: 2 });
+    for (const odd of [undefined, 'pot', 7, [], { xp: -5, coins: NaN, races: -1 }, { xp: '300', coins: {}, races: null }]) expect(cleanPot(odd)).toEqual({ xp: 0, coins: 0, races: 0 });
+    expect(cleanPot({ xp: 1e9, coins: Infinity, races: 1e9 })).toEqual({ xp: 300, coins: 0, races: 9999 });
+    expect(cleanPot({ xp: 1e9, coins: 1e9 })).toEqual({ xp: 300, coins: 300, races: 0 });
+    expect(cleanPot(JSON.parse('{"__proto__":{"xp":300},"coins":10}'))).toEqual({ xp: 0, coins: 10, races: 0 });
+  });
+
+  it('takes a race’s worth until it is full, and says what went in', () => {
+    let r = potAfter(null, { xp: 70, coins: 60 });
+    expect(r).toEqual({ pot: { xp: 70, coins: 60, races: 1 }, xp: 70, coins: 60 });
+    r = potAfter({ xp: 280, coins: 100, races: 4 }, { xp: 70, coins: 60 });
+    expect(r).toEqual({ pot: { xp: 300, coins: 160, races: 5 }, xp: 20, coins: 60 });
+    expect(potFull(r.pot)).toBe(false);
+    r = potAfter({ xp: 300, coins: 300, races: 9 }, { xp: 70, coins: 60 });
+    expect(r).toEqual({ pot: { xp: 300, coins: 300, races: 10 }, xp: 0, coins: 0 });
+    expect(potFull(r.pot)).toBe(true);
+    expect(potAfter({ xp: 10, coins: 10 }, { xp: -50, coins: NaN })).toEqual({ pot: { xp: 10, coins: 10, races: 1 }, xp: 0, coins: 0 });
   });
 });

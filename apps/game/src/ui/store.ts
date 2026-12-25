@@ -15,19 +15,19 @@ import { useSyncExternalStore } from 'react';
 import * as account from '../engine/account.js';
 import { initAudio, isMuted, toggleMute as toggleAudioMute } from '../engine/audio.js';
 import { beginDraft, clearDraft, getDraft, importDraft, setRoster } from '../engine/custom.js';
-import { emptyOwned } from '../engine/catalog.js';
+import { cleanPot, coinsForRace, emptyOwned, GOAL_COINS, GOAL_XP, PICKUP_CAP, potAfter } from '../engine/catalog.js';
 import { clearTryOn, garageSeen, getGarage, getTryOn, markGarageSeen, resetGarage, setGarage, setOwned, setTryOn } from '../engine/garage.js';
 import { loadBox, playOpening, skipOpening as skipBoxOpening, stopOpening } from '../engine/boxgate.js';
 import { canTransition, getState, onTransition, transition } from '../engine/machine.js';
 import * as net from '../engine/net.js';
 import { noteServerProtocol } from '../update.js';
-import { CHARACTERS, TRACKS } from '../engine/data.js';
+import { CHARACTERS, difficultyOf, TRACKS } from '../engine/data.js';
 // The race engine, behind its gate: a chunk fetched after the title is on screen (engine/racegate.js).
 import { applyGodCommand, isNetRace, loadRace, netLatency, onNetResults, prebuildStatus, pressItem, pressPower, raceLoaded, requestPrebuild, startRace, streaming, useItem as engineUseItem, usePower as engineUsePower } from '../engine/racegate.js';
 import { hasPreview, launch, makeThumbs, setPreview } from '../engine/stagegate.js';
 import { onThumbs as onTrackThumbs, warmFigures } from '../engine/thumbs.js';
 import { goalsCount } from '../engine/goals.js';
-import { STARTERS } from '../engine/progress.js';
+import { STARTERS, xpForRace } from '../engine/progress.js';
 import { G, getPoly, togglePoly as toggleEnginePoly } from '../engine/state.js';
 import type { KartStyle } from './types';
 
@@ -265,6 +265,10 @@ export interface UiSnapshot {
   quitAsk: boolean;
   /** The solo race just ended was not paid: the server had not answered at its start, or cannot be reached now (D13). */
   soloUnpaid: boolean;
+  /** A guest's pot: what their solo races earned on this device, kept for the account they may create (D10). */
+  guestPot: GuestPot;
+  /** What the solo race just ended put in the guest's pot, and what it was worth (more, once the pot is full); null for an account. */
+  guestGain: { xp: number; coins: number; worthXp: number; worthCoins: number } | null;
   /** The circuits' thumbnails by track id (engine/thumbs.js), filled in while the circuits screen shows. */
   trackThumbs: Record<string, TrackThumb>;
   /** The admin's dashboard (DEC-030). */
@@ -305,6 +309,12 @@ function stored(key: string): string | null {
 
 /** The solo level a returning player last picked (data.js DIFFICULTY), 'normal' for a new one. */
 export type Difficulty = 'easy' | 'normal' | 'hard';
+/** A guest's pot (catalog.js GUEST_CARRY): what their races earned on this device, handed over when they create an account. */
+export interface GuestPot { xp: number; coins: number; races: number }
+function loadPot(): GuestPot { try { return cleanPot(JSON.parse(stored('politikart-guest') ?? 'null')) as GuestPot; } catch { return cleanPot(null) as GuestPot; } }
+function savePot(pot: GuestPot | null) { try { if (pot) localStorage.setItem('politikart-guest', JSON.stringify(pot)); else localStorage.removeItem('politikart-guest'); } catch { /* blocked: the pot lasts as long as the page */ } }
+/** Empty the guest's pot, on this device and on screen: at sign-up, and between tests. */
+export function resetGuestPot() { savePot(null); set({ guestPot: cleanPot(null) as GuestPot, guestGain: null }); }
 function loadDifficulty(): Difficulty { const v = stored('politikart-difficulty'); return v === 'easy' || v === 'hard' ? v : 'normal'; }
 function saveDifficulty(d: Difficulty) { try { localStorage.setItem('politikart-difficulty', d); } catch { /* blocked: the level is just not remembered */ } }
 // The lobby name lives under its own key, so resetting the workshop keeps it.
@@ -384,6 +394,8 @@ let snapshot: UiSnapshot = {
   pauseNet: null,
   quitAsk: false,
   soloUnpaid: false,
+  guestPot: loadPot(),
+  guestGain: null,
   trackThumbs: {},
   dashboard: { stats: null, users: [], total: 0, connections: [], rooms: [], query: '', filter: '', sort: '', detail: null, race: null, busy: false, error: null, notice: null, updatedAt: null },
   godConsole: false,
@@ -429,7 +441,7 @@ function captureRaceKart(): RaceKart | null {
 
 onTransition((to: string, from: string) => {
   const patch: Partial<UiSnapshot> = { state: to as GameState };
-  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; patch.soloUnpaid = false; if (soloRace) requestSoloTicket(); }
+  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; patch.soloUnpaid = false; patch.guestGain = null; if (soloRace) requestSoloTicket(); }
   // A grid is on the track (a god entering a race mid-way joins it during the countdown, netrace.js).
   if ((to === 'countdown' || to === 'race') && from !== 'paused') { patch.raceKart = captureRaceKart(); patch.raceLayout = (G.layout as { name?: string } | null)?.name || null; }
   if (to === 'paused') patch.pauseNet = isNetRace() ? (netLatency() as NetLatency | null) : null;
@@ -506,7 +518,8 @@ function requestSoloTicket() {
 
 /** A solo race just ended: tell the server how it went (rank, circuit, candidate, times) and keep what it paid. */
 function reportSoloRace() {
-  const acc = snapshot.account; const k = G.player as unknown as { rank: number; finished: boolean; finishTime: number; bestLap: number; def?: { id: string }; pickups?: number } | null; if (!acc || !k) return;
+  const acc = snapshot.account; const k = G.player as unknown as { rank: number; finished: boolean; finishTime: number; bestLap: number; def?: { id: string }; pickups?: number } | null; if (!k) return;
+  if (!acc) { guestRace(k); return; }
   const race = {
     rank: k.rank, field: G.karts.length, finished: !!k.finished,
     trackId: (TRACKS as { id: string }[])[G.trackIdx]?.id ?? null,
@@ -519,6 +532,20 @@ function reportSoloRace() {
   soloTicket = null;
   account.reportRace(acc.token, race, { base: remoteServer })
     .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); set({ soloUnpaid: r.ok ? r.unpaid === true : true }); });
+}
+
+/**
+ * A guest's solo race ended (D10): its worth, by the tables an account is paid with (the place at the level's
+ * multiplier, the coins picked on the road, the goals), goes into the pot kept on this device, up to its cap.
+ */
+function guestRace(k: { rank: number; finished: boolean; pickups?: number }) {
+  const field = G.karts.length, finished = !!k.finished, goals = goalsCount(k) as number;
+  const level = difficultyOf((G as { difficulty?: string }).difficulty).gain as number;
+  const worthXp = Math.round((xpForRace({ rank: k.rank, field, finished }) as number) * level) + goals * GOAL_XP;
+  const worthCoins = Math.round((coinsForRace({ rank: k.rank, field, finished }) as number) * level) + Math.min(PICKUP_CAP, Math.max(0, Math.floor(k.pickups ?? 0))) + goals * GOAL_COINS;
+  const r = potAfter(snapshot.guestPot, { xp: worthXp, coins: worthCoins }) as { pot: GuestPot; xp: number; coins: number };
+  savePot(r.pot);
+  set({ guestPot: r.pot, guestGain: { xp: r.xp, coins: r.coins, worthXp, worthCoins } });
 }
 
 /** After logging out (or a lost session), fall back to a candidate a guest may drive. */
@@ -1094,6 +1121,12 @@ export const actions = {
   // ---- Accounts and friends ----
   openAccount() { initAudio(); net.clearMessages(); set({ accountError: null }); transition('account'); },
   closeAccount() { net.clearMessages(); transition('title'); },
+  /** "Créer un compte pour tout garder" (D10), from the results, the selection or the shop: the account screen, by way of the title (its only door). */
+  createAccount() {
+    if (getState() === 'shop') actions.closeShop();
+    if (getState() !== 'title' && canTransition('title')) transition('title');
+    if (getState() === 'title') actions.openAccount();
+  },
   async logIn(name: string, password: string) {
     set({ accountBusy: true, accountError: null });
     const r: AuthReply = await account.login(name.trim(), password, { base: remoteServer });
@@ -1101,8 +1134,10 @@ export const actions = {
   },
   async signUp(name: string, password: string) {
     set({ accountBusy: true, accountError: null });
-    const r: AuthReply = await account.register(name.trim(), password, { base: remoteServer });
-    if (r.ok && r.token && r.profile) signedIn(r.token, r.profile); else set({ accountBusy: false, accountError: r.error ?? 'Inscription impossible.' });
+    // the guest's pot goes with the registration and is emptied once the account exists (D10)
+    const pot = snapshot.guestPot;
+    const r: AuthReply = await account.register(name.trim(), password, { base: remoteServer, carry: pot.xp || pot.coins ? pot : null });
+    if (r.ok && r.token && r.profile) { resetGuestPot(); signedIn(r.token, r.profile); } else set({ accountBusy: false, accountError: r.error ?? 'Inscription impossible.' });
   },
   /** A new password for the account: the server closes its other sessions and hands this one a new token. Resolves to whether it took. */
   async changePassword(current: string, next: string): Promise<boolean> {

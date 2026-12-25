@@ -32,6 +32,7 @@ import { stageDrag } from '../../engine/stageinput.js';
 import { historyItems } from '../drops';
 import { GRADE_LABELS, optionLabel, PART_CHOICES, partPhrase, trailLabel } from '../kartChoices';
 import { PartArt } from '../PartArt';
+import { potText, SignUpButton } from './ResultsScreen';
 import { actions, ownedOf, statsOf, type Grade, type Owned, type UiSnapshot } from '../store';
 import type { Character } from '../types';
 
@@ -420,7 +421,14 @@ export function ShopScreen({ ui }: { ui: UiSnapshot }) {
         <CoinCount value={coins} label="politicoins" size="lg" format={fr} valueProps={{ id: 'coins' }} />
         {guest ? null : <CollectionMeter id="shop-collection" label="Collection" have={coll.have} total={coll.total} shares={coll.shares} figure={coll.have + ' / ' + coll.total} />}
       </div>
-      {guest ? <Disclaimer id="shop-guest" style={{ color: 'var(--gold)' }}>Créez un compte pour gagner des politicoins.</Disclaimer> : null}
+      {guest ? (
+        <div id="shop-guest" className="guest-invite">
+          <Disclaimer style={{ color: 'var(--gold)' }}>
+            {ui.guestPot.xp || ui.guestPot.coins ? 'Votre cagnotte invité : ' + potText(ui.guestPot) + '. Un compte les encaisse et ouvre la Boutique.' : 'La Boutique s’ouvre avec un compte : vos courses y rapportent des politicoins.'}
+          </Disclaimer>
+          <SignUpButton id="b-shop-signup" />
+        </div>
+      ) : null}
       <Disclaimer id="shop-error" role="status" hidden={!ui.shop.error} style={{ color: '#ff8a8a' }}>{ui.shop.error ?? ''}</Disclaimer>
       <Disclaimer id="shop-notice" role="status" hidden={!ui.shop.notice} style={{ color: 'var(--gold)' }}>{ui.shop.notice ?? ''}</Disclaimer>
       <SelectLayout className="shop-layout">

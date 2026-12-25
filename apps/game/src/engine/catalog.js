@@ -76,6 +76,27 @@ export const streakCoins = (base, streak) => (streak >= 2 ? Math.round(base * ST
 export const LEVEL_UP_COINS = 150;
 export const levelUpCoins = () => LEVEL_UP_COINS;
 
+// The guest's pot (owner decision D10). A guest's races are counted on their own device: experience and politicoins
+// by the same tables as an account's, up to GUEST_CARRY. Creating an account hands the pot over, and the server takes
+// at most GUEST_CARRY of it: the pot is the client's word, so it is worth no more than a welcome bonus, once.
+export const GUEST_CARRY = Object.freeze({ xp: 300, coins: 300 });
+const whole = v => (Number.isFinite(v) && v > 0 ? Math.floor(v) : 0);
+/** A pot as stored or sent, repaired: whole numbers from 0, capped at GUEST_CARRY, and the races it counts. */
+export function cleanPot(v) {
+  const o = v !== null && typeof v === 'object' ? v : {};
+  return { xp: Math.min(GUEST_CARRY.xp, whole(o.xp)), coins: Math.min(GUEST_CARRY.coins, whole(o.coins)), races: Math.min(9999, whole(o.races)) };
+}
+/**
+ * What a solo race adds to a guest's pot: `{ pot, xp, coins }`, the new pot and what this race put in it (less than
+ * the race was worth once the pot is full). `xp` and `coins` are the race's worth, from progress.js and coinsForRace.
+ */
+export function potAfter(pot, { xp = 0, coins = 0 } = {}) {
+  const from = cleanPot(pot), to = cleanPot({ xp: from.xp + whole(xp), coins: from.coins + whole(coins), races: from.races + 1 });
+  return { pot: to, xp: to.xp - from.xp, coins: to.coins - from.coins };
+}
+/** Whether a pot holds all it can. */
+export const potFull = pot => { const p = cleanPot(pot); return p.xp >= GUEST_CARRY.xp && p.coins >= GUEST_CARRY.coins; };
+
 export const CHAR_GRADE = Object.freeze({
   victor: 'common', gege: 'common', maurice: 'common', capucine: 'common', lucie: 'common',
   patrick: 'rare', bernadette: 'rare', kevin: 'rare', gaspard: 'rare', martine: 'rare',

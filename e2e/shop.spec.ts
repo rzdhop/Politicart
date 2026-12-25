@@ -177,10 +177,15 @@ test.describe.serial('R-21 shop', () => {
     expect(afterBox).toBe((await profile()).coins);
   });
 
-  test('a guest on the server sees the Boutique with every button disabled', async ({ browser }) => {
+  test('a guest on the server sees the Boutique with every purchase disabled, and a button to create the account that opens it', async ({ browser }) => {
     const page = await visit(browser);
     await openShop(page);
-    await expect(page.locator('#shop-guest')).toHaveText('Créez un compte pour gagner des politicoins.');
+    await expect(page.locator('#shop-guest')).toContainText('La Boutique s’ouvre avec un compte');
+    // the invitation is a button (D10): it leads to the account screen, and back
+    await page.locator('#b-shop-signup').click();
+    await expect(page.locator('#s-account')).toBeVisible();
+    await page.locator('#b-acc-back').click();
+    await openShop(page);
     await expect(page.locator('#coins')).toHaveText('0');
     await expect(page.locator('#b-open-box')).toBeDisabled();
     await page.locator('#shop-tab-parts').click();

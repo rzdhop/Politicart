@@ -352,6 +352,23 @@ describe('accounts', () => {
     expect(r.headers.get('access-control-allow-headers')).toMatch(/authorization/);
   });
 
+  it('takes a guest’s pot at registration, capped at a welcome bonus, and only there (D10)', async () => {
+    const reg = async carry => (await post('/api/register', { name: 'Pot' + (++seq), password: 'secret1', ...(carry === undefined ? {} : { carry }) })).json();
+    const plain = await reg();
+    expect(plain.carried).toEqual({ xp: 0, coins: 0 });
+    expect(plain.profile).toMatchObject({ xp: 0, coins: 0, level: 1 });
+    const some = await reg({ xp: 120, coins: 85, races: 3 });
+    expect(some.carried).toEqual({ xp: 120, coins: 85 });
+    expect(some.profile).toMatchObject({ xp: 120, coins: 85, level: 2 });           // experience levels the account; no level bonus on top
+    const greedy = await reg({ xp: 1e9, coins: 1e9 });
+    expect(greedy.carried).toEqual({ xp: 300, coins: 300 });
+    expect(greedy.profile).toMatchObject({ xp: 300, coins: 300 });
+    for (const odd of ['all', 7, null, [], { xp: -4, coins: 'many' }, { xp: NaN }]) expect((await reg(odd)).profile).toMatchObject({ xp: 0, coins: 0 });
+    // a login carries nothing
+    const again = await (await post('/api/login', { name: 'Pot' + seq, password: 'secret1', carry: { xp: 300, coins: 300 } })).json();
+    expect(again.profile).toMatchObject({ xp: 0, coins: 0 });
+  });
+
   it('pays a solo race only against the ticket of its start, once, and never sooner than a race lasts', async () => {
     const u = await account();
     const first = await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 })).json();

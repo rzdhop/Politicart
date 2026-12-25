@@ -422,3 +422,8 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 .kr-touch .btn{min-height:44px;}
 .kr-touch #g-number,.kr-touch #g-body{min-height:44px;}
 @media (max-height:520px) and (orientation:landscape){#s-results .panel>.row:last-child{bottom:-10px;}}
+
+/* A guest's invitation to create an account (D10): what the pot holds, and the button, on one line where there is room. */
+.guest-invite { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: center; padding: 8px 14px; border-radius: 14px; background: rgba(10, 14, 40, .72); }
+.guest-invite > * { margin: 0; max-width: none; }
+.signup-cta.signup-cta { border-color: var(--gold); color: var(--gold); }
