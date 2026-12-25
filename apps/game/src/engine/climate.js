@@ -147,7 +147,7 @@ export function applyClimate(scene, track, climateId = pickClimate(track), plan 
   const puffs = clouds(scene, { ...c.clouds, count: Math.max(...all.map(x => x.clouds.count)) });
   G.weather = {
     plan, track, a: null, b: null, k: -1, night: plan.needs.night ? 1 : 0, rain: plan.needs.rain ? 1 : 0, wet: -1, frames: 0, settled: false,
-    hemi, ambient, sun, sky, disc, discR, clouds: puffs, glows: [], rain3d: null,
+    hemi, ambient, sun, sky, disc, discR, clouds: puffs, glows: [], rain3d: null, haze: new THREE.Color(c.fog.color), light: 1,
   };
   lightLamps(scene);
   if (plan.needs.rain) G.weather.rain3d = rain(scene);
@@ -179,6 +179,19 @@ export function nightMaterial(mat, base = 1) {
   mat.emissiveIntensity = base * (G.weather && G.weather.frames ? G.weather.night : 0);
   return mat;
 }
+
+/**
+ * A material that stands for the far distance (the skyline's): the weather
+ * writes its uniforms uHaze (the fog's colour of this instant), uLight (the
+ * day's light, 1 at noon) and uNight (the night's strength). Registered by
+ * the decor like nightMaterial, and set at once when the race is already lit.
+ */
+export function hazeMaterial(mat) {
+  if (!G.hazeMats.includes(mat)) G.hazeMats.push(mat);
+  if (G.weather && G.weather.frames) writeHaze(mat, G.weather);
+  return mat;
+}
+function writeHaze(mat, w) { const u = mat.uniforms; u.uHaze.value.copy(w.haze); u.uLight.value = w.light; u.uNight.value = w.night; }
 
 /** How dark and how smooth the rain makes the ground at its wettest (a share of the dry colour, and the roughness it reaches). */
 export const WET_SHADE = 0.78, WET_ROUGHNESS = 0.42;
@@ -221,6 +234,9 @@ export function updateWeather(t) {
   for (let i = 0; i < w.clouds.list.length; i++) w.clouds.list[i].visible = i < shown;
   // the night's glows (a glow hidden at the start is drawn through its first frames, so its program is compiled before the race)
   for (const m of G.nightMats) m.mat.emissiveIntensity = m.base * s.night;
+  // the far distance: the fog's colour, and the day's light measured on the sky's own (1 at noon, a fifth at night)
+  if (scene?.fog) w.haze.copy(scene.fog.color); w.light = Math.max(0.18, Math.min(1.15, mix(a.hemi[2], b.hemi[2], k) / CLIMATES.noon.hemi[2]));
+  for (const m of G.hazeMats) writeHaze(m, w);
   for (const g of w.glows) { g.mesh.material.opacity = g.base * s.night; if (g.mesh.name !== 'headlights') g.mesh.visible = s.night > 0.004 || !primed; }
   // the rain, and what it does to the ground
   if (w.rain3d) w.rain3d.set(s.rain, !primed);

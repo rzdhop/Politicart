@@ -215,6 +215,8 @@ export function rollItem(rank, rush = false) {
 export const TRACKS = [
   { id: 'elysee', name: 'L’Élysée — Faubourg Saint-Honoré', desc: 'Tour du palais, de la cour d’honneur et des boutiques du Faubourg. Garde républicaine, berlines noires et meute de photographes.',
     ground: 0x6f9a55, sky: [0x3f7fd0, 0xc9dff2], fog: 0xc9dff2, kerb: [0xd83b4b, 0xf6f1e4], pavement: 0x9a9a92,
+    // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
+    skyline: { style: 'paris', marks: ['eiffel', 'arc', 'dome'] },
     points: [[0, -150], [90, -155], [160, -110], [175, -30], [150, 40], [165, 110], [90, 160], [0, 130], [-90, 160], [-165, 110], [-150, 40], [-175, -30], [-160, -110], [-90, -155]],
     scale: 4.5, boxRows: [0.06, 0.10, 0.18, 0.27, 0.36, 0.42, 0.49, 0.54, 0.66, 0.74, 0.815, 0.88, 0.97],
     // the Faubourg rolls: a hump past the line, the steep rue up to the palace's terrace, a dip under the crossing's avenue (flat where the car crosses)
@@ -227,6 +229,8 @@ export const TRACKS = [
     ] },
   { id: 'bourbon', name: 'Palais Bourbon — Quais de Seine', desc: 'Le long de la Seine devant l’Assemblée : bouquinistes, bateau-mouche, pont et obélisque. Rapide sur les quais, piégeux derrière.',
     ground: 0x7a9a60, sky: [0x4a8ad6, 0xd4e6f5], fog: 0xd4e6f5, kerb: [0x1f4ea8, 0xf6f1e4], pavement: 0xa4a39b,
+    // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
+    skyline: { style: 'paris', marks: ['eiffel', 'towers', 'dome'] },
     points: [[0, -100], [100, -105], [170, -70], [165, 10], [120, 60], [150, 130], [70, 165], [-20, 130], [-100, 165], [-170, 120], [-165, 30], [-120, -30], [-170, -80], [-100, -105]],
     scale: 4.5, boxRows: [0.015, 0.05, 0.18, 0.24, 0.30, 0.38, 0.46, 0.52, 0.62, 0.66, 0.765, 0.84, 0.95],
     // two bridges: humps of 6 m, one on each half of the lap; between them the road drops 5 m to the low quay and climbs 8 m over the hill behind
@@ -241,6 +245,8 @@ export const TRACKS = [
     ground: 0x8aa860, sky: [0x5a97dc, 0xe3eef8], fog: 0xe3eef8, kerb: [0xd9b24a, 0xf6f1e4], pavement: 0xcbb98a, gravel: true, dim: { noon: 0.76 },
     // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
     streetwall: { style: 'versailles', floors: [1, 1] },
+    // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
+    skyline: { style: 'park', marks: ['chateau'] },
     points: [[0, -160], [110, -160], [150, -100], [110, -40], [150, 20], [120, 90], [40, 110], [-40, 110], [-120, 90], [-150, 20], [-110, -40], [-150, -100], [-110, -160]],
     scale: 4.5, boxRows: [0.04, 0.12, 0.17, 0.24, 0.30, 0.40, 0.465, 0.58, 0.66, 0.755, 0.80, 0.92, 0.985],
     // a knoll after the line, then two terraces: the allées drop 5 m twice (Latone, then the tapis vert), each with a roller, and climb back before the line
@@ -256,6 +262,8 @@ export const TRACKS = [
     ground: 0x6f9a55, sky: [0x86b0e0, 0xf2dcd8], fog: 0xf2dcd8, kerb: [0x24357a, 0xf6f1e4], pavement: 0xcdbf9e, cobble: true,
     // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
     streetwall: { style: 'montmartre', floors: [1, 2] },
+    // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
+    skyline: { style: 'paris', marks: ['sacrecoeur', 'eiffel', 'windmill'] },
     points: [[0, -165], [95, -170], [165, -130], [175, -60], [180, 40], [150, 110], [100, 165], [30, 150], [-40, 172], [-120, 160], [-175, 100], [-160, 20], [-175, -80], [-110, -160]],
     scale: 4.5, boxRows: [0.05, 0.13, 0.20, 0.26, 0.33, 0.40, 0.50, 0.57, 0.66, 0.74, 0.82, 0.865, 0.95],
     // the butte: a climb of 24 m in two steep pitches with a landing between, the place du Tertre on top, a descent in steps with two rises on the other side (DEC-050 replaces A-035's ramps in series)
@@ -270,6 +278,8 @@ export const TRACKS = [
     ground: 0x8aa860, sky: [0x2b7fd6, 0xcfe9fb], fog: 0xcfe9fb, kerb: [0x2a7fd4, 0xf6f1e4], pavement: 0xd8c9a3,
     // the painted street walls along the empty roadside (decor/streetwall.js): the façade atlas' style, and the pairs of upper floors a house may have
     streetwall: { style: 'marseille', floors: [1, 2] },
+    // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
+    skyline: { style: 'coast', marks: ['bonnemere'] },
     points: [[0, -170], [110, -168], [172, -125], [178, -40], [165, 50], [175, 120], [110, 168], [30, 140], [-50, 170], [-120, 150], [-170, 95], [-140, 30], [-175, -50], [-120, -150]],
     scale: 4.5, boxRows: [0.05, 0.17, 0.215, 0.31, 0.37, 0.44, 0.52, 0.61, 0.67, 0.74, 0.83, 0.88, 0.96],
     // flat along the quays but for one hump, then the back half climbs 18 m in two pitches to the Corniche, banked along the sea, in the mistral, and drops back to the port over a last rise

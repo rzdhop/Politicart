@@ -24,7 +24,7 @@
 export const RACE_MODULES = Object.freeze([
   'ai', 'ambient', 'ballotbox', 'coins', 'cyclists', 'godcmd', 'gpuparticles', 'itemmeshes', 'items', 'lines', 'netrace', 'netstate', 'payload',
   'physics', 'powers', 'prebuild', 'predict', 'race', 'raceevents', 'raceside', 'sections', 'textures', 'track', 'vfx',
-  'decor/anchors', 'decor/context', 'decor/crowd', 'decor/flock', 'decor/index', 'decor/instanced', 'decor/life', 'decor/facade-atlas', 'decor/roadside', 'decor/street', 'decor/streetwall', 'decor/trees',
+  'decor/anchors', 'decor/context', 'decor/crowd', 'decor/flock', 'decor/index', 'decor/instanced', 'decor/life', 'decor/facade-atlas', 'decor/roadside', 'decor/skyline', 'decor/street', 'decor/streetwall', 'decor/trees',
 ]);
 
 /**
