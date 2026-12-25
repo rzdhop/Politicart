@@ -93,7 +93,9 @@ export function TouchControls({ live, paused }: { live: boolean; paused: boolean
   return (
     <div id="touch" className="touch" hidden={!touch || !live || paused}>
       <div className="touch-top">
-        {!isNetRace() && <button id="t-pause" type="button" className="touch-small" aria-label="Pause" onClick={actions.pauseIfSolo}>❚❚</button>}
+        {isNetRace()
+          ? <button id="t-quit" type="button" className="touch-small" aria-label="Quitter la course" onClick={actions.askQuit}>✕</button>
+          : <button id="t-pause" type="button" className="touch-small" aria-label="Pause" onClick={actions.pauseIfSolo}>❚❚</button>}
         {canFullscreen && <button id="t-full" type="button" className="touch-small" aria-label="Plein écran" onClick={toggleFullscreen}>⛶</button>}
       </div>
       <SteerPad />

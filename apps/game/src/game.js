@@ -134,6 +134,7 @@ window.addEventListener('keydown', e => {
   if (['ControlLeft', 'ControlRight', 'KeyE', 'Enter'].includes(e.code)) actions.useItem();
   if (['KeyF', 'ShiftLeft', 'ShiftRight'].includes(e.code)) actions.usePower();
   if (e.code === 'Escape' && !isNetRace()) { if (G.state === 'race' || G.state === 'countdown') actions.pause(); else if (G.state === 'paused') actions.resume(); }
+  else if (e.code === 'Escape') actions.askQuit();   // a team race cannot pause: Escape asks whether to leave it
   if (e.code === 'KeyM') actions.toggleMute(false);
   // The admin's god console over the race (DEC-031); the action ignores everyone else.
   if (e.code === 'KeyG' && ['race', 'countdown', 'paused'].includes(G.state)) actions.toggleGodConsole();

@@ -259,6 +259,8 @@ export interface UiSnapshot {
   raceLayout: string | null;
   /** The connection when the race was paused, null in solo play. */
   pauseNet: NetLatency | null;
+  /** A team race's « Quitter la course ? » is open (the race goes on behind it: nothing pauses online). */
+  quitAsk: boolean;
   /** The circuits' thumbnails by track id (engine/thumbs.js), filled in while the circuits screen shows. */
   trackThumbs: Record<string, TrackThumb>;
   /** The admin's dashboard (DEC-030). */
@@ -376,6 +378,7 @@ let snapshot: UiSnapshot = {
   raceKart: null,
   raceLayout: null,
   pauseNet: null,
+  quitAsk: false,
   trackThumbs: {},
   dashboard: { stats: null, users: [], total: 0, connections: [], rooms: [], query: '', filter: '', sort: '', detail: null, race: null, busy: false, error: null, notice: null, updatedAt: null },
   godConsole: false,
@@ -425,6 +428,7 @@ onTransition((to: string, from: string) => {
   // A grid is on the track (a god entering a race mid-way joins it during the countdown, netrace.js).
   if ((to === 'countdown' || to === 'race') && from !== 'paused') { patch.raceKart = captureRaceKart(); patch.raceLayout = (G.layout as { name?: string } | null)?.name || null; }
   if (to === 'paused') patch.pauseNet = isNetRace() ? (netLatency() as NetLatency | null) : null;
+  if (to !== 'race' && to !== 'countdown') patch.quitAsk = false;      // the race is over or left: nothing to quit any more
   // the circuits' figures are worked out while the roster shows, so "Choisir le circuit →" finds them ready (thumbs.js)
   if (to === 'select') warmFigures();
   // the fitting room's part comes off the moment the Boutique is left (DEC-073): a race never wears it
@@ -1058,6 +1062,11 @@ export const actions = {
   pickTrack(i: number) { net.pickTrack(i); },
   startNetRace() { initAudio(); net.startNetRace(); },
   leaveRoom() { net.leaveRoom(); },
+  /** Escape or the touch ✕ in a team race: ask before leaving it (again: close the question). The race goes on meanwhile. */
+  askQuit() { const st = getState(); if (isNetRace() && (st === 'race' || st === 'countdown')) set({ quitAsk: !snapshot.quitAsk, pauseNet: netLatency() as NetLatency | null }); },
+  cancelQuit() { set({ quitAsk: false }); },
+  /** Leave a team race for good: the server hands the kart to the AI and pays nothing; this screen goes back to the lobby (netrace.js). */
+  quitNetRace() { set({ quitAsk: false }); if (isNetRace()) net.leaveRoom(); },
   /** From a team race's results back to the room. */
   backToLobby() { transition('lobby'); },
   /** Back to the title: leave the room; a guest also hangs up, an account stays online for its friends. */

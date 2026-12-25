@@ -152,6 +152,35 @@ test.describe('Multijoueur', () => {
     await expect(host.locator('#r-body tr.you')).toContainText('Retour' + RUN);
   });
 
+  test('Escape in a team race asks before leaving it; leaving goes back to the lobby while the race goes on', async ({ browser }) => {
+    test.setTimeout(90_000);
+    const host = await player(browser, 'Sortant' + RUN, { account: true });
+    const guest = await player(browser, 'Reste');
+    await host.locator('#b-mp-create').click();
+    const code = ((await host.locator('#lobby-room').textContent()) ?? '').match(/Salle ([A-Z]{4})/)?.[1];
+    await guest.locator('#lobby-code').fill(code!);
+    await guest.locator('#b-mp-join').click();
+    await guest.locator('#b-mp-ready').click();
+    await expect(host.locator('#b-mp-start')).toBeEnabled();
+    await host.locator('#b-mp-start').click();
+    for (const p of [host, guest]) await expect(p.locator('#hud')).toBeVisible();
+
+    await expect(guest.locator('#s-quit')).toBeHidden();
+    await guest.keyboard.press('Escape');
+    await expect(guest.locator('#s-quit')).toBeVisible();
+    await expect(guest.locator('#quit-note')).toContainText('vous ne touchez pas de récompense');
+    await expect(guest.locator('#hud')).toBeVisible();                 // nothing paused: the race is still there
+    await expect(guest.locator('#b-stay')).toBeVisible();              // « Continuer la course », not exercised here
+    // straight to leaving: races are capped at 15 s on this server, too short to open the question twice
+    await guest.locator('#b-leave-race').click();
+    await expect(guest.locator('#s-lobby')).toBeVisible();
+    await expect(guest.locator('#s-quit')).toBeHidden();
+    await expect(guest.locator('#b-mp-join')).toBeVisible();           // out of the room: the lobby offers to join one
+    // the host's race goes on to its results, six karts still ranked (the AI drove the one that was left)
+    await expect(host.locator('#s-results')).toBeVisible({ timeout: 30_000 });
+    await expect(host.locator('#r-body tr')).toHaveCount(6);
+  });
+
   test('two accounts become friends, and one invites the other into a room', async ({ browser }) => {
     test.setTimeout(60_000);
     const [an, cn] = ['Anne' + RUN, 'Carl' + RUN];

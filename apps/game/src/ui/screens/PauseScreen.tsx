@@ -41,3 +41,24 @@ export function PauseScreen({ ui }: { ui: UiSnapshot }) {
     </Screen>
   );
 }
+
+/**
+ * « Quitter la course ? » in a team race (owner decision D12 a): the race
+ * cannot pause, so this is a question over it, not a pause. It says what
+ * leaving costs before the button that does it.
+ */
+export function QuitPrompt({ ui }: { ui: UiSnapshot }) {
+  return (
+    <Screen id="s-quit" hidden={!ui.quitAsk}>
+      <Panel style={COLUMN}>
+        <Heading>Quitter la course ?</Heading>
+        <Subtitle id="quit-note" style={{ fontSize: 16 }}>La course continue sans vous : votre kart est confié à l’IA et vous ne touchez pas de récompense.</Subtitle>
+        <LatencyReadout id="quit-net" latency={ui.pauseNet} format={formatNet} />
+        <Row>
+          <Button id="b-stay" onClick={actions.cancelQuit}>Continuer la course</Button>
+          <Button id="b-leave-race" variant="ghost" onClick={actions.quitNetRace}>Quitter</Button>
+        </Row>
+      </Panel>
+    </Screen>
+  );
+}

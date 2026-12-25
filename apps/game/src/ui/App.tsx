@@ -5,7 +5,7 @@ import { AccountScreen } from './screens/AccountScreen';
 import { GarageScreen } from './screens/GarageScreen';
 import { LobbyScreen } from './screens/LobbyScreen';
 import { LootboxScreen } from './screens/LootboxScreen';
-import { PauseScreen } from './screens/PauseScreen';
+import { PauseScreen, QuitPrompt } from './screens/PauseScreen';
 import { ResultsScreen } from './screens/ResultsScreen';
 import { SelectScreen } from './screens/SelectScreen';
 import { ShopScreen } from './screens/ShopScreen';
@@ -76,6 +76,7 @@ export function App() {
       <Hud />
       {ui.raceLoading && <RaceLoading />}
       <Gate C={PauseScreen} ui={ui} shown={ui.state === 'paused'} />
+      <Gate C={QuitPrompt} ui={ui} shown={ui.quitAsk} />
       <Gate C={ResultsScreen} ui={ui} shown={ui.state === 'results'} />
       <Gate C={LobbyScreen} ui={ui} shown={ui.state === 'lobby'} />
       <Gate C={AccountScreen} ui={ui} shown={ui.state === 'account'} />
