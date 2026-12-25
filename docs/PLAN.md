@@ -5,7 +5,7 @@ Document rédigé le 24 décembre 2026 à partir de quinze rapports de revue et 
 Trois statuts sont utilisés partout :
 
 - **Fait** : déjà commité sur la branche.
-- **En cours** : traité par l'un des cinq chantiers d'implémentation lancés en parallèle, en cours d'intégration (pas encore fusionné, donc pas encore mesuré).
+- **En cours** : commencé, pas terminé. Les cinq chantiers d'implémentation lancés avec la revue sont fusionnés dans la branche depuis le 25 décembre 2026 ; leurs lignes sont passées à « Fait », et leurs résultats mesurés sont au § 1.4.
 - **À faire** : identifié par les rapports, pas commencé.
 
 Avertissement sur les mesures, valable pour tout le document : la machine de test n'avait pas de carte graphique. Le rendu WebGL passait par un GPU logiciel (SwiftShader), sur une machine partagée et très chargée (charge moyenne de 30 à 55 sur 4 cœurs). **Aucun rapport ne donne d'images par seconde, de temps GPU ni de temps de compilation de shaders valables sur un vrai appareil.** Ce qui est fiable : les comptages (appels de dessin, triangles, octets, programmes), le temps JavaScript du fil principal, la mémoire, le coût CPU du serveur, les tailles de fichiers et les temps réseau sous bridage. Les gains annoncés pour le rendu sont donc des estimations tirées de comptages, pas des temps mesurés [R03, R10].
@@ -60,7 +60,7 @@ Chaque décision donne l'option recommandée et ce que coûte un refus.
 - `POLITIKART_MAX_RACES=2` sur Render.
 - Correctifs d'interface : clic des cabines d'essayage, panneau de pause en paysage.
 
-**En cours d'intégration (cinq chantiers, pas encore fusionnés ni mesurés).**
+**Fait aussi : les cinq chantiers d'implémentation, fusionnés dans la branche (résultats au § 1.4).**
 
 1. Atelier d'administration : curseurs de statistiques par candidat, multiplicateur de temps de recharge, section « jeu global » (annonce, multiplicateurs d'expérience et de pièces), onglets, recherche, cartes repliables, export et import.
 2. Particules GPU : quads instanciés sans état animés dans le shader de sommets, système d'ambiance par circuit, célébration d'arrivée.
@@ -68,7 +68,31 @@ Chaque décision donne l'option recommandée et ce que coûte un refus.
 4. Optimisations de rendu : découpage et élimination des rubans de route, libération des ressources qui fuyaient, élimination des pièces et urnes lointaines, fusion des groupes statiques, passe d'ombres à cadence réduite, libération de la texture d'ombre du menu pendant les courses.
 5. Optimisations de chargement : polices hors de la feuille de style et réduites, écran d'attente débloqué, `modulepreload` et requête du casting en parallèle, panneau réservé à l'administrateur séparé, message de démarrage à froid, moteur découpé par circuit, service worker avec interrupteur d'arrêt.
 
-**À faire :** tout le reste de ce document. Le backlog complet (149 lignes, dont 13 faites et 25 en cours) est au § 8.1.
+**À faire :** tout le reste de ce document. Le backlog complet (149 lignes, dont 32 faites et 7 faites en partie) est au § 8.1.
+
+### 1.4 Résultats des cinq chantiers après fusion
+
+Ces chiffres viennent des agents d'implémentation, mesurés sur leur branche avant fusion, sur la même machine sans carte graphique que le reste du document. Après fusion de l'ensemble : 1 368 tests du jeu et 224 tests du serveur passent, ainsi que le contrôle de types et le build.
+
+| Chantier | Mesure | Avant | Après |
+|---|---|---|---|
+| Gameplay | Karts IA qui ne finissent jamais, sur 1 500 karts simulés | 61 | 0 |
+| Gameplay | Écart de temps selon la fréquence d'affichage (30 à 240 Hz), mêmes commandes | jusqu'à 166 % | 0 % |
+| Gameplay | Vitesse après un frottement prolongé contre un mur, départ à 42 m/s | 10,2 m/s | 34,3 m/s |
+| Gameplay | Marche arrière en descente (Élysée, Versailles) | bloquée | −14,7 m/s |
+| Chargement | Premier affichage, première visite en 4G lente | 3 492 ms | 700 ms |
+| Chargement | Bouton « Jouer » visible, première visite en 4G lente | 3 988 ms | 3 131 ms |
+| Chargement | Bouton « Jouer » visible, visite de retour en 4G lente | 989 ms | 185 ms |
+| Chargement | Octets téléchargés avant le bouton « Jouer » | 454 kB | 335 kB |
+| Chargement | Feuille de style (brotli) | 99,0 kB | 14,2 kB |
+| Rendu | Appels de dessin par image en « détaillés », selon le circuit | 647 à 727 | 563 à 612 |
+| Rendu | Appels de dessin de la passe d'ombres, selon le circuit | 162 à 233 | 112 à 174 |
+| Rendu | Triangles par image en « légers », selon le circuit | 130 à 174 k | 90 à 138 k |
+| Rendu | Tampons GPU vivants sur trois courses d'affilée (Élysée « légers ») | 1 692 → 3 445 | 967 → 1 086 |
+| Rendu | Texture d'ombre du soleil | 2 048² | 1 664², même finesse |
+| Particules | Systèmes d'ambiance par circuit, un appel de dessin chacun | aucun | 2 à 3 par circuit, 1 560 à 3 800 particules en « détaillés », 350 à 1 000 en « légers » |
+
+Ce qui n'a pas été fait dans ces chantiers, et reste au backlog : le bas-côté roulable (le bord de route est meublé), la mise à jour des ombres une image sur deux (écartée : l'ombre du kart traînerait d'un demi-mètre), le portage sur GPU des effets liés aux karts, la mention du multiplicateur actif sur l'écran de résultats, les tickets de course solo. Conséquence à connaître : l'objectif « 2 super mini-turbos » est devenu inatteignable, puisqu'on ne peut plus charger un mini-turbo en frottant un mur ; il le restera jusqu'à la décision D7.
 
 ---
 
@@ -389,9 +413,9 @@ Lecture des tableaux : l'effort est S (moins d'un jour), M (un à trois jours) o
 | SEC-6 | Ne payer que les pilotes encore présents dans la salle à l'arrivée | Fin de la ferme à pièces par abandon | faible | S | Fait | [R01] moyen 9 |
 | SEC-7 | Délais du pool Postgres (connexion, requête) | Une base lente ne fige plus le serveur | faible | S | Fait | [R02] S-1 |
 | SEC-8 | Écho de ping et tampon d'envoi non bornés : valider `n` et `at`, fermer un socket dont `bufferedAmount` dépasse 1 Mo, ramener `FAST_PER_S` de 600 à environ 300 | Avant correction, un seul socket fait passer la mémoire de 66 à 138 Mo en 8 s ; à 512 Mo c'est une mise à mort par le noyau | faible | S | À faire | [R01] élevé 3, [R02] R-7 |
-| SEC-9 | Tickets de course solo émis par le serveur (`POST /api/race/start`), plafond quotidien d'expérience solo, pièces de niveau comptées dans le plafond, usage de `lastRaceAt` | Ferme environ 15 200 pièces la première heure et environ 400 000 en 24 h | le solo récompensé exige un serveur éveillé (décision D13) | M | À faire | [R01] élevé 5, [R05] B6, [R09] BUG-12 |
+| SEC-9 | Tickets de course solo émis par le serveur (`POST /api/race/start`), plafond quotidien d'expérience solo, pièces de niveau comptées dans le plafond, usage de `lastRaceAt` | Ferme environ 15 200 pièces la première heure et environ 400 000 en 24 h | le solo récompensé exige un serveur éveillé (décision D13) | M | Fait pour le plafond d'expérience solo (3 000 par jour) ; À faire pour les tickets de course et `lastRaceAt` | [R01] élevé 5, [R05] B6, [R09] BUG-12 |
 | SEC-10 | `TRUST_PROXY` numérique au lieu de `first` (adresse falsifiable), sémaphore à 2 places sur `scrypt`, budget d'inscriptions, administrateur exempté du verrou global (aujourd'hui 100 échecs en 15 min verrouillent l'administrateur), mot de passe de 8 caractères minimum | Fin de l'inondation `scrypt` et du verrouillage de l'administrateur par un tiers | une mauvaise valeur de `TRUST_PROXY` fausse les limites par adresse : à vérifier sur Render | S | À faire | [R01] élevé 6 |
-| SEC-11 | `resourceLimits` sur les workers de course, fin d'une course inactive après 60 s, plafond de courses par compte et par heure | Une course folle ne tue plus le processus entier | faible | S | En cours pour l'inactivité en ligne ; À faire pour le reste | [R01] élevé 4, [R02] R-2 |
+| SEC-11 | `resourceLimits` sur les workers de course, fin d'une course inactive après 60 s, plafond de courses par compte et par heure | Une course folle ne tue plus le processus entier | faible | S | Fait pour l'inactivité en ligne (l'IA prend le volant après 10 s) ; À faire pour le reste | [R01] élevé 4, [R02] R-2 |
 | SEC-12 | Écriture atomique des statistiques et des pièces (colonnes atomiques ou file de promesses par compte) ; aujourd'hui lecture-modification-écriture : 2 340 pièces versées contre un plafond de 1 500 avec 1 à 5 ms de latence de base | Plafond quotidien réellement tenu | migration de schéma | M | À faire | [R01] moyen 8, [R02] S-7 et S-8 |
 | SEC-13 | Ouverture de Politibox dans une transaction | Pas de boîte payée sans lot ni de lot sans paiement | faible | S | À faire | [R01] moyen 12 |
 | SEC-14 | Plafond de sockets par adresse (un test en a ouvert 380 sur les 400 de `MAX_CONNS`) | Un seul poste ne prend plus toutes les places | joueurs derrière une même adresse (école, entreprise) : prendre un plafond large | S | À faire | [R01] moyen 10, [R09] BUG-13 |
@@ -408,12 +432,12 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
-| JEU-1 | IA coincée dans les chicanes : cible de trajectoire corrigée et récupération quand un kart ne progresse plus | 24 % des courses simulées ont un kart coincé (52 % sur Montmartre) → 0 | changer la conduite de l'IA déplace l'équilibrage : relancer les simulations | M | En cours | [R05] B1, amélioration 1 |
-| JEU-2 | Solo au pas fixe de 60 Hz, comme le serveur | Fin de l'écart de temps jusqu'à 7 % selon l'écran ; course identique en solo et en ligne | il faut interpoler l'affichage entre deux pas pour éviter un tremblement | M | En cours | [R05] B2, amélioration 2 |
-| JEU-3 | Constantes en `1/60` écrites en dur (`items.js:50`, `race.js:219`, `physics.js:144-145`) | Urnes et minuteries exactes à toute fréquence | réglé de fait par JEU-2 | S | En cours | [R05] B3 |
-| JEU-4 | Murs indulgents : un frottement ne retire plus 76 % de la vitesse ; vrai bas-côté (mur à `hw + 4`, ralentissement ×0,8) | Une erreur de trajectoire coûte du temps sans arrêter le kart | modifie les temps au tour | S–M | En cours | [R05] B4, amélioration 3 ; [R07] B-4 |
-| JEU-5 | Marche arrière en descente (`physics.js` 103–105) | Un joueur bloqué face à un mur peut repartir | faible | S | En cours | [R07] B-1 |
-| JEU-6 | Délai d'inactivité en ligne : un pilote qui ne touche à rien est retiré | Une salle n'attend plus un absent | seuil à régler pour ne pas exclure un joueur sonné | S | En cours | [R05], [R09] BUG-05 |
+| JEU-1 | IA coincée dans les chicanes : cible de trajectoire corrigée et récupération quand un kart ne progresse plus | 24 % des courses simulées ont un kart coincé (52 % sur Montmartre) → 0 | changer la conduite de l'IA déplace l'équilibrage : relancer les simulations | M | Fait | [R05] B1, amélioration 1 |
+| JEU-2 | Solo au pas fixe de 60 Hz, comme le serveur | Fin de l'écart de temps jusqu'à 7 % selon l'écran ; course identique en solo et en ligne | il faut interpoler l'affichage entre deux pas pour éviter un tremblement | M | Fait | [R05] B2, amélioration 2 |
+| JEU-3 | Constantes en `1/60` écrites en dur (`items.js:50`, `race.js:219`, `physics.js:144-145`) | Urnes et minuteries exactes à toute fréquence | réglé de fait par JEU-2 | S | Fait | [R05] B3 |
+| JEU-4 | Murs indulgents : un frottement ne retire plus 76 % de la vitesse ; vrai bas-côté (mur à `hw + 4`, ralentissement ×0,8) | Une erreur de trajectoire coûte du temps sans arrêter le kart | modifie les temps au tour | S–M | Fait pour les murs ; À faire pour le bas-côté (le bord de route est meublé) | [R05] B4, amélioration 3 ; [R07] B-4 |
+| JEU-5 | Marche arrière en descente (`physics.js` 103–105) | Un joueur bloqué face à un mur peut repartir | faible | S | Fait | [R07] B-1 |
+| JEU-6 | Délai d'inactivité en ligne : un pilote qui ne touche à rien est retiré | Une salle n'attend plus un absent | seuil à régler pour ne pas exclure un joueur sonné | S | Fait (l'IA prend le volant après 10 s sans commande ; un pilote absent à l'arrivée n'est pas payé) | [R05], [R09] BUG-05 |
 | JEU-7 | Onglet masqué : le kart solo continue de rouler | Mise en pause propre | faible | S | À faire | [R05] B7 |
 | JEU-8 | Objectifs de course inatteignables (« 2 super mini-turbos » 0 sur 33, « sans être sonné ») et défauts mineurs : charges d'objet volées, kart arrivé qui gagne encore des objectifs, cumul compté 3, `NaN` dans « Mégaphone », élastique qui suit un humain arrivé | Un tiers des tirages d'objectifs ne paie plus zéro en silence | faible | S–M | À faire | [R05] B8–B15 |
 | JEU-9 | Générateur aléatoire propre à la course (aujourd'hui `Math.random` partagé avec Three.js) | Rend possibles les rediffusions, les fantômes et les tests reproductibles | faible | S | À faire | [R05] B13 |
@@ -434,13 +458,13 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
-| CHG-1 | Sortir les quatre polices de la feuille de style (fichiers WOFF2 séparés, `font-display`) et les réduire aux caractères utilisés | Feuille de style 102 → environ 14 kB ; −16,8 kB de polices | bref affichage en police de repli | S | En cours | [R04] actions 2 et 4 |
-| CHG-2 | Débloquer l'écran d'attente : feuille de style chargée après le premier affichage | FCP 1 060 → 384 ms (4G rapide), 3 610 → 796 ms (4G lente), mesuré sur prototype | faible | S | En cours | [R04] action 3 |
-| CHG-3 | `modulepreload` des morceaux et requête du casting (`/api/roster`) en parallèle | Décor du titre découvert plus tôt | faible | S | En cours | [R04] action 5 |
-| CHG-4 | Panneau d'administration hors du bundle des joueurs (il était importé par `Hud.tsx`) | −6,3 kB pour chaque joueur | faible | S | En cours | [R04] action 7 |
-| CHG-5 | Message d'attente explicite pendant le réveil du serveur | Le joueur sait pourquoi le multijoueur tarde | faible | S | En cours | [R04] action 8, [R02] |
-| CHG-6 | Découper le moteur par circuit (le décor des cinq circuits pèse 91 kB bruts, une course en utilise un cinquième) | Environ 28 kB compressés en moins avant la première course | plus de requêtes ; préchargement à régler | M | En cours | [R04] action 10 |
-| CHG-7 | Service worker avec interrupteur d'arrêt et contrôle de version | Retour en 4G lente : FCP −550 ms, titre −390 ms ; titre même serveur éteint | client périmé une visite ; Safari efface le stockage après 7 jours sans visite | M | En cours ; activation soumise à D5 | [R04] action 6, [R13] |
+| CHG-1 | Sortir les quatre polices de la feuille de style (fichiers WOFF2 séparés, `font-display`) et les réduire aux caractères utilisés | Feuille de style 102 → environ 14 kB ; −16,8 kB de polices | bref affichage en police de repli | S | Fait | [R04] actions 2 et 4 |
+| CHG-2 | Débloquer l'écran d'attente : feuille de style chargée après le premier affichage | FCP 1 060 → 384 ms (4G rapide), 3 610 → 796 ms (4G lente), mesuré sur prototype | faible | S | Fait | [R04] action 3 |
+| CHG-3 | `modulepreload` des morceaux et requête du casting (`/api/roster`) en parallèle | Décor du titre découvert plus tôt | faible | S | Fait | [R04] action 5 |
+| CHG-4 | Panneau d'administration hors du bundle des joueurs (il était importé par `Hud.tsx`) | −6,3 kB pour chaque joueur | faible | S | Fait | [R04] action 7 |
+| CHG-5 | Message d'attente explicite pendant le réveil du serveur | Le joueur sait pourquoi le multijoueur tarde | faible | S | Fait | [R04] action 8, [R02] |
+| CHG-6 | Découper le moteur par circuit (le décor des cinq circuits pèse 91 kB bruts, une course en utilise un cinquième) | Environ 28 kB compressés en moins avant la première course | plus de requêtes ; préchargement à régler | M | Fait | [R04] action 10 |
+| CHG-7 | Service worker avec interrupteur d'arrêt et contrôle de version | Retour en 4G lente : FCP −550 ms, titre −390 ms ; titre même serveur éteint | client périmé une visite ; Safari efface le stockage après 7 jours sans visite | M | Fait, activé par défaut (`POLITIKART_SW=off` au build pour le couper) ; à confirmer par D5 | [R04] action 6, [R13] |
 | CHG-8 | Coquille d'abord : le titre et « Jouer » ne dépendent plus de Three.js ni du moteur | Chemin critique 465 → environ 145 kB ; « Jouer » −0,6 s (4G rapide) et −2,3 s (4G lente) | refonte du point d'entrée (`store.ts` importe 20 modules moteur) | M–L | À faire | [R04] action 9, [R06] |
 | CHG-9 | Construire le circuit dans un Worker (fil d'exécution séparé) et renvoyer les tampons par transfert sans copie (environ 3 Mo par circuit) | Le titre et les menus ne gèlent plus pendant 0,2 à 1 s de construction (mesure [R10]) | les textures sur canevas demandent `OffscreenCanvas` ou un tracé côté fil principal | M–L | À faire | [R04] action 12, [R13] |
 | CHG-10 | Mettre en cache la géométrie construite (IndexedDB), par empreinte de build, circuit et niveau de détail | La deuxième course sur un circuit saute décor, pliage et rubans (environ 2,7 des 4,1 s mesurées par [R04]) | quota de stockage sur iOS | M, après CHG-9 | À faire | [R04] action 13 |
@@ -456,12 +480,12 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
-| RND-1 | Découper les rubans de route (13 maillages longs d'un tour, jamais éliminés) en tronçons (`CHUNK=128`) | « Légers » : −40 à −50 % de triangles (80 à 109 k des triangles viennent de ces rubans) | coutures visibles si les sommets ne sont pas partagés proprement | S | En cours | [R03] F1, [R15] § 5.2 |
-| RND-2 | Passe d'ombres : ne la refaire qu'une image sur deux en calant la caméra d'ombre sur la grille de texels, liste réduite d'objets qui projettent, boîte plus serrée | Environ la moitié de la passe, qui pèse 35 à 45 % des appels en « détaillés » | ombres qui traînent derrière un kart rapide : garder les karts à chaque image ou passer aux ombres « pastille » | S–M | En cours (cadence) ; À faire (liste d'objets, boîte) | [R03] F2, [R12] § 3.3, [R15] |
-| RND-3 | Fuite de ressources GPU entre deux courses : `InstancedMesh.dispose()`, libération des sources de pliage | +830 tampons et +1,8 Mo par course aujourd'hui ; une session de 20 courses accumule environ 16 000 tampons et 35 Mo | libérer un objet encore utilisé : test de non-régression sur 4 courses | S | En cours | [R03] F4, [R10] |
-| RND-4 | Pièces et urnes : n'afficher que celles proches | −15 à −20 k triangles | faible | S | En cours | [R03] F10 |
-| RND-5 | Fusionner les groupes statiques (cyclistes, éléments de décor) ; 46 % des maillages instanciés ne portent que 1 ou 2 copies | −400 à −500 maillages et −300 à −400 appels en « détaillés » | un objet fusionné ne peut plus être masqué seul | M | En cours | [R03] F3 et F6 |
-| RND-6 | Libérer la texture d'ombre de l'écran de sélection pendant la course | −16 Mo par cible (le rapport 03 chiffre le gain à 32 Mo) | à recréer au retour au menu | S | En cours | [R03] F12, [R10] |
+| RND-1 | Découper les rubans de route (13 maillages longs d'un tour, jamais éliminés) en tronçons (`CHUNK=128`) | « Légers » : −40 à −50 % de triangles (80 à 109 k des triangles viennent de ces rubans) | coutures visibles si les sommets ne sont pas partagés proprement | S | Fait | [R03] F1, [R15] § 5.2 |
+| RND-2 | Passe d'ombres : ne la refaire qu'une image sur deux en calant la caméra d'ombre sur la grille de texels, liste réduite d'objets qui projettent, boîte plus serrée | Environ la moitié de la passe, qui pèse 35 à 45 % des appels en « détaillés » | ombres qui traînent derrière un kart rapide : garder les karts à chaque image ou passer aux ombres « pastille » | S–M | Fait (calage sur la grille de texels, boîte visée devant la caméra, petites pièces de kart sans ombre) ; écarté : une image sur deux (l'ombre du kart traînerait) | [R03] F2, [R12] § 3.3, [R15] |
+| RND-3 | Fuite de ressources GPU entre deux courses : `InstancedMesh.dispose()`, libération des sources de pliage | +830 tampons et +1,8 Mo par course aujourd'hui ; une session de 20 courses accumule environ 16 000 tampons et 35 Mo | libérer un objet encore utilisé : test de non-régression sur 4 courses | S | Fait | [R03] F4, [R10] |
+| RND-4 | Pièces et urnes : n'afficher que celles proches | −15 à −20 k triangles | faible | S | Fait | [R03] F10 |
+| RND-5 | Fusionner les groupes statiques (cyclistes, éléments de décor) ; 46 % des maillages instanciés ne portent que 1 ou 2 copies | −400 à −500 maillages et −300 à −400 appels en « détaillés » | un objet fusionné ne peut plus être masqué seul | M | Fait | [R03] F3 et F6 |
+| RND-6 | Libérer la texture d'ombre de l'écran de sélection pendant la course | −16 Mo par cible (le rapport 03 chiffre le gain à 32 Mo) | à recréer au retour au menu | S | Fait | [R03] F12, [R10] |
 | RND-7 | Régulateur de qualité : mesurer le temps d'image par fenêtres de 45 images (75e centile) et descendre une échelle — ratio de pixels 2 → 1,5 → 1,25 → 1, puis ombres, distance d'affichage, foule et particules ; niveau mémorisé | Estimé comme le plus gros gain sur téléphone (30 à 60 % de temps GPU sur les appareils limités par le remplissage) — inférence du guide, rien de mesuré sur Politikart | oscillation entre deux niveaux : prévoir une hystérésis | M | À faire | [R03] F5, [R12] § 6.1 |
 | RND-8 | Fusion par secteur et visibilité précalculée : regrouper le décor statique en 10 à 20 secteurs par matériau, ne dessiner que les secteurs visibles depuis chaque portion de piste ; plan lointain au bout du brouillard | 40 à 70 % de triangles et d'appels en moins (inférence) ; attaque directement les 2 à 4 ms de parcours de scène mesurés par [R10] | plus de mémoire de géométrie ; popping si le brouillard ne couvre pas la limite | M | À faire | [R12] § 2.4 et 2.9, [R10] |
 | RND-9 | Transformations statiques : `matrixAutoUpdate = false` sur le décor | Une part des 1,15 à 1,3 ms par image de recalcul de matrices | un objet oublié ne bouge plus | S | À faire | [R10], [R12] § 6.6 |
@@ -473,7 +497,7 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 | RND-15 | Textures : enseignes d'un circuit dans un atlas 2048×1024, teintes par couleurs de sommets au lieu de copies de textures | Montmartre et Marseille tiennent environ 19 à 20 millions de texels contre 4 pour Versailles | la cause exacte n'a pas été tracée texture par texture | M | À faire | [R15] § 5.2, [R12] § 5 |
 | RND-16 | Supprimer la géométrie jamais vue : grilles d'immeubles intérieures de l'Élysée et de Bourbon (environ 80 immeubles chacune), monuments hors d'atteinte ; treillis de sol dense dans la boucle seulement | Triangles et temps de construction rendus aux décors visibles | à coordonner avec la passe artistique (phase 8) | S–M | À faire | [R15] § 5.2 |
 | RND-17 | Hygiène d'allocation dans la boucle (117 à 179 kB alloués par image en « détaillés ») : objets temporaires réutilisés, HUD mis à jour seulement au changement | Moins de pauses du ramasse-miettes | faible | S–M | À faire | [R10], [R12] § 6.4 |
-| RND-18 | Effets CPU (`vfx.js`) passés en forme close sur GPU | Pas de gain aujourd'hui ; supprime un plafond | voir PAR-1 | M | En cours (chantier particules) | [R03] F8 |
+| RND-18 | Effets CPU (`vfx.js`) passés en forme close sur GPU | Pas de gain aujourd'hui ; supprime un plafond | voir PAR-1 | M | À faire (les effets liés aux karts restent sur CPU ; seuls l'ambiance, la pluie et la célébration sont sur GPU) | [R03] F8 |
 
 ### Phase 4 — Règles de jeu, équilibrage, économie
 
@@ -481,7 +505,7 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
-| JEU-10 | Rééquilibrage des statistiques : vitesse 0,97–1,04, différences reportées sur accélération, tenue, poids, mini-turbo | Chaque candidat entre 8 et 28 % de victoires (aujourd'hui 0 à 55 %) | les candidats chers perdent leur avantage : à annoncer | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est En cours | [R05] amélioration 6 |
+| JEU-10 | Rééquilibrage des statistiques : vitesse 0,97–1,04, différences reportées sur accélération, tenue, poids, mini-turbo | Chaque candidat entre 8 et 28 % de victoires (aujourd'hui 0 à 55 %) | les candidats chers perdent leur avantage : à annoncer | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est Fait | [R05] amélioration 6 |
 | JEU-11 | Dérapage adouci : angle de glisse 0,35 → environ 0,15 rad, taux de virage minimal avec contre-braquage ≈ 0,5 rad/s | Un dérapage tient dans une courbe de 100 m de rayon | plus facile de charger en ligne droite : à coupler avec JEU-12 | S | À faire (D7) | [R07] idée 1 |
 | JEU-12 | Mini-turbo chargé à l'angle tourné et non au temps, troisième palier | Fin de la charge contre un mur ; objectif « super mini-turbo » atteignable | faible | S | À faire (D7) | [R05] B5, amélioration 4 |
 | JEU-13 | Virages : 3 à 4 points de contrôle par circuit pour quatre à six virages de 90 à 180° à 25–40 m de rayon | La boucle dérapage / turbo existe sur la piste (aujourd'hui 0 à 4 virages de plus de 30° par circuit) | touche le décor, l'IA et les temps : à faire avec la phase 8 | L | À faire (D7, D14) | [R05] amélioration 4, [R07] |
@@ -516,7 +540,7 @@ Points vérifiés et jugés sains par la revue de sécurité : routes d'administ
 | UI-8 | Garde-fou d'erreur React (aucun aujourd'hui) ; retirer `window.__kr.endRace` de la production | Une erreur n'affiche plus une page vide ; plus de fin de course forcée depuis la console | faible | S | À faire | [R06] |
 | ADM-1 | Tableau de bord : statistiques par jour, détail d'un joueur, détail d'une course, filtres et tris, rejoindre une salle en cours, bannissement, crédit et débit de pièces, expérience, don et retrait de tout candidat, pièce ou traînée | — | — | — | Fait | [R09] § 4 |
 | ADM-2 | Confirmations avant bannissement et fermeture de salle | — | — | S | Fait | [R09] |
-| ADM-3 | Atelier : curseurs de statistiques par candidat, multiplicateur de temps de recharge, section « jeu global » (annonce, multiplicateurs d'expérience et de pièces), onglets, recherche, cartes repliables, export et import | L'équilibrage (D6) se règle sans déploiement | un réglage extrême peut casser une course : bornes côté serveur | L | En cours | [R09] § 5, fonctions 9, 11, 12, 17 |
+| ADM-3 | Atelier : curseurs de statistiques par candidat, multiplicateur de temps de recharge, section « jeu global » (annonce, multiplicateurs d'expérience et de pièces), onglets, recherche, cartes repliables, export et import | L'équilibrage (D6) se règle sans déploiement | un réglage extrême peut casser une course : bornes côté serveur | L | Fait | [R09] § 5, fonctions 9, 11, 12, 17 |
 | ADM-4 | Recherche bloquée en silence par le champ de montant, avec action sur le mauvais compte ; messages d'erreur qui disparaissent ; fermeture de salle sans trace ; Atelier dont la seule sortie est la sauvegarde | Fin du risque d'agir sur le mauvais joueur | faible | S–M | À faire (à vérifier après ADM-1 et ADM-3) | [R09] BUG-07, 08, 09, 11 |
 | ADM-5 | Journal d'audit (qui, quand, quoi, motif) et registre des pièces | Toute intervention est traçable | schéma à ajouter | M | À faire | [R09] fonction 5, [R02] |
 | ADM-6 | Courses marquées « touchées par l'administrateur » exclues des records | Classements propres | faible | S | À faire | [R09] BUG-14 |
@@ -563,9 +587,9 @@ Voir § 3.4 pour le détail des étapes. Tâches du backlog : MOT-0 (captures de
 
 | ID | Tâche | Gain attendu | Risque | Effort | Statut | Source |
 |---|---|---|---|---|---|---|
-| PAR-1 | Système de particules sans état : quads instanciés dont tout le mouvement est calculé dans le shader de sommets à partir d'une graine et d'un temps `uTime` ; un appel par système, aucun travail JavaScript par image | 1 à 4 ms de CPU épargnés et 10 à 50 fois plus de particules possibles sur ordinateur (inférence [R12]) ; budgets : ≤ 8 000 instances et ≤ 8 appels d'ambiance en « détaillés », ≤ 2 500 et ≤ 6 en « légers » | surcouches transparentes (brume, fumée) : plafonner à environ 1,5 écran de recouvrement | M | En cours | [R12] § 1.1, [R15] § 4.1, [R03] F8 |
-| PAR-2 | Système d'ambiance par circuit (deux systèmes par circuit d'abord : confettis et flashs, tracts et brume, fontaines et lucioles, feuilles et pigeons, embruns et goélands) | Identité de chaque circuit | voir PAR-1 | M | En cours | [R15] § 4.2 et § 7 |
-| PAR-3 | Célébration d'arrivée (feux d'artifice, canons à confettis) | Moment de fin de course | budget global ≤ 9 000 instances et ≤ 10 appels au pire moment (pluie + arrivée) | S–M | En cours | [R15] § 4.3 |
+| PAR-1 | Système de particules sans état : quads instanciés dont tout le mouvement est calculé dans le shader de sommets à partir d'une graine et d'un temps `uTime` ; un appel par système, aucun travail JavaScript par image | 1 à 4 ms de CPU épargnés et 10 à 50 fois plus de particules possibles sur ordinateur (inférence [R12]) ; budgets : ≤ 8 000 instances et ≤ 8 appels d'ambiance en « détaillés », ≤ 2 500 et ≤ 6 en « légers » | surcouches transparentes (brume, fumée) : plafonner à environ 1,5 écran de recouvrement | M | Fait | [R12] § 1.1, [R15] § 4.1, [R03] F8 |
+| PAR-2 | Système d'ambiance par circuit (deux systèmes par circuit d'abord : confettis et flashs, tracts et brume, fontaines et lucioles, feuilles et pigeons, embruns et goélands) | Identité de chaque circuit | voir PAR-1 | M | Fait | [R15] § 4.2 et § 7 |
+| PAR-3 | Célébration d'arrivée (feux d'artifice, canons à confettis) | Moment de fin de course | budget global ≤ 9 000 instances et ≤ 10 appels au pire moment (pluie + arrivée) | S–M | Fait | [R15] § 4.3 |
 | PAR-4 | Reste des systèmes globaux : pluie en volume attaché à la caméra, lignes de vitesse, flashs et drapeaux de foule, échappement, étincelles de dérapage étirées, scintillement des urnes ; atlas unique 512² | Ambiance complète | faible | M | À faire | [R15] § 4.3, [R12] § 7.4–7.5 |
 | ART-1 | Corrections globales qui touchent chaque image : ciel en shader (fin des étoiles baveuses et des bandes), texture de barrière, banderole d'arrivée lisible dans les deux sens (deux plans dos à dos), plafonds d'albédo (Versailles, Marseille) | Défauts 3, 4, 5 et 7 de la liste artistique | faible | M | À faire | [R15] § 2 et § 7 |
 | ART-2 | `spreadDecor` sans étirement (le château de Versailles fait 909 × 49 m), monuments à l'échelle réelle, silhouettes lointaines dédiées | Défaut 2 | chaque décor étiré doit être repositionné | M | À faire | [R15] § 2.2–2.3 |
@@ -896,41 +920,41 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | SEC-6 | Ne payer que les pilotes présents | Sécurité | P0 | S | Fait | [R01] moyen 9 |
 | SEC-7 | Délais du pool Postgres | Sécurité | P0 | S | Fait | [R02] S-1 |
 | SEC-8 | Borner l'écho de ping et le tampon d'envoi | Sécurité | P0 | S | À faire | [R01] élevé 3, [R02] R-7 |
-| SEC-9 | Tickets de course solo et plafond d'expérience | Sécurité | P0 | M | À faire | [R01] élevé 5, [R05] B6, [R09] BUG-12 |
+| SEC-9 | Tickets de course solo et plafond d'expérience | Sécurité | P0 | M | Fait pour le plafond d'expérience solo (3 000 par jour) ; À faire pour les tickets de course et `lastRaceAt` | [R01] élevé 5, [R05] B6, [R09] BUG-12 |
 | SEC-10 | `TRUST_PROXY` numérique, sémaphore `scrypt`, verrou administrateur | Sécurité | P0 | S | À faire | [R01] élevé 6 |
-| JEU-1 | IA coincée dans les chicanes, récupération | Gameplay | P0 | M | En cours | [R05] B1, amélioration 1 |
-| JEU-2 | Solo au pas fixe de 60 Hz | Gameplay | P0 | M | En cours | [R05] B2, amélioration 2 |
-| JEU-3 | Constantes `1/60` en dur | Gameplay | P0 | S | En cours | [R05] B3 |
-| JEU-4 | Murs indulgents et bas-côté | Gameplay | P0 | S–M | En cours | [R05] B4, amélioration 3 ; [R07] B-4 |
-| JEU-5 | Marche arrière en descente | Gameplay | P0 | S | En cours | [R07] B-1 |
+| JEU-1 | IA coincée dans les chicanes, récupération | Gameplay | P0 | M | Fait | [R05] B1, amélioration 1 |
+| JEU-2 | Solo au pas fixe de 60 Hz | Gameplay | P0 | M | Fait | [R05] B2, amélioration 2 |
+| JEU-3 | Constantes `1/60` en dur | Gameplay | P0 | S | Fait | [R05] B3 |
+| JEU-4 | Murs indulgents et bas-côté | Gameplay | P0 | S–M | Fait pour les murs ; À faire pour le bas-côté (le bord de route est meublé) | [R05] B4, amélioration 3 ; [R07] B-4 |
+| JEU-5 | Marche arrière en descente | Gameplay | P0 | S | Fait | [R07] B-1 |
 | SAL-1 | Tolérance de 4 pings manqués | Salles multijoueur | P0 | S | Fait | [R09] BUG-02 |
-| RND-3 | Fuite de ressources GPU entre courses | Rendu | P0 | S | En cours | [R03] F4, [R10] |
-| SEC-11 | Limites des workers, fin des courses inactives, plafond par compte | Sécurité | P1 | S | En cours pour l'inactivité en ligne ; À faire pour le reste | [R01] élevé 4, [R02] R-2 |
+| RND-3 | Fuite de ressources GPU entre courses | Rendu | P0 | S | Fait | [R03] F4, [R10] |
+| SEC-11 | Limites des workers, fin des courses inactives, plafond par compte | Sécurité | P1 | S | Fait pour l'inactivité en ligne (l'IA prend le volant après 10 s) ; À faire pour le reste | [R01] élevé 4, [R02] R-2 |
 | SEC-12 | Écriture atomique des statistiques et des pièces | Sécurité | P1 | M | À faire | [R01] moyen 8, [R02] S-7 et S-8 |
 | SEC-13 | Politibox dans une transaction | Sécurité | P1 | S | À faire | [R01] moyen 12 |
 | SEC-14 | Plafond de sockets par adresse | Sécurité | P1 | S | À faire | [R01] moyen 10, [R09] BUG-13 |
 | SEC-18 | Contrôle d'`Origin` à l'ouverture du WebSocket | Sécurité | P1 | S | À faire | [R14] |
-| JEU-6 | Délai d'inactivité en ligne | Gameplay | P1 | S | En cours | [R05], [R09] BUG-05 |
+| JEU-6 | Délai d'inactivité en ligne | Gameplay | P1 | S | Fait (l'IA prend le volant après 10 s sans commande ; un pilote absent à l'arrivée n'est pas payé) | [R05], [R09] BUG-05 |
 | SAL-2 | Salle de six nouveaux comptes | Salles multijoueur | P1 | S | Fait | [R09] BUG-03 |
 | SAL-3 | Bouton « Quitter » en course d'équipe | Salles multijoueur | P1 | S | À faire (D12) | [R09] BUG-04 |
 | SAL-4 | Compte à rebours après la première arrivée | Salles multijoueur | P1 | S–M | À faire (D12) | [R09] BUG-05 |
 | UI-1 | Clic des cabines d'essayage | Interface | P1 | S | Fait | [R08] B1 |
 | UI-2 | Panneau de pause en paysage | Interface | P1 | S | Fait | [R08] B2 |
 | UI-3 | Écran des circuits : Entrée et bouton visible | Interface | P1 | S | À faire | [R07] B-2 |
-| CHG-1 | Polices hors de la feuille de style et réduites | Chargement | P1 | S | En cours | [R04] actions 2 et 4 |
-| CHG-2 | Écran d'attente débloqué | Chargement | P1 | S | En cours | [R04] action 3 |
-| CHG-3 | `modulepreload` et casting en parallèle | Chargement | P1 | S | En cours | [R04] action 5 |
-| CHG-5 | Message de réveil du serveur | Chargement | P1 | S | En cours | [R04] action 8, [R02] |
-| CHG-7 | Service worker avec interrupteur d'arrêt | Chargement | P1 | M | En cours ; activation soumise à D5 | [R04] action 6, [R13] |
+| CHG-1 | Polices hors de la feuille de style et réduites | Chargement | P1 | S | Fait | [R04] actions 2 et 4 |
+| CHG-2 | Écran d'attente débloqué | Chargement | P1 | S | Fait | [R04] action 3 |
+| CHG-3 | `modulepreload` et casting en parallèle | Chargement | P1 | S | Fait | [R04] action 5 |
+| CHG-5 | Message de réveil du serveur | Chargement | P1 | S | Fait | [R04] action 8, [R02] |
+| CHG-7 | Service worker avec interrupteur d'arrêt | Chargement | P1 | M | Fait, activé par défaut (`POLITIKART_SW=off` au build pour le couper) ; à confirmer par D5 | [R04] action 6, [R13] |
 | CHG-8 | Coquille d'abord | Chargement | P1 | M–L | À faire | [R04] action 9, [R06] |
 | CHG-12 | Moins de programmes de shaders, compilation non bloquante | Chargement | P1 | M | À faire | [R04] actions 16–17, [R12] § 6.2 |
 | CHG-13 | Mesure en production et budget de taille | Chargement | P1 | S | À faire | [R13] |
-| RND-1 | Rubans de route découpés | Rendu | P1 | S | En cours | [R03] F1, [R15] § 5.2 |
-| RND-2 | Passe d'ombres allégée | Rendu | P1 | S–M | En cours (cadence) ; À faire (liste d'objets, boîte) | [R03] F2, [R12] § 3.3, [R15] |
-| RND-5 | Fusion des groupes statiques | Rendu | P1 | M | En cours | [R03] F3 et F6 |
+| RND-1 | Rubans de route découpés | Rendu | P1 | S | Fait | [R03] F1, [R15] § 5.2 |
+| RND-2 | Passe d'ombres allégée | Rendu | P1 | S–M | Fait (calage sur la grille de texels, boîte visée devant la caméra, petites pièces de kart sans ombre) ; écarté : une image sur deux (l'ombre du kart traînerait) | [R03] F2, [R12] § 3.3, [R15] |
+| RND-5 | Fusion des groupes statiques | Rendu | P1 | M | Fait | [R03] F3 et F6 |
 | RND-7 | Régulateur de qualité | Rendu | P1 | M | À faire | [R03] F5, [R12] § 6.1 |
 | RND-8 | Fusion par secteur et visibilité précalculée | Rendu | P1 | M | À faire | [R12] § 2.4 et 2.9, [R10] |
-| JEU-10 | Rééquilibrage des statistiques | Gameplay | P1 | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est En cours | [R05] amélioration 6 |
+| JEU-10 | Rééquilibrage des statistiques | Gameplay | P1 | M | À faire (D6) ; l'outil (curseurs de l'Atelier) est Fait | [R05] amélioration 6 |
 | JEU-11 | Dérapage adouci | Gameplay | P1 | S | À faire (D7) | [R07] idée 1 |
 | JEU-12 | Mini-turbo chargé à l'angle, troisième palier | Gameplay | P1 | S | À faire (D7) | [R05] B5, amélioration 4 |
 | JEU-13 | Redessin des virages | Gameplay | P1 | L | À faire (D7, D14) | [R05] amélioration 4, [R07] |
@@ -946,7 +970,7 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | UI-8 | Garde-fou d'erreur, retrait de `window.__kr.endRace` | Interface | P1 | S | À faire | [R06] |
 | ADM-1 | Refonte du tableau de bord | Administration | P1 | L | Fait | [R09] § 4 |
 | ADM-2 | Confirmations avant bannissement et fermeture | Administration | P1 | S | Fait | [R09] |
-| ADM-3 | Atelier : personnalisation et réglages globaux | Administration | P1 | L | En cours | [R09] § 5, fonctions 9, 11, 12, 17 |
+| ADM-3 | Atelier : personnalisation et réglages globaux | Administration | P1 | L | Fait | [R09] § 5, fonctions 9, 11, 12, 17 |
 | ADM-4 | Défauts d'ergonomie de l'administration | Administration | P1 | S–M | À faire (à vérifier après ADM-1 et ADM-3) | [R09] BUG-07, 08, 09, 11 |
 | SRV-1 | Minuteur du worker | Serveur | P1 | S | À faire | [R02] R-4, [R10] |
 | SRV-3 | Limites mémoire des workers | Serveur | P1 | S | À faire | [R02] R-2 |
@@ -955,7 +979,7 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | NET-0 | Mesures réseau de référence | Netcode | P1 | S | À faire | [R14] étape 0 |
 | NET-1 | Instantanés binaires en delta | Netcode | P1 | M–L | À faire | [R02] R-5, [R14] étape 1, [R05] |
 | HEB-1 | Client statique sur Cloudflare | Hébergement | P1 | M | À faire (D2) | [R13], [R14] |
-| PAR-1 | Système de particules sans état | Particules | P1 | M | En cours | [R12] § 1.1, [R15] § 4.1, [R03] F8 |
+| PAR-1 | Système de particules sans état | Particules | P1 | M | Fait | [R12] § 1.1, [R15] § 4.1, [R03] F8 |
 | ART-1 | Corrections visuelles globales | Cartes et art | P1 | M | À faire | [R15] § 2 et § 7 |
 | ART-2 | Décors non étirés, monuments à l'échelle | Cartes et art | P1 | M | À faire | [R15] § 2.2–2.3 |
 | ART-3 | Shader d'eau et rivage de Marseille | Cartes et art | P1 | M–L | À faire | [R15] § 3.2, 3.5 |
@@ -973,13 +997,13 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | SAL-5 | Reconnexion et reprise de course | Salles multijoueur | P2 | L | À faire (D12) | [R09] BUG-06, [R14] étape 5 |
 | SAL-6 | Envoi en direct des changements de l'Atelier | Salles multijoueur | P2 | S–M | À faire (D12) | [R09] BUG-10 |
 | UI-4 | Finitions des résultats, de la caméra et des compteurs | Interface | P2 | S–M | À faire | [R07] B-3, B-5 à B-11 ; [R08] B7–B11 |
-| CHG-4 | Panneau d'administration hors du bundle joueur | Chargement | P2 | S | En cours | [R04] action 7 |
-| CHG-6 | Moteur découpé par circuit | Chargement | P2 | M | En cours | [R04] action 10 |
+| CHG-4 | Panneau d'administration hors du bundle joueur | Chargement | P2 | S | Fait | [R04] action 7 |
+| CHG-6 | Moteur découpé par circuit | Chargement | P2 | M | Fait | [R04] action 10 |
 | CHG-9 | Construction du circuit dans un Worker | Chargement | P2 | M–L | À faire | [R04] action 12, [R13] |
 | CHG-10 | Cache de la géométrie construite | Chargement | P2 | M, après CHG-9 | À faire | [R04] action 13 |
 | CHG-11 | Cache d'images, pré-construction, « Course rapide » | Chargement | P2 | M | À faire | [R04] actions 11 et 14, [R13] |
-| RND-4 | Pièces et urnes proches seulement | Rendu | P2 | S | En cours | [R03] F10 |
-| RND-6 | Libération de la texture d'ombre du menu | Rendu | P2 | S | En cours | [R03] F12, [R10] |
+| RND-4 | Pièces et urnes proches seulement | Rendu | P2 | S | Fait | [R03] F10 |
+| RND-6 | Libération de la texture d'ombre du menu | Rendu | P2 | S | Fait | [R03] F12, [R10] |
 | RND-9 | Transformations statiques figées | Rendu | P2 | S | À faire | [R10], [R12] § 6.6 |
 | RND-10 | Traînées instanciées | Rendu | P2 | M | À faire | [R03] F7 |
 | RND-11 | Balancement des arbres dans le shader | Rendu | P2 | S–M | À faire | [R03] F9 |
@@ -988,7 +1012,7 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | RND-15 | Atlas d'enseignes et teintes par sommets | Rendu | P2 | M | À faire | [R15] § 5.2, [R12] § 5 |
 | RND-16 | Suppression de la géométrie jamais vue | Rendu | P2 | S–M | À faire | [R15] § 5.2 |
 | RND-17 | Hygiène d'allocation par image | Rendu | P2 | S–M | À faire | [R10], [R12] § 6.4 |
-| RND-18 | Effets CPU passés sur GPU | Rendu | P2 | M | En cours (chantier particules) | [R03] F8 |
+| RND-18 | Effets CPU passés sur GPU | Rendu | P2 | M | À faire (les effets liés aux karts restent sur CPU ; seuls l'ambiance, la pluie et la célébration sont sur GPU) | [R03] F8 |
 | JEU-16 | Aspiration | Gameplay | P2 | S | À faire (D9) | [R05] amélioration 5 |
 | JEU-17 | Départ canon | Gameplay | P2 | S | À faire (D9) | [R05] amélioration 8 |
 | JEU-18 | Niveaux de difficulté, élastique en mètres | Gameplay | P2 | M | À faire (D9) | [R05] amélioration 9 |
@@ -1012,8 +1036,8 @@ Priorité : P0 = le jeu tombe, triche possible ou course cassée ; P1 = ressenti
 | NET-3 | Lissage des karts distants | Netcode | P2 | M | À faire | [R14] étape 3, [R05] |
 | HEB-2 | Pings aux heures de jeu | Hébergement | P2 | S | À faire (D4) | [R02], [R13], [R14] |
 | HEB-3 | Migration du serveur | Hébergement | P2 | L | À faire (D3, D15) | [R02], [R14] |
-| PAR-2 | Ambiance par circuit | Particules | P2 | M | En cours | [R15] § 4.2 et § 7 |
-| PAR-3 | Célébration d'arrivée | Particules | P2 | S–M | En cours | [R15] § 4.3 |
+| PAR-2 | Ambiance par circuit | Particules | P2 | M | Fait | [R15] § 4.2 et § 7 |
+| PAR-3 | Célébration d'arrivée | Particules | P2 | S–M | Fait | [R15] § 4.3 |
 | ART-4 | Vue d'axe et traversée par circuit | Cartes et art | P2 | L | À faire (D14) | [R15] § 2.2, § 3 |
 | ART-5 | Murs de rue | Cartes et art | P2 | L | À faire | [R15] § 3 |
 | ART-6 | Sol à plusieurs matières, brouillard de hauteur, horizon | Cartes et art | P2 | M | À faire | [R15] § 2.4, 2.6 |
