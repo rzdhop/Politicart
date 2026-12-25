@@ -22,6 +22,7 @@ import { ITEMS, powerCooldown, rollItem } from './data.js';
 import { hintFor, say, tell } from './events.js';
 import { endStun, impact, spawnHazard, stunKart } from './items.js';
 import { line, plural } from './lines.js';
+import { discard } from './geo.js';
 import { CFG, G } from './state.js';
 import { foeAhead, isFoe } from './teams.js';
 import { spawnVfx } from './vfx.js';
@@ -119,7 +120,7 @@ export function applyPower(k, id) {
     const inSwath = (x, z, side) => { const dx = x - k.pos.x, dz = z - k.pos.z; const ahead = dx * fx + dz * fz; return ahead > -2 && ahead < FAUCHAGE_RANGE && Math.abs(dx * fz - dz * fx) < side; };
     let mown = 0;
     spawnVfx('swath', { kart: k, dir: k.heading, r: FAUCHAGE_RANGE });
-    for (let i = G.hazards.length - 1; i >= 0; i--) { const h = G.hazards[i]; if (inSwath(h.x, h.z, G.hw + 1)) { spawnVfx('impact', { x: h.x, y: h.y || 0, z: h.z, color: 0x5f9a48 }); G.scene.remove(h.mesh); G.hazards.splice(i, 1); mown++; } }
+    for (let i = G.hazards.length - 1; i >= 0; i--) { const h = G.hazards[i]; if (inSwath(h.x, h.z, G.hw + 1)) { spawnVfx('impact', { x: h.x, y: h.y || 0, z: h.z, color: 0x5f9a48 }); discard(h.mesh); G.hazards.splice(i, 1); mown++; } }
     const hit = []; for (const o of foesOf(k)) if (inSwath(o.pos.x, o.pos.z, 12) && stunKart(o, 1.0, k)) hit.push(o);
     sfxFor(k, 'mow');
     if (!mown && !hit.length) { consolation(k, line('power.fauchage.none')); return; }

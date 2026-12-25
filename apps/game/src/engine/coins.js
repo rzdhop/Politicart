@@ -10,8 +10,8 @@
 // was taken; the "Pluie de pièces" event (raceevents.js) brings them all
 // back at once.
 //
-// One instanced mesh draws every coin (one draw); syncCoins() turns them
-// each drawn frame, the simulation only flips `active`.
+// One instanced mesh draws the coins (one draw); syncCoins() turns the ones
+// in view each drawn frame, the simulation only flips `active`.
 import * as THREE from 'three';
 
 import { sfxFor } from './audio.js';
@@ -106,14 +106,27 @@ export function dropCoins(k) { k.coins = Math.max(0, (k.coins || 0) - COINS_LOST
 export function respawnCoins() { if (G.coins) for (const c of G.coins) { c.active = true; c.timer = 0; } }
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3();
+/** A coin's reach round its spot, for `seen`: its radius, its bob, a little room. */
+const COIN_REACH = 1.2;
 let clock = 0;
-/** Pose every coin for this frame: active ones turn and bob, taken ones are scaled away. */
-export function syncCoins(dt) {
-  const mesh = G.coinMesh; if (!mesh || !G.coins) return;
+/**
+ * Pose every coin for this frame: active ones turn and bob, taken ones are
+ * scaled away. Given `seen(x, y, z, r)` (race.js: whether a ball can show in
+ * the frame about to be drawn), only the coins that can show are written, to
+ * the first instances in their order, and only those are drawn: the lap's
+ * other coins cost neither a matrix nor a vertex. Without it (the build, the
+ * tests) instance i is coin i.
+ */
+export function syncCoins(dt, seen = null) {
+  const mesh = G.coinMesh, coins = G.coins; if (!mesh || !coins) return;
   clock += dt;
-  G.coins.forEach((c, i) => {
+  let n = 0;
+  for (let i = 0; i < coins.length; i++) {
+    const c = coins[i];
+    if (seen && !(c.active && seen(c.x, c.y, c.z, COIN_REACH))) continue;
     P.set(c.x, c.y + Math.sin(clock * 3 + i * 0.6) * 0.12, c.z); E.set(0, clock * 3.2 + i * 0.4, 0); Q.setFromEuler(E); S.setScalar(c.active ? 1 : 0);
-    M.compose(P, Q, S); mesh.setMatrixAt(i, M);
-  });
-  mesh.instanceMatrix.needsUpdate = true;
+    M.compose(P, Q, S); mesh.setMatrixAt(n++, M);
+  }
+  mesh.count = n;
+  if (n) { mesh.instanceMatrix.updateRange.count = n * 16; mesh.instanceMatrix.needsUpdate = true; }
 }

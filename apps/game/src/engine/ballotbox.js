@@ -4,7 +4,10 @@
 //
 // Every box of a circuit is drawn by four instanced meshes (the frame, the
 // glass, the envelope and a glow disc on the road), so 36 to 60 boxes cost
-// four draws, on "légers" as on "détaillés". Each box keeps its own
+// four draws, on "légers" as on "détaillés"; only the boxes in view are
+// written and drawn (syncBallotBoxes). None casts a shadow: the frame's rails
+// are about a texel of the sun's map wide, and the frames were 16,000
+// triangles in the shadow pass every frame, wherever they stood. Each box keeps its own
 // `mesh`, a plain Object3D proxy never added to the scene: the simulation
 // and the effects move, hide and scale it as they did the old mesh (items.js
 // pickupItems, vfx.js deriveBoxes, netrace.js), and syncBallotBoxes() copies
@@ -111,7 +114,7 @@ export function buildBallotBoxes(scene, spots) {
   const batch = {};
   for (const name of PARTS) {
     const m = new THREE.InstancedMesh(geo[name], mats[name], n); m.name = 'road:urne:' + name; m.frustumCulled = false;
-    m.castShadow = name === 'frame'; m.renderOrder = name === 'glass' ? 2 : name === 'glow' ? 1 : 0;
+    m.renderOrder = name === 'glass' ? 2 : name === 'glow' ? 1 : 0;
     m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.count = spots.length; batch[name] = m; scene.add(m);
   }
   G.itemBoxes = spots.map((p, i) => {
@@ -124,24 +127,35 @@ export function buildBallotBoxes(scene, spots) {
 }
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler(), S = new THREE.Vector3(), P = new THREE.Vector3(), SPIN = new THREE.Matrix4();
+/** A box's reach round its proxy at scale 1, for `seen`: the frame's corners, the bob, and the glow on the road under it. */
+const BOX_REACH = 3;
 let clock = 0;
 /**
  * Copy every box's proxy into the instances for this frame: its position
  * plus a bob, its turn, its scale (0 while taken). The envelope turns the
- * other way inside, and the glow on the road breathes. No-op without boxes.
+ * other way inside, and the glow on the road breathes. Given
+ * `seen(x, y, z, r)` (race.js: whether a ball can show in the frame about to
+ * be drawn), only the boxes that can show are written, to the first
+ * instances in their order (so the glass blends in the same order), and only
+ * those are drawn. Without it (the build, the tests) instance i is box i.
+ * No-op without boxes.
  */
-export function syncBallotBoxes(dt) {
-  const b = G.boxBatch; if (!b || !G.itemBoxes) return;
+export function syncBallotBoxes(dt, seen = null) {
+  const b = G.boxBatch, boxes = G.itemBoxes; if (!b || !boxes) return;
   clock += dt;
-  G.itemBoxes.forEach((box, i) => {
-    const m = box.mesh, sc = m.visible ? m.scale.x : 0, bob = Math.sin(clock * 2.2 + (box.phase || 0)) * BOB;
+  let n = 0;
+  for (let i = 0; i < boxes.length; i++) {
+    const box = boxes[i], m = box.mesh, sc = m.visible ? m.scale.x : 0;
+    if (seen && !(sc > 0 && seen(m.position.x, m.position.y, m.position.z, BOX_REACH * Math.max(1, sc)))) continue;
+    const bob = Math.sin(clock * 2.2 + (box.phase || 0)) * BOB;
     P.set(m.position.x, m.position.y + bob, m.position.z); E.set(0, m.rotation.y, 0); Q.setFromEuler(E); S.setScalar(sc);
-    M.compose(P, Q, S); b.frame.setMatrixAt(i, M); b.glass.setMatrixAt(i, M);
-    SPIN.makeRotationY(-clock * 2.6 - m.rotation.y * 2); M.multiply(SPIN); b.envelope.setMatrixAt(i, M);
+    M.compose(P, Q, S); b.frame.setMatrixAt(n, M); b.glass.setMatrixAt(n, M);
+    SPIN.makeRotationY(-clock * 2.6 - m.rotation.y * 2); M.multiply(SPIN); b.envelope.setMatrixAt(n, M);
     P.set(m.position.x, (box.y ?? m.position.y - BOX_Y) + 0.06, m.position.z); Q.identity(); S.setScalar(sc * (0.85 + 0.15 * Math.sin(clock * 3 + i)));
-    M.compose(P, Q, S); b.glow.setMatrixAt(i, M);
-  });
-  for (const name of PARTS) b[name].instanceMatrix.needsUpdate = true;
+    M.compose(P, Q, S); b.glow.setMatrixAt(n, M);
+    n++;
+  }
+  for (const name of PARTS) { const mesh = b[name]; mesh.count = n; if (n) { mesh.instanceMatrix.updateRange.count = n * 16; mesh.instanceMatrix.needsUpdate = true; } }
 }
 
 /** The fake urne's materials, shared by every fake box of every race (a handful at most are ever on the road). */

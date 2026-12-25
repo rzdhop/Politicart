@@ -32,6 +32,7 @@ import { updateKartVisual } from './physics.js';
 import { blend, errorOffset, estimateDelay, lastSeq, predictTick, reconcile, recordTick, resetPrediction } from './predict.js';
 import { EVENTS } from './raceevents.js';
 import { animateCrowd, joinField, placeCrossing, startField, viewStep } from './race.js';
+import { discard } from './geo.js';
 import { G, STEP, takeSteps } from './state.js';
 import { receiveVfx, replayVfx } from './vfx.js';
 
@@ -79,8 +80,8 @@ export function pressPower() { presses.power++; }
 
 function clearEntities() {
   // the static obstacles stay: they are part of the circuit the results screen keeps on show
-  for (const m of hazards.values()) G.scene?.remove(m);
-  for (const m of projectiles.values()) G.scene?.remove(m);
+  for (const m of hazards.values()) discard(m);
+  for (const m of projectiles.values()) discard(m);
   hazards = new Map(); projectiles = new Map(); statics = new Map();
 }
 
@@ -198,7 +199,7 @@ function syncEntities(map, list, build, place) {
     if (!mesh) { mesh = build(e.ty); map.set(e.id, mesh); G.scene.add(mesh); }
     place(mesh, e);
   }
-  for (const [id, mesh] of map) if (!seen.has(id)) { G.scene.remove(mesh); map.delete(id); }
+  for (const [id, mesh] of map) if (!seen.has(id)) { discard(mesh); map.delete(id); }
 }
 
 /** The controls of this frame, as plain booleans: every tick predicted from it uses them. */
@@ -281,7 +282,7 @@ export function netStep(dt) {
     syncEntities(hazards, b.h, ty => { const h = buildHazard(ty); return h.g; }, (g, e) => g.position.set(e.x, e.y ?? 0, e.z));
     if (b.hs) {                                        // a static obstacle the server mowed is gone here too
       const kept = new Set(b.hs);
-      for (const [id, mesh] of statics) if (!kept.has(id)) { G.scene.remove(mesh); statics.delete(id); }
+      for (const [id, mesh] of statics) if (!kept.has(id)) { discard(mesh); statics.delete(id); }
       if (G.hazards.length) G.hazards = G.hazards.filter(h => statics.has(h.id));
     }
     const pa = new Map(a.p.map(p => [p.id, p]));

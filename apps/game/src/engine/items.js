@@ -29,6 +29,7 @@ import { line, plural } from './lines.js';
 import { updateProgress } from './physics.js';
 import { barricade, buildProjectileMesh, lacrymo, poseProjectile } from './itemmeshes.js';
 import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
+import { discard } from './geo.js';
 import { G, nextEntityId, roadYAt, STEP } from './state.js';
 import { foeAhead, isFoe, leadingFoe } from './teams.js';
 import { clamp, lerp, rand, wrapAngle } from './util.js';
@@ -286,7 +287,7 @@ export function updateProjectiles(dt) {
       if (p.type === 'factcheck') { k.invincible = 0; k.shield = 0; k.phantom = 0; stunKart(k, 1.2, p.owner); say(k, line('item.factcheck.hit')); hit = true; break; }
       stunKart(k, p.type === 'motion' ? 2.6 : p.type === 'bravm' ? 1.7 : 1.5, p.owner); say(k, line('item.' + p.type + '.hit')); hit = true; break; } }
     if (!hit && p.life <= 0) spawnVfx('puff', { x: p.x, y: p.y + p.gy, z: p.z, color: 0xcfcfcf });   // spent: it fizzles out
-    if (hit || p.life <= 0) { G.scene.remove(p.mesh); G.projectiles.splice(i, 1); }
+    if (hit || p.life <= 0) { discard(p.mesh); G.projectiles.splice(i, 1); }
   }
   for (let i = G.hazards.length - 1; i >= 0; i--) {
     const h = G.hazards[i]; h.life -= dt; let hit = false;
@@ -299,6 +300,6 @@ export function updateProjectiles(dt) {
       else if (h.type === 'obstacle') slideAlong(k, h, dt);
       else if (h.type === 'rondpoint') { const dx = k.pos.x - h.x, dz = k.pos.z - h.z, dd = Math.hypot(dx, dz) || 1; k.pos.x = h.x + dx / dd * h.r; k.pos.z = h.z + dz / dd * h.r; if (k.speed > 10) { k.speed *= 0.4; hazardHit(h, k); if (stunKart(k, h.stun, h.by)) say(k, line('hazard.rondpoint.hit')); k.hazardGrace = 0.8; } }
       else { hazardHit(h, k); if (stunKart(k, h.stun, h.by)) say(k, line('hazard.' + h.type + '.hit')); hit = true; break; } } }     // fakebox or barricade
-    if (hit || h.life <= 0) { G.scene.remove(h.mesh); G.hazards.splice(i, 1); }
+    if (hit || h.life <= 0) { discard(h.mesh); G.hazards.splice(i, 1); }
   }
 }

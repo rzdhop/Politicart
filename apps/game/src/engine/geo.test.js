@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 
-import { bakeVertexColours, capsule, capsuleTriangles, countMeshes, countTriangles, finishOf, geometryTriangles, mergeByMaterial, mergeInWorld } from './geo.js';
+import { FINE_CAST, bakeVertexColours, capsule, castFromLarge, capsuleTriangles, countMeshes, countTriangles, finishOf, geometryTriangles, mergeByMaterial, mergeInWorld } from './geo.js';
 
 describe('capsule', () => {
   it.each([[4, 8, 1], [12, 32, 1], [1, 3, 1], [6, 16, 3], [12, 24, 2]])('has three\'s triangle count, 2 * radial * (2 * cap + height), for cap %i radial %i height %i', (cap, radial, hs) => {
@@ -244,5 +244,18 @@ describe('mergeInWorld', () => {
     expect(merged.material).toBe(m);
     expect(corners(merged)).toEqual(before);
     expect(countTriangles(merged)).toBe(24);
+  });
+});
+
+describe('castFromLarge', () => {
+  it('stops the parts under two texels of the shadow map from casting, at the scale they are drawn at, and leaves the rest', () => {
+    const m = new THREE.MeshBasicMaterial(), root = new THREE.Group(), half = new THREE.Group();
+    const part = (r, parent, cast = true) => { const o = new THREE.Mesh(new THREE.SphereGeometry(r, 6, 4), m); o.castShadow = cast; parent.add(o); return o; };
+    half.scale.setScalar(0.5); root.add(half);
+    const big = part(0.5, root), bolt = part(0.1, root), dark = part(0.1, root, false), shrunk = part(0.4, half), kept = part(0.5, half);
+    expect(castFromLarge(root)).toBe(2);
+    expect([big, bolt, dark, shrunk, kept].map(o => o.castShadow)).toEqual([true, false, false, false, true]);
+    expect(0.5 * 0.5).toBeGreaterThan(FINE_CAST);
+    expect(castFromLarge(root)).toBe(0);
   });
 });

@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { CLIMATE_IDS, CLIMATES, applyClimate, headlightCone, pickClimate, sunOffset } from './climate.js';
+import { CLIMATE_IDS, CLIMATES, SHADOW_HALF, SHADOW_MAP, aimSun, applyClimate, headlightCone, pickClimate, sunOffset } from './climate.js';
 import { TRACKS } from './data.js';
 import { chooseLayout } from './layout.js';
 import { resetMachine } from './machine.js';
@@ -64,7 +64,8 @@ describe('applyClimate, headless', () => {
     let lights = 0; scene.traverse(o => { if (o.isLight) lights++; expect(o.isPointLight).toBeFalsy(); expect(o.isSpotLight).toBeFalsy(); });
     expect(lights).toBe(3);
     expect(sun.isDirectionalLight).toBe(true); expect(G.sun).toBe(sun);
-    expect(sun.shadow.mapSize.x).toBe(2048); expect(sun.shadow.camera.left).toBe(-110);
+    expect(sun.shadow.mapSize.x).toBe(SHADOW_MAP); expect(sun.shadow.camera.left).toBe(-SHADOW_HALF);
+    expect(2 * SHADOW_HALF / SHADOW_MAP).toBeCloseTo(220 / 2048, 2);   // the texel the box had at 110 m on 2,048
     expect(G.climate.id).toBe(id);
   });
 
@@ -80,6 +81,25 @@ describe('applyClimate, headless', () => {
     expect(named(scene, 'sky')).toHaveLength(1);
     expect(named(scene, 'disc')).toHaveLength(c.disc ? 1 : 0);
     expect(named(scene, 'cloud')).toHaveLength(c.clouds.count);
+  });
+
+  it('aims the sun on its shadow map\'s texel grid: same direction, less than a texel from the point asked, whole texels between two aims', () => {
+    for (const id of CLIMATE_IDS) {
+      applyClimate(fresh([[10, 6.4, 0]]), {}, id);
+      const sun = G.sun, off = G.sunOffset, texel = 2 * SHADOW_HALF / SHADOW_MAP, at = [];
+      // the axes three gives the shadow camera: it sits at the light and looks at the target, y up
+      const cam = new THREE.Object3D(), x = new THREE.Vector3(), y = new THREE.Vector3(), z = new THREE.Vector3();
+      for (const p of [[0, 0, 0], [12.3456, 4.2, -77.01], [12.3956, 4.2, -77.01], [512.7, 31.9, 1204.33], [-0.049, 0, 0.049]]) {
+        aimSun(sun, off, p[0], p[1], p[2]);
+        const t = sun.target.position;
+        expect(sun.position.clone().sub(t).distanceTo(new THREE.Vector3(off.x, off.y, off.z))).toBeLessThan(1e-6);
+        expect(t.distanceTo(new THREE.Vector3(...p))).toBeLessThan(texel);
+        cam.position.copy(sun.position); cam.lookAt(t); cam.updateMatrixWorld(); cam.matrixWorld.extractBasis(x, y, z);
+        for (const axis of [x, y]) { const u = t.dot(axis) / texel; expect(Math.abs(u - Math.round(u))).toBeLessThan(1e-3); }
+        at.push(t.clone());
+      }
+      expect(at[2].distanceTo(at[1])).toBeLessThan(texel * 1.5);   // 5 cm on: the same texel or the next one
+    }
   });
 
   it('folds each cloud into one mesh that drifts east and wraps', () => {

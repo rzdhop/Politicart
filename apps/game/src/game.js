@@ -32,7 +32,7 @@ import { getState, onTransition } from './engine/machine.js';
 import { renderLootbox } from './engine/boxgate.js';
 import { cullDecor, endRace, isNetRace, loadRace, netStep, prebuildFrame, prebuildStatus, primeCountdown, raceBudget, raceLoaded, renderRace, setStreaming, stepRace, streamFrame, streamStatus } from './engine/racegate.js';
 import { settleUpdates, startUpdates } from './update.js';
-import { drawsStage, launching, renderPreview, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
+import { drawsStage, launching, renderPreview, restStage, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
 import { G } from './engine/state.js';
@@ -197,6 +197,8 @@ onTransition((to, from) => {
   // the layout's name shows under the countdown and while paused, never during the race itself
   hud.layout?.setVisible(to === 'countdown' || to === 'paused');
   if (to === 'countdown' && from !== 'paused') { banners.clear(); if (hud.toast) hud.toast.hide(); setHint(HINT); }   // a new race starts with a clean ribbon and the opening hint
+  // a race is on screen: the select stage gives back its shadow map and its portrait target until a menu draws it again
+  if (to === 'countdown' && from !== 'paused') restStage();
 });
 
 // ---------- Screens: mount ----------
