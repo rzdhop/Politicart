@@ -240,11 +240,24 @@ export function stepRace(dt) {
 export function viewStep(dt) {
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
   updateCamera(dt);
-  syncBallotBoxes(dt); syncCoins(dt);
+  frameFrustum();
+  syncBallotBoxes(dt, inFrame); syncCoins(dt, inFrame);
   updateWrongWay();
   const payload = framePayload(G, CFG);
   drawMinimap(payload.kartPositions);
   return payload;
+}
+
+const FRUSTUM = new THREE.Frustum(), VIEW = new THREE.Matrix4(), BALL = new THREE.Sphere();
+/** Take the race camera's frustum as updateCamera just left it: the one the frame about to be drawn is seen through. */
+function frameFrustum() {
+  camera.updateMatrixWorld();
+  FRUSTUM.setFromProjectionMatrix(VIEW.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+}
+/** Whether a ball of radius r at (x, y, z) can show in that frame: what the urnes and the coins ask before posing a copy (ballotbox.js, coins.js). */
+function inFrame(x, y, z, r) {
+  BALL.center.set(x, y, z); BALL.radius = r;
+  return FRUSTUM.intersectsSphere(BALL);
 }
 
 /** Put a crossing's vehicle where its clock `c.t` says it is. */
