@@ -20,7 +20,7 @@ import * as THREE from 'three';
 import { box, cone, cyl, mat, sph } from '../primitives.js';
 import { G, getPoly } from '../state.js';
 import { pick, rand } from '../util.js';
-import { PAVEMENT, yAt } from './context.js';
+import { PAVEMENT, atSea, yAt } from './context.js';
 import { batch, perBuild } from './life.js';
 import { treeAt } from './trees.js';
 
@@ -166,6 +166,7 @@ export function* dressRoadside(world, track, layout) {
     for (let i = L.at || 0, k = 0; i < N; i += L.every, k++) for (const sg of L.one ? [k % 2 ? 1 : -1] : [1, -1]) for (let c = 0; c < (L.n || 1); c++) {
       const s = G.samples[i], lat = (s.hw + rand(lo, hi)) * sg, along = lo === hi ? 0 : rand(-L.every, L.every);
       const x = s.x + s.sx * lat + s.tx * along, z = s.z + s.sz * lat + s.tz * along;
+      if (atSea(x, z)) continue;   // a coast's slope and its water are dressed by the circuit's own builder
       if (!(onPavement ? grid.clear(x, z, L.r) : grid.free(x, z, L.r))) continue;
       const name = Array.isArray(L.prop) ? pick(L.prop) : L.prop, y = onPavement ? s.y + lat * s.bank + 0.35 : yAt(x, z);
       const towards = Math.atan2(-s.sx * sg, -s.sz * sg), tangent = Math.atan2(-s.tz, s.tx);
