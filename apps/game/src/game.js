@@ -81,6 +81,8 @@ function updateHUD(p) {
   if (p.powerReady !== lastPowerReady || p.god !== lastGod) { lastPowerReady = p.powerReady; lastGod = p.god; h.power.setReady(p.powerReady); h.power.setKeyHint(p.god ? 'F · MODE DIEU' : p.powerReady ? 'F · PRÊT !' : 'F · recharge'); }
   h.power.setName(p.powerName);
   h.center.setText(p.announce);
+  // an event's title is a phrase, not a countdown digit: it is set smaller (game.css #h-center.title), clear of the kart and the toast
+  document.getElementById('h-center')?.classList.toggle('title', p.announce.length > 9);
   // the layout the seed drew (DEC-049): its own readout under the countdown (shown at the countdown and in the pause, see onTransition below)
   if (p.layoutName !== lastLayoutShown) { lastLayoutShown = p.layoutName; h.layout?.setName(p.layoutName); }
   h.wrong.setVisible(p.wrongWay);

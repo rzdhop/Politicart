@@ -79,7 +79,7 @@ export function grandstand(scene, idx, sideSign) {
   // the spectators, instanced, in the stand's frame turned into the world's
   for (let t = 0; t < 4; t++) { g.add(box(26, 1.2, 2.4, 0x6a6f7a, 0, 0.6 + t * 1.3, 2 + t * 2.4)); for (let x = -11; x <= 11; x += hi ? 1.6 : 2.2) { const lx = x + rand(-0.3, 0.3), lz = 2.2 + t * 2.4; crowd(scene, gx + lx * c + lz * sn, gz - lx * sn + lz * c, { world: true, y: s.y + 1.2 + t * 1.3, rotY: rot + Math.PI, scale: 0.85, kind: Math.random() < 0.2 ? 'flag' : crowdKind(), amp: 0.2 }); } }
   g.add(box(28, 0.4, 11, 0x1f3a93, 0, 7.5, 6)); [-13, 13].forEach(x => { g.add(cyl(0.2, 0.2, 7.5, 0x555555, x, 3.75, 1)); g.add(cyl(0.2, 0.2, 7.5, 0x555555, x, 3.75, 11)); });
-  const ban = textPlane(26, 2.2, 'TRIBUNE OFFICIELLE', '#1f3a93', '#f6f1e4', 64); ban.position.set(0, 6.3, 0.9); g.add(ban);
+  const ban = textPlane(26, 2.2, 'TRIBUNE OFFICIELLE', '#1f3a93', '#f6f1e4', 64); ban.position.set(0, 6.3, 0.9); ban.rotation.y = Math.PI; g.add(ban);   // the stand's own z runs away from the road: the banner is turned to be read from it
   g.position.set(gx, s.y, gz); g.rotation.y = rot; g.name = 'grandstand'; scene.add(still(g));
 }
 export function adBoard(scene, idx, sideSign, text, bg, fg, img) {

@@ -380,14 +380,23 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
    The toast is a full-width line at 20 % of the height, which on a phone is where the lap line, the objectives and
    the minimap already are. Held sideways it takes the free column between the left HUD and the minimap, under the
    pause buttons; held upright it sits under the objectives. Smaller type, balanced over two lines at most. */
+/* Everywhere: the toast keeps to the column between the left HUD (place, lap line, objectives) and the minimap, in type
+   that holds a two-line message above the centre announce; an event's title is smaller than the countdown's digits. */
+#hud #h-toast{left:max(26%,320px);right:max(19%,190px);top:17%;font-size:clamp(18px,2.5vw,32px);line-height:1.15;text-wrap:balance;}
+#hud #h-center.title{font-size:clamp(26px,5.2vw,64px);top:36%;}
 @media (max-height:520px) and (orientation:landscape){
   #hud #h-toast{left:38%;right:22%;top:calc(58px + env(safe-area-inset-top,0px));font-size:18px;line-height:1.15;text-wrap:balance;}
 }
 @media (max-width:560px) and (orientation:portrait){
   #hud #h-toast{left:12px;right:12px;top:calc(252px + env(safe-area-inset-top,0px));font-size:20px;line-height:1.15;text-wrap:balance;}
+  #hud #h-center.title{top:calc(316px + env(safe-area-inset-top,0px));}
 }
 
 /* The dashboard's own fields (amounts, reasons, searches, selects), dressed like the Workshop's instead of the browser's. */
 #s-dashboard input[type=number],#s-dashboard input[type=text],#s-dashboard input[type=search],#s-dashboard select{font:inherit;font-size:14px;color:var(--fg);background:rgba(255,255,255,.08);border:1px solid var(--line);border-radius:7px;padding:6px 8px;min-height:34px;}
 #s-dashboard select option{color:#111;}
 #s-dashboard label{display:inline-flex;align-items:center;gap:6px;}
+
+/* The race timer: the system's monospace draws a dotted or slashed zero, which at 15 px over a bright sky read as an 8
+   (« 8:41.88 » for 0:41.88). The body face with tabular figures keeps the digits steady and a plain zero. */
+#hud .timer{font-family:var(--font-body);font-variant-numeric:tabular-nums;font-weight:800;font-size:16px;color:#fff;text-shadow:0 1px 0 #000,0 0 6px rgba(0,0,0,.55);}

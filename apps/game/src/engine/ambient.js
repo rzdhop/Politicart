@@ -40,9 +40,9 @@ export const AMBIENT_BUDGET = Object.freeze({ high: Object.freeze({ instances: 8
 /** Instances per system, [détaillés, légers]; 0 is not built. Versailles shows petals by day and fireflies once the lamps are lit, never both. */
 export const AMBIENT = Object.freeze({
   elysee: { confetti: [1500, 450], crowds: [1000, 250], flashes: [220, 80] },
-  bourbon: { papers: [1200, 300], mist: [240, 0], flashes: [120, 50] },
+  bourbon: { papers: [800, 300], mist: [240, 0], flashes: [120, 50] },
   versailles: { fountain: [3000, 800], petals: [800, 200], fireflies: [600, 200] },
-  montmartre: { leaves: [1500, 400], pigeons: [200, 80], steam: [250, 60] },
+  montmartre: { leaves: [1000, 400], pigeons: [200, 80], steam: [250, 60] },
   marseille: { spray: [1200, 300], gulls: [150, 50], dust: [1000, 300] },
 });
 /** The global systems' instances, [détaillés, légers]: the rain, and the finish line's cannons and fireworks. */

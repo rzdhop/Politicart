@@ -94,6 +94,46 @@ Ces chiffres viennent des agents d'implémentation, mesurés sur leur branche av
 
 Ce qui n'a pas été fait dans ces chantiers, et reste au backlog : le bas-côté roulable (le bord de route est meublé), la mise à jour des ombres une image sur deux (écartée : l'ombre du kart traînerait d'un demi-mètre), le portage sur GPU des effets liés aux karts, la mention du multiplicateur actif sur l'écran de résultats, les tickets de course solo. Conséquence à connaître : l'objectif « 2 super mini-turbos » est devenu inatteignable, puisqu'on ne peut plus charger un mini-turbo en frottant un mur ; il le restera jusqu'à la décision D7.
 
+### 1.5 Retour des sept testeurs après fusion
+
+Sept agents ont joué au build fusionné dans un vrai navigateur, sur un serveur local partagé : un par circuit (sur les deux niveaux de détail), un sur téléphone émulé (portrait et paysage, tactile), un sur les menus, l'Atelier, le tableau de bord et la fin de course. Même limite que partout : rendu logiciel, donc le jeu tournait à 0,2–0,5 fois la vitesse réelle, aucun testeur n'a pu faire un tour complet d'une traite, et rien ne vaut pour la fluidité. Aucun bloquant, aucune erreur de page, aucune requête échouée, aucun morceau de route manquant sur les cinq circuits.
+
+**Corrigé à la suite de ces tests (dans la branche).**
+
+| Défaut | Vu par | Correctif |
+|---|---|---|
+| Messages de course par-dessus la ligne de tour, les objectifs et la minimap ; titre d'événement et message empilés | 6 testeurs | Le message tient dans la colonne libre entre le HUD gauche et la minimap (sous les objectifs en portrait) ; le titre d'événement est plus petit que les chiffres du décompte |
+| Versailles surexposé en climat « Midi » (gravier et pelouses presque blancs) | 2 testeurs | Les trois lumières de ce climat sont réduites de 24 % sur ce circuit (`track.dim`) |
+| Murs « rails » : accélérer sans tourner suivait le mur pour 15 % de vitesse | 4 testeurs | Rouler contre un mur plafonne la vitesse à 70 % (`WALL_CAP`) |
+| Banderoles lues en miroir (arrivée, tribune officielle, manifestation) | 4 testeurs | Tournées face aux karts qui arrivent |
+| Pavés qui traversent la piste cyclable dans les trois virages relevés de Montmartre | 1 testeur | La piste et ses pointillés sont relevés là où le dévers change (`twistLift`) |
+| Confettis, tracts et feuilles géants juste devant la caméra ; tempête de tracts et de feuilles | 4 testeurs | Taille à l'écran plafonnée, fondu à moins de 7 m ; tracts 1 200 → 800, feuilles 1 500 → 1 000 |
+| Titres d'événement et messages par-dessus la célébration d'arrivée | 2 testeurs | Après la ligne, seul « ARRIVÉE ! » s'affiche |
+| Chronomètre illisible sur ciel clair (« 8:41.88 » pour 0:41.88) | 3 testeurs | Police du corps en chiffres tabulaires, blanche avec ombre |
+| Tableau de bord : champs non stylés ; débit annoncé à 99 999 pour 655 repris | 1 testeur | Champs habillés ; le message donne le montant réellement repris |
+
+**Confié à un agent modélisateur.** La rive ouest de Marseille (60 à 82 % du tour) : la mer traverse le terrain, pas de falaise alors que la route est 13 à 18 m au-dessus. Défaut ancien, confirmé sur les deux niveaux.
+
+**À faire, issu de ces tests.**
+
+| ID | Constat | Gravité |
+|---|---|---|
+| PT-1 | Le décor (immeubles, arbres) n'est pas là pendant le décompte quand on lance vite la course ; il arrive à « PARTEZ ! ». À revoir sur un vrai GPU avant d'y toucher | à confirmer |
+| PT-2 | « Légers » très nu : aucun habillage de bord de route sur ce niveau (Marseille et Montmartre surtout). Décision : quelques maisons et arbres en plus contre des triangles en plus sur téléphone | décision |
+| PT-3 | « REMIS EN PISTE » déclenché par un seul testeur (en reculant dans une haie) ; quatre n'ont pas pu se coincer. À rejouer maintenant que les murs coûtent plus | à vérifier |
+| PT-4 | Portrait : le compteur de vitesse chevauche les objectifs ; la ligne de tour passe sous la minimap | mineur |
+| PT-5 | Résultats et pause plus hauts que l'écran à 960×540 et en paysage téléphone ; boutons sous la ligne de flottaison | mineur |
+| PT-6 | Zones tactiles sous 40 px (fermeture de note, pastilles du garage, champs de texte) | mineur |
+| PT-7 | Hors ligne, le titre dit « Le serveur se réveille… » | mineur |
+| PT-8 | Atelier : l'import ramène sans prévenir les valeurs hors limites aux extrêmes ; « modifié » reste après « Valeurs d'origine » ; l'aperçu de l'annonce diffère du texte enregistré | mineur |
+| PT-9 | Résultats : le multiplicateur d'expérience actif n'est pas mentionné ; « +55 politicoins +50 bonus du jour » se lit comme 105 | mineur |
+| PT-10 | Tableau de bord : pas de section « Dernières courses » tant qu'aucune course d'équipe n'a eu lieu ; les courses solo ne sont que comptées ; seule l'action « Bannir » demande confirmation | mineur |
+| PT-11 | Totaux de collection différents entre Compte (44) et Boutique (48) | cosmétique |
+| PT-12 | Brume de Bourbon et fumées de Montmartre presque invisibles : les grossir ou les retirer. Lucioles de Versailles jamais visibles (pas de climat de nuit) | cosmétique |
+| PT-13 | Portraits remplacés par des initiales en pause et aux résultats quand on traverse vite la sélection | cosmétique |
+| PT-14 | Fenêtres éclairées la nuit non alignées avec les façades (Élysée) ; étoiles lues comme de la neige fondue (Montmartre) | cosmétique |
+| PT-15 | Un kart arrêté face à la montée avance seul à 1 m/s (Montmartre, vu une fois) ; compteur à 47 km/h à l'arrêt en reculant dans une haie | mineur |
+
 ---
 
 ## 2. État des lieux mesuré

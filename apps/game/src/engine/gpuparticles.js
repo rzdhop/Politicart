@@ -220,8 +220,9 @@ export const MODES = Object.freeze(['ballistic', 'wrap', 'orbit', 'flash']);
 const v2 = a => new THREE.Vector2(a[0], a[1]), v3 = a => new THREE.Vector3(a[0], a[1], a[2]);
 /** What a spec may set, with its default: the uniforms of one emitter. */
 const DEFAULTS = Object.freeze({
-  wind: [0, 0, 0], gravity: 0, drag: 0, sway: [0, 1], spin: 0, tumble: 0, grow: [1, 1], fade: [0.1, 0.85], far: [140, 200], near: [0.6, 2.5], duty: 1,
-  box: [1, 1, 1], boxOffset: [0, 0, 0], blink: 0, flap: 0, opacity: 1, tint: [1, 1, 1], cycles: 1, jitter: [0, 0, 0], maxScreen: 0.25,
+  wind: [0, 0, 0], gravity: 0, drag: 0, sway: [0, 1], spin: 0, tumble: 0, grow: [1, 1], fade: [0.1, 0.85], far: [140, 200], near: [2.5, 7], duty: 1,
+  box: [1, 1, 1], boxOffset: [0, 0, 0], blink: 0, flap: 0, opacity: 1, tint: [1, 1, 1], cycles: 1, jitter: [0, 0, 0], maxScreen: 0.05,   // a twentieth of the view's height at most, and faded out within 7 m: the playtest saw confetti, leaflets and leaves the size of a kart cross the camera
+ 
 });
 
 function materialOf(spec) {

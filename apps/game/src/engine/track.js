@@ -200,7 +200,7 @@ function buildFeatures(scene, layout, rng) {
       const g = new THREE.Group(); g.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       if (f.kind === 'water') { const w = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 + 1, L), disposable(new THREE.MeshStandardMaterial({ map: TEX.water, normalMap: surface('water').normalMap, roughness: 0.15, metalness: 0.3 }))); w.rotation.x = -Math.PI / 2; w.position.y = 0.12; g.add(w); [-hw - 0.3, hw + 0.3].forEach(x => g.add(box(0.6, 0.5, L, 0xd9cfb8, x, 0.25, 0))); G.animated.push(dt => { w.material.map.offset.y += dt * 0.05; }); }
       else if (f.kind === 'works') { const t = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, L), mat(0x4a3b2a)); t.rotation.x = -Math.PI / 2; t.position.y = 0.09; g.add(t); for (let z = -L / 2 + 1; z < L / 2; z += 3) { [-hw + 1, hw - 1].forEach(x => { g.add(cone(0.45, 1.1, 0xff6a00, x, 0.55, z, 8)); g.add(box(0.9, 0.06, 0.9, 0x222222, x, 0.06, z)); }); } g.add(box(hw * 2, 0.4, 0.4, 0xe0a030, 0, 0.5, -L / 2)); const sg = textPlane(4, 1.2, 'TRAVAUX', '#f2c14e', '#111', 90); sg.position.set(hw + 2.4, 2.4, -L / 2 - 1); g.add(sg); g.add(cyl(0.06, 0.06, 2, 0x555555, hw + 2.4, 1, -L / 2 - 1, 5)); for (let i = 0; i < 3; i++) { const wk = figure(0xff6a00, pick(SKINS), null); wk.position.set(rand(-4, 4), 0, rand(-L / 2 + 2, L / 2 - 2)); wk.rotation.y = rand(0, 6); g.add(wk); G.crowd.push({ g: wk, ph: rand(0, 6), amp: 0.08, base: 0 }); } }
-      else if (f.kind === 'manif') { for (let i = 0; i < 16; i++) { const m = figure(pick(JACKETS), pick(SKINS), i % 3 === 0 ? 'sign' : i % 4 === 1 ? 'flag' : null); m.position.set(rand(-hw + 1.5, hw - 1.5), 0, rand(-L / 2 + 1.5, L / 2 - 1.5)); m.rotation.y = rand(0, 6); g.add(m); G.crowd.push({ g: m, ph: rand(0, 6), amp: 0.3, base: 0 }); } const ban = textPlane(hw * 2 - 2, 1.4, 'TOUS EN GRÈVE', '#c8102e', '#fff', 80); ban.position.set(0, 2.6, 0); g.add(ban); [-hw + 1, hw - 1].forEach(x => g.add(cyl(0.06, 0.06, 3.2, 0x8b5a2b, x, 1.6, 0, 5))); }
+      else if (f.kind === 'manif') { for (let i = 0; i < 16; i++) { const m = figure(pick(JACKETS), pick(SKINS), i % 3 === 0 ? 'sign' : i % 4 === 1 ? 'flag' : null); m.position.set(rand(-hw + 1.5, hw - 1.5), 0, rand(-L / 2 + 1.5, L / 2 - 1.5)); m.rotation.y = rand(0, 6); g.add(m); G.crowd.push({ g: m, ph: rand(0, 6), amp: 0.3, base: 0 }); } const ban = textPlane(hw * 2 - 2, 1.4, 'TOUS EN GRÈVE', '#c8102e', '#fff', 80); ban.position.set(0, 2.6, 0); ban.rotation.y = Math.PI; g.add(ban);   /* turned to be read by the karts that arrive, like the finish banner */ [-hw + 1, hw - 1].forEach(x => g.add(cyl(0.06, 0.06, 3.2, 0x8b5a2b, x, 1.6, 0, 5))); }
       scene.add(still(g));   // its figures are the crowd's and bob on (foldStill)
     } else if (f.t === 'pad') {
       G.pads.push({ i0, len: 3 }); const b = G.samples[(i0 + 3) % N]; const L = Math.hypot(b.x - a.x, b.z - a.z);
@@ -319,6 +319,16 @@ function bikeTex() {
 }
 /** The height of the road's surface at lateral offset `lat` of sample s: its own height plus the camber. */
 const roadY = (s, lat) => s.y + lat * s.bank;
+/**
+ * How far a decal laid on the road must be lifted at sample `i` so the road does not cut through it where the camber
+ * changes: there the road's quads are twisted, a quad as wide as the road and a narrow one inside it are split along
+ * different diagonals, and their surfaces part by up to half the road's width times the change of camber (the cobbles
+ * that poked through the bike lane in Montmartre's banked sections). Zero wherever the camber is constant.
+ */
+function twistLift(samples, i, step = 1) {
+  const N = samples.length, b = j => samples[((j % N) + N) % N].bank || 0;
+  return 0.6 * samples[i % N].hw * Math.max(Math.abs(b(i + step) - b(i)), Math.abs(b(i) - b(i - step)));
+}
 function bikeLane(scene, track, strip, ribbons) {
   const N = G.N, lane = bikeLaneOf(0);   // offsets relative to the sample's own half-width
   strip(lane.inner, lane.outer, 0.062, 0.062, 0, 1, 0x2a7d50, 0x2a7d50, 0.95);                    // the green lane
@@ -326,7 +336,7 @@ function bikeLane(scene, track, strip, ribbons) {
   const pos = [], ix = [];
   for (let i = 0; i < N; i += 4) {
     const a = G.samples[i], b = G.samples[(i + 2) % N]; const n = pos.length / 3;
-    for (const s of [a, b]) for (const l of [s.hw + lane.inner - 0.15, s.hw + lane.inner + 0.15]) pos.push(s.x + s.sx * l, roadY(s, l) + 0.066, s.z + s.sz * l);
+    for (const [s, j] of [[a, i], [b, i + 2]]) for (const l of [s.hw + lane.inner - 0.15, s.hw + lane.inner + 0.15]) pos.push(s.x + s.sx * l, roadY(s, l) + 0.066 + twistLift(G.samples, j, 2), s.z + s.sz * l);
     ix.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(ix); g.computeVertexNormals();
@@ -444,7 +454,7 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const stripMats = new Map(), stripMat = rough => stripMats.get(rough) || stripMats.set(rough, disposable(new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: rough }))).get(rough);
   function strip(inner, outer, y0, y1, period, sideSign, c1, c2, rough) {
     const p = [], col = [], ix = [], st = period ? 1 : RS; const A = new THREE.Color(c1), B = new THREE.Color(c2);
-    for (let i = 0; i <= N; i += st) { const s = samples[i % N]; const c = period ? (Math.floor(i / period) % 2 === 0 ? A : B) : A; const li = (s.hw + inner) * sideSign, lo = (s.hw + outer) * sideSign; p.push(s.x + s.sx * li, roadY(s, li) + y0, s.z + s.sz * li, s.x + s.sx * lo, roadY(s, lo) + y1, s.z + s.sz * lo); col.push(c.r, c.g, c.b, c.r, c.g, c.b); }
+    for (let i = 0; i <= N; i += st) { const s = samples[i % N]; const c = period ? (Math.floor(i / period) % 2 === 0 ? A : B) : A; const li = (s.hw + inner) * sideSign, lo = (s.hw + outer) * sideSign, up = rough ? twistLift(samples, i, st) : 0; p.push(s.x + s.sx * li, roadY(s, li) + y0 + up, s.z + s.sz * li, s.x + s.sx * lo, roadY(s, lo) + y1 + up, s.z + s.sz * lo); col.push(c.r, c.g, c.b, c.r, c.g, c.b); }
     for (let i = 0; i < N / st; i++) { const a = i * 2; ix.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(ix); g.computeVertexNormals();
     ribbons.lay(rough ? 'lane' : 'strips', g, stripMat(rough || 0.9), st, { span: rough ? RIBBON_THIN : 1 });
@@ -467,7 +477,7 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? t
   const gantry = new THREE.Group(); gantry.position.set(s0.x, s0.y, s0.z); gantry.rotation.y = yaw;
   gantry.add(cyl(0.35, 0.35, 9, 0xdddddd, hw0 + 1.6, 4.5, 0, 8)); gantry.add(cyl(0.35, 0.35, 9, 0xdddddd, -hw0 - 1.6, 4.5, 0, 8));
   const banner = canvasTexture(1024, 160, (c, w, h) => { c.fillStyle = '#1f3a93'; c.fillRect(0, 0, w / 3, h); c.fillStyle = '#fffaf0'; c.fillRect(w / 3, 0, w / 3, h); c.fillStyle = '#c8102e'; c.fillRect(2 * w / 3, 0, w / 3, h); c.fillStyle = '#0c1230'; c.font = 'bold 96px sans-serif'; c.textAlign = 'center'; c.fillText('DÉPART · ARRIVÉE', w / 2, 112); });
-  const bm = new THREE.Mesh(new THREE.PlaneGeometry(hw0 * 2 + 3.2, 3), disposable(new THREE.MeshBasicMaterial({ map: disposable(banner), side: THREE.DoubleSide }))); bm.position.set(0, 8, 0); bm.rotation.y = Math.PI; gantry.add(bm);   // turned to face the karts that arrive: a plane's front looks down the road, and its back reads mirrored scene.add(still(gantry));
+  const bm = new THREE.Mesh(new THREE.PlaneGeometry(hw0 * 2 + 3.2, 3), disposable(new THREE.MeshBasicMaterial({ map: disposable(banner), side: THREE.DoubleSide }))); bm.position.set(0, 8, 0); bm.rotation.y = Math.PI; gantry.add(bm); scene.add(still(gantry));   // the banner is turned to face the karts that arrive: a plane's front looks down the road, and its back reads mirrored
 
   // ground: a plain that follows the road's relief around it (decor/context.js terrainY), flat on a flat circuit;
   // the map cloned for its own repeat (the normal map follows it: one uvTransform in r128), none of it on "légers"
