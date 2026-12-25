@@ -98,6 +98,13 @@ const FORMER = {
   'hazard.barricade.hit': 'BLOQUÉ PAR LA GRÈVE !',
   'hazard.cortege.hit': 'RENVERSÉ PAR LE CORTÈGE !',
   'shield.parry': 'LANGUE DE BOIS : « JE NE FERAI AUCUN COMMENTAIRE »',
+  // owner decision D8: lines that had no former sentence, their first variant stands for it
+  'power.amendement.far': 'AMENDEMENT : ADVERSAIRE TROP LOIN, BOOST',
+  'spared.global': 'DÉJÀ TOUCHÉ·E : ÇA NE VOUS ATTEINT PAS',
+  'alert.dossier': 'ATTENTION : DOSSIER DERRIÈRE VOUS',
+  'alert.motion': 'ATTENTION : MOTION DE CENSURE SUR VOUS',
+  'alert.bravm': 'ATTENTION : BRAV-M DERRIÈRE VOUS',
+  'alert.factcheck': 'ATTENTION : FACT-CHECKING DERRIÈRE VOUS',
 };
 
 describe('the LINES table', () => {

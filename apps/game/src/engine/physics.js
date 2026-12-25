@@ -31,7 +31,7 @@ import { checkGoals, tally } from './goals.js';
 import { updateSection } from './sections.js';
 import { G, hazardRoad, DRIFT } from './state.js';
 import { isFoe } from './teams.js';
-import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle } from './util.js';
+import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle, slow } from './util.js';
 import { spawnVfx } from './vfx.js';
 
 // ---------- Progress & ranking ----------
@@ -84,7 +84,7 @@ export function updateKart(k, dt) {
   if (k.boost > 0) maxSpeed *= k.boostPower;
   if (k.invincible > 0) maxSpeed *= 1.2;
   if (k.fly > 0) maxSpeed *= 1.5;
-  if (k.slowed > 0) maxSpeed *= 0.55;
+  if (k.slowed > 0) maxSpeed *= k.slowMul;
   if (k.rabot > 0) maxSpeed *= 0.85;                                                   // coup de rabot: -15 %
   if (k.isAI || k.finished) maxSpeed *= k.aiSpeedMul;
   maxSpeed *= 1 + COIN_SPEED * (k.coins || 0);                                     // every politicoin carried: +0.8 % top speed (coins.js)
@@ -190,7 +190,7 @@ export function updateKart(k, dt) {
   if (!k.air && !onRamp && k.fly <= 0) {
     if (k.pitGrace <= 0) for (const p of G.pits) { const rel = (k.idx - p.i0 + G.N) % G.N; if (rel < p.len && Math.abs(lateral) < hw) { k.pitGrace = 2;
       if (p.kind === 'water') { k.speed *= 0.3; if (stunKart(k, 0.8)) say(k, 'PLOUF !'); }
-      else if (p.kind === 'works') { k.slowed = Math.max(k.slowed, 2.2); k.speed *= 0.6; { say(k, 'ZONE DE TRAVAUX !'); sfxFor(k, 'bump'); } }
+      else if (p.kind === 'works') { slow(k, 2.2); k.speed *= 0.6; { say(k, 'ZONE DE TRAVAUX !'); sfxFor(k, 'bump'); } }
       else if (p.kind === 'manif') { if (stunKart(k, 1.0)) say(k, 'PRIS DANS LA MANIF !'); } break; } }
     if (k.padGrace <= 0) for (const p of G.pads) { const rel = (k.idx - p.i0 + G.N) % G.N; if (rel < p.len && Math.abs(lateral) < hw) { k.padGrace = 2; k.boost = Math.max(k.boost, 0.9); k.boostPower = 1.5; sfxFor(k, 'boost'); tally(k, 'pads'); break; } }
   }
@@ -198,7 +198,7 @@ export function updateKart(k, dt) {
   const spun = k.stun > 0;
   k.slip = Math.max(0, k.slip - dt); k.confused = Math.max(0, k.confused - dt); k.pitGrace = Math.max(0, k.pitGrace - dt); k.padGrace = Math.max(0, k.padGrace - dt); k.phantom = Math.max(0, k.phantom - dt);
   k.boost = Math.max(0, k.boost - dt); k.stun = Math.max(0, k.stun - dt); k.invincible = Math.max(0, k.invincible - dt); k.hazardGrace = Math.max(0, k.hazardGrace - dt);
-  k.slowed = Math.max(0, k.slowed - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
+  k.slowed = Math.max(0, k.slowed - dt); k.spared = Math.max(0, k.spared - dt); k.fly = Math.max(0, k.fly - dt); k.powerCd = Math.max(0, k.powerCd - dt);
   k.bump = Math.max(0, (k.bump || 0) - dt); k.bumpCd = Math.max(0, (k.bumpCd || 0) - dt);
   k.shield = Math.max(0, (k.shield || 0) - dt); k.rabot = Math.max(0, (k.rabot || 0) - dt); k.capped = Math.max(0, (k.capped || 0) - dt);
   k.hitGrace = Math.max(0, (k.hitGrace || 0) - dt); k.solidCd = Math.max(0, (k.solidCd || 0) - dt); k.wallT = Math.max(0, (k.wallT || 0) - dt);
@@ -261,7 +261,7 @@ export const STUN_DRAG = 1.6;
 /** The boost a kart gets as its spin ends (seconds, power): it is back in the race at once. */
 export const RECOVER_BOOST = 0.6, RECOVER_POWER = 1.35;
 /** How long after a spin no hit can stun the kart again: no stun-lock. */
-export const HIT_GRACE = 1.0;
+export const HIT_GRACE = 1.6;
 /** The top-speed help a human gets by place, from the leader down (6 karts); the field's size stretches it. */
 export const CATCH_UP = Object.freeze([1, 1, 1.02, 1.035, 1.05, 1.07]);
 

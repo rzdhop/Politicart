@@ -32,7 +32,7 @@ import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
 import { discard } from './geo.js';
 import { G, nextEntityId, roadYAt, STEP } from './state.js';
 import { foeAhead, isFoe, leadingFoe } from './teams.js';
-import { clamp, doubles, lerp, rand, wrapAngle } from './util.js';
+import { clamp, doubles, lerp, rand, slow, wrapAngle } from './util.js';
 import { spawnVfx } from './vfx.js';
 
 // Hazards and projectiles carry an id so a snapshot can name them (DEC-014); the counter lives in state.js, since track.js numbers the static obstacles too (DEC-049).
@@ -127,18 +127,29 @@ const heard = (karts, name) => { for (const o of karts) sfxFor(o, name); };
 const HAZARD_HIT = { barricade: ['impact', 0xc8102e], fakebox: ['impact', 0xffd34d], rondpoint: ['impact', 0x5f9a48], obstacle: ['impact', 0x9a9a92] };
 /** What a projectile looks like where it lands, by type. */
 const PROJECTILE_HIT = { dossier: ['papers'], motion: ['shockwave', 0xc8102e, 6], bravm: ['siren', 0x3a6bff], factcheck: ['flash', 0x9fd8ff, 1] };
+/**
+ * How long a dropped obstacle stays on the road (s), unless its type says
+ * less (owner decision D8). They stayed 18 to 45 s: on a two-minute race
+ * the road filled up and most hits came from obstacles nobody remembered
+ * dropping.
+ */
+export const HAZARD_LIFE = 15;
+/** How long after a hit no global power touches the kart (s): powers.js `struckByAll`. */
+export const SPARED = 6;
+/** A projectile warns the kart it is about to reach from this many seconds away. */
+export const WARN_S = 1.2;
 /** The mesh and parameters of a hazard of `type`, unplaced. Shared by the simulation and networked clients. */
 export function buildHazard(type) {
-  const g = new THREE.Group(); let r = 2.2, life = 45, stun = 1.3;
+  const g = new THREE.Group(); let r = 2.2, life = HAZARD_LIFE, stun = 1.3;
   if (type === 'barricade') {
     barricade(g); g.rotation.y = rand(0, 6.28);   // the strike's barricade, its tyres and burning barrel (itemmeshes.js)
   } else if (type === 'fakebox') {
     // the fake urne (ballotbox.js): the real one's look, its "?" upside down and a tilt as it turns
-    const fb = buildFakeBallotBox(); g.add(fb); G.animated.push(dt => fb.userData.tick(dt, G.time)); r = 2.4; life = 40; stun = 1.4;
+    const fb = buildFakeBallotBox(); g.add(fb); G.animated.push(dt => fb.userData.tick(dt, G.time)); r = 2.4; stun = 1.4;
   } else if (type === 'lisier') {
     const pl = new THREE.Mesh(new THREE.CircleGeometry(4.2, 18), new THREE.MeshStandardMaterial({ color: 0x5a3b1e, roughness: 1 })); pl.rotation.x = -Math.PI / 2; pl.position.y = 0.1; pl.scale.set(1.3, 1, 1); g.add(pl);
     for (let i = 0; i < 7; i++) { const sp = new THREE.Mesh(new THREE.CircleGeometry(rand(0.5, 1.2), 10), mat(0x3f2a14)); sp.rotation.x = -Math.PI / 2; sp.position.set(rand(-4, 4), 0.11, rand(-3, 3)); g.add(sp); }
-    r = 4.4; life = 30; stun = 0;
+    r = 4.4; life = 12; stun = 0;
   } else if (type === 'lacrymo') {
     lacrymo(g);   // the grenade and its churning cloud (itemmeshes.js)
     r = 4.2; life = 7; stun = 0;
@@ -149,11 +160,11 @@ export function buildHazard(type) {
       g.add(cone(0.1, 0.22, c, x - 0.16, 1.1, z + 0.25, 4)); g.add(cone(0.1, 0.22, c, x + 0.16, 1.1, z + 0.25, 4));
       g.add(cyl(0.05, 0.05, 0.7, c, x, 0.5, z - 0.5, 5));
     });
-    r = 3.4; life = 25; stun = 0;
+    r = 3.4; life = 12; stun = 0;
   } else if (type === 'rondpoint') {
     g.add(cyl(4.2, 4.4, 0.7, 0x8a8a84, 0, 0.35, 0, 24)); g.add(cyl(3.2, 3.2, 0.4, 0x5f9a48, 0, 0.9, 0, 24)); g.add(cyl(0.4, 0.4, 5, 0xc0c0c0, 0, 3.2, 0, 8)); [-0.8, 0, 0.8].forEach(o => g.add(box(0.4, 2.4, 0.4, 0xc0c0c0, o, 6.5, 0)));
     const sign = textPlane(2.4, 1.0, 'CÉDEZ', '#fff', '#c8102e', 80); sign.position.set(0, 2.2, 4.3); g.add(sign); g.add(cyl(0.05, 0.05, 2.2, 0x555555, 0, 1.1, 4.3, 5));
-    r = 5.2; life = 18; stun = 1.0;
+    r = 5.2; life = 12; stun = 1.0;
   } else if (type === 'obstacle') {
     // a static obstacle a client did not build itself (it should have: they come with the layout); a plain block stands in
     g.add(box(3, 1.2, 1.6, 0x9a9a92, 0, 0.6, 0)); r = 3.0; life = 1e9; stun = 0;
@@ -171,7 +182,7 @@ export function spawnProjectile(type, owner, target, side) {
   const g = buildProjectileMesh(type);
   const fx = Math.sin(owner.heading), fz = Math.cos(owner.heading); const sidespawn = type === 'bravm' ? (side ?? (Math.random() < 0.5 ? 1 : -1)) * 2 : 0;
   // y is the height over the road; gy the road's height under the projectile, followed sample by sample (DEC-050)
-  const p = { id: nextEntityId(), type, x: owner.pos.x + fx * 3 + (-fz) * sidespawn, z: owner.pos.z + fz * 3 + fx * sidespawn, y: type === 'motion' ? 1.5 : type === 'bravm' ? 0 : 1.0, gy: G.samples[owner.idx]?.y || 0, dx: fx, dz: fz, owner, target, speed: type === 'motion' ? 85 : type === 'bravm' ? 74 : type === 'factcheck' ? 70 : 62, life: type === 'motion' ? 12 : type === 'bravm' ? 8 : 5, mesh: g, idx: owner.idx };
+  const p = { id: nextEntityId(), type, x: owner.pos.x + fx * 3 + (-fz) * sidespawn, z: owner.pos.z + fz * 3 + fx * sidespawn, y: type === 'motion' ? 1.5 : type === 'bravm' ? 0 : 1.0, gy: G.samples[owner.idx]?.y || 0, dx: fx, dz: fz, owner, target, speed: type === 'motion' ? 85 : type === 'bravm' ? 74 : type === 'factcheck' ? 70 : 62, life: type === 'motion' ? 12 : type === 'bravm' ? 8 : 5, mesh: g, idx: owner.idx, warned: false };
   g.position.set(p.x, p.y + p.gy, p.z); G.scene.add(g); G.projectiles.push(doubles(p));
 }
 /** The longest a hit stuns (s), whatever the move (DEC-063). */
@@ -190,7 +201,7 @@ export function stunKart(k, dur, by = null) {
   if (k.invincible > 0) { spawnVfx('shockwave', { kart: k, color: 0xf2c14e, r: 4 }); return false; }   // the blow glances off
   if (k.shield > 0) { k.shield = 0; sfxFor(k, 'shield'); spawnVfx('shockwave', { kart: k, color: 0x7cc4ff, r: 5 }); say(k, line('shield.parry')); return false; }
   if (k.hitGrace > 0) { spawnVfx('shockwave', { kart: k, color: 0xffffff, r: 3 }); return false; }   // just out of a spin: no stun-lock
-  k.stun = Math.max(k.stun, softStun(dur)); k.drift.active = false; k.drift.charge = 0; k.boost = 0; sfxFor(k, 'hit');
+  k.stun = Math.max(k.stun, softStun(dur)); k.spared = SPARED; k.drift.active = false; k.drift.charge = 0; k.boost = 0; sfxFor(k, 'hit');
   dropCoins(k); tally(k, 'hitsTaken'); if (by && by !== k) tally(by, 'hits');
   return true;
 }
@@ -270,6 +281,23 @@ export function slideAlong(k, h, dt) {
 }
 
 // ---------- Projectiles in flight ----------
+/**
+ * Tell the kart a projectile is about to reach (owner decision D8): the one
+ * it homes on, else the first foe of its owner down its path, WARN_S seconds
+ * of flight away at the closing speed. Once per projectile. The driver hears
+ * it and reads what is coming, in time to use an item or leave the line.
+ */
+function warn(p) {
+  for (const k of p.target ? [p.target] : G.karts) {
+    if (k.isAI || k.god || k.finished || k === p.owner || !isFoe(p.owner, k)) continue;
+    const dx = k.pos.x - p.x, dz = k.pos.z - p.z, ahead = dx * p.dx + dz * p.dz;
+    if (ahead <= 0 || Math.abs(dx * p.dz - dz * p.dx) > 6) continue;                    // behind it, or not on its line
+    const closing = p.speed - k.speed * (Math.sin(k.heading) * p.dx + Math.cos(k.heading) * p.dz);
+    if (closing <= 0 || ahead > closing * WARN_S) continue;
+    p.warned = true; sfxFor(k, 'alert'); say(k, line('alert.' + p.type));
+    return;
+  }
+}
 export function updateProjectiles(dt) {
   for (let i = G.projectiles.length - 1; i >= 0; i--) {
     const p = G.projectiles[i]; p.life -= dt;
@@ -278,6 +306,7 @@ export function updateProjectiles(dt) {
     { const N = G.N; let best = p.idx, bd = Infinity; for (let o = 0; o <= 14; o++) { const j = (p.idx + o) % N; const s = G.samples[j]; const d = (s.x - p.x) ** 2 + (s.z - p.z) ** 2; if (d < bd) { bd = d; best = j; } } p.idx = best; p.gy = G.samples[best].y || 0; }
     if (!p.target && (p.type === 'dossier' || p.type === 'factcheck')) { const t = G.samples[(p.idx + 8) % G.N]; const a = Math.atan2(t.x - p.x, t.z - p.z); p.dx = Math.sin(a); p.dz = Math.cos(a); }
     p.x += p.dx * p.speed * dt; p.z += p.dz * p.speed * dt;
+    if (!p.warned) warn(p);
     p.mesh.position.set(p.x, p.y + p.gy, p.z); poseProjectile(p.mesh, p.dx, p.dz, dt, G.time);   // faces where it goes, its parts moving (itemmeshes.js)
     let hit = false;
     for (const k of G.karts) { if (k.god) continue; if (k === p.owner && p.life > (p.type === 'motion' ? 11.5 : p.type === 'bravm' ? 7.4 : 4.6)) continue; if (k !== p.owner && !isFoe(p.owner, k)) continue; if (p.type === 'motion' && k !== p.target) continue; if (k.fly > 0 || k.y - p.gy > 1.5) continue; const d = (k.pos.x - p.x) ** 2 + (k.pos.z - p.z) ** 2; if (d < 6.5) {
@@ -297,7 +326,7 @@ export function updateProjectiles(dt) {
     // a chicane block reaches as far as the middle of its gate (obstacleCore): its mate's half of the wall starts there
     const reach = h.mate ? h.r + Math.hypot(h.mate.x - h.x, h.mate.z - h.z) / 2 : h.r;
     for (const k of G.karts) { if (k.god || (k.hazardGrace > 0 && h.type !== 'obstacle' && h.type !== 'lacrymo') || k.fly > 0 || k === h.owner || (h.team != null && k.team === h.team) || k.y - (h.y || 0) > 1.2) continue; const d = (k.pos.x - h.x) ** 2 + (k.pos.z - h.z) ** 2; if (d < reach * reach) {
-      if (h.type === 'lacrymo') { if (k.slowed <= 0) { say(k, line('hazard.lacrymo.hit')); sfxFor(k, 'gas'); spawnVfx('gas', { kart: k }); } k.slowed = Math.max(k.slowed, 1.3); k.confused = Math.max(k.confused, 1.0); }
+      if (h.type === 'lacrymo') { if (k.slowed <= 0) { say(k, line('hazard.lacrymo.hit')); sfxFor(k, 'gas'); spawnVfx('gas', { kart: k }); } slow(k, 1.3); k.confused = Math.max(k.confused, 1.0); }
       else if (h.type === 'chatons') { k.speed *= 0.35; k.confused = Math.max(k.confused, 1.2); k.hazardGrace = 1.2; sfxFor(k, 'bump'); spawnVfx('puff', { kart: k, color: 0xffc0d8 }); say(k, line('hazard.chatons.hit')); }
       else if (h.type === 'lisier') { if (k.slip <= 0) { say(k, line('hazard.lisier.hit')); spawnVfx('splash', { kart: k, color: 0x5a3b1e }); } k.slip = Math.max(k.slip, 0.4); }
       else if (h.type === 'obstacle') slideAlong(k, h, dt);

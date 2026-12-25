@@ -50,3 +50,14 @@ export function doubles(o) {
   for (const key in o) { const v = o[key]; if (typeof v === 'number') { o[key] = 0.5; o[key] = v; } }
   return o;
 }
+
+/** How much of its top speed a slowed kart keeps, unless the slowdown says otherwise. */
+export const SLOW = 0.55;
+/**
+ * Slow kart k for `sec` seconds to `mul` of its top speed. Two slowdowns at
+ * once: the longer time, the harder brake.
+ */
+export function slow(k, sec, mul = SLOW) {
+  k.slowMul = k.slowed > 0 ? Math.min(k.slowMul, mul) : mul;
+  k.slowed = Math.max(k.slowed, sec);
+}

@@ -72,6 +72,8 @@ export function avoidLane(k, lateral, hw) {
 }
 
 // ---------- AI ----------
+/** No AI uses its power before this many seconds of race (owner decision D8): the start is a race, not a volley. */
+export const AI_POWER_FROM = 15;
 export function aiInput(k, dt, lateral) {
   const N = G.N; const hw = G.samples[k.idx].hw ?? G.hw; let look = 8 + Math.floor(Math.abs(k.speed) / 5);
   k.laneTimer -= dt; if (k.laneTimer <= 0) { k.lane = rand(-8, 7) * (G.hw / 15); k.laneTimer = rand(3, 8); }
@@ -97,6 +99,6 @@ export function aiInput(k, dt, lateral) {
   // an item or the power is wound up first (WINDUP), then fired: it may have been lost in between, which useItem and usePower check
   if (k.windup > 0) { k.windup -= dt; if (k.windup <= 0) { const kind = k.windupKind; k.windup = 0; k.windupKind = null; if (kind === 'item') useItem(k); else usePower(k); } }
   else if (k.item && k.itemRolling <= 0 && (k.itemTimer -= dt) <= 0) windUp(k, 'item');
-  else if (k.powerCd <= 0 && G.state === 'race' && Math.random() < dt * 0.25 && (k.def.power.id !== 'rattrapage' || k.rank >= 3)) windUp(k, 'power');
+  else if (k.powerCd <= 0 && G.state === 'race' && G.time >= AI_POWER_FROM && Math.random() < dt * 0.25 && (k.def.power.id !== 'rattrapage' || k.rank >= 3)) windUp(k, 'power');
   return { throttle, brake: 0, steer, drift };
 }

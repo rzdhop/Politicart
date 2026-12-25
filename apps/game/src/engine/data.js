@@ -29,7 +29,7 @@ export const CHARACTERS = [
     look: { skin: 0xd9a577, suit: 0x2e8b57, shirt: 0xf4e4c1, hair: 'helmet', hairColor: 0x5a3a1a, acc: ['backpack'] } },
   { id: 'hubert', name: 'Gérard L’Archiduc', title: 'Le sénateur éternel', quote: '« Je roule depuis 1974. »', kart: 0x5c1a33,
     stats: { speed: 1.05, accel: 0.8, handling: 0.95, weight: 1.4 },
-    power: { id: 'amendement', name: 'Amendement de dernière minute', desc: 'Échange sa place avec le kart qui le précède. Adopté en commission, sans débat.' },
+    power: { id: 'amendement', name: 'Amendement de dernière minute', desc: 'Échange sa place avec le kart qui le précède, s’il est à moins de 60 m. Adopté en commission, sans débat.' },
     look: { skin: 0xf5d6c6, suit: 0x2b2b2b, shirt: 0xffffff, hair: 'white', hairColor: 0xeeeeee, acc: ['monocle', 'bowtie', 'pocket'] } },
   { id: 'lulu', name: 'Jean-Luc Mélèche', title: 'Le tribun de la rue', quote: '« La République, c’est moi ! »', kart: 0x7b2cbf,
     stats: { speed: 1.15, accel: 0.95, handling: 0.72, weight: 0.9 },

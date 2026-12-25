@@ -76,6 +76,7 @@ function playSfx(name) {
     case 'event': chord(t, 'square', [659, 880, 1175], 0.09, 0.2, 0.08); voice(t + 0.3, 'triangle', 1760, 1760, 0.35, 0.07); break;    // a live event: the newsflash jingle
     case 'goal': chord(t, 'triangle', [784, 988, 1175, 1568], 0.07, 0.25, 0.1); break;                                                 // a goal reached
     case 'jackpot': chord(t, 'square', [1046, 1318, 1568, 2093], 0.05, 0.22, 0.08); for (let i = 0; i < 5; i++) voice(t + 0.22 + i * 0.04, 'sine', 2400 + i * 200, 2600, 0.08, 0.04); break;   // a rare item drawn
+    case 'alert': for (let i = 0; i < 3; i++) voice(t + i * 0.11, 'square', 1480, 1480, 0.07, 0.09); break;                             // three short high beeps: something is coming from behind
     case 'parry': voice(t, 'triangle', 1200, 600, 0.12, 0.12); noise(t, 0.06, 0.12, 3000); break;                                     // a held item stops a hit from behind
   }
 }

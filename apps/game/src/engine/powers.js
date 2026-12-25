@@ -20,11 +20,12 @@
 import { sfxFor } from './audio.js';
 import { ITEMS, powerCooldown, rollItem } from './data.js';
 import { hintFor, say, tell } from './events.js';
-import { endStun, impact, spawnHazard, stunKart } from './items.js';
+import { SPARED, endStun, impact, spawnHazard, stunKart } from './items.js';
 import { line, plural } from './lines.js';
 import { discard } from './geo.js';
 import { CFG, G } from './state.js';
 import { foeAhead, isFoe } from './teams.js';
+import { slow } from './util.js';
 import { spawnVfx } from './vfx.js';
 
 /** A god's power recharges in this many seconds instead of the candidate's cooldown. */
@@ -36,6 +37,30 @@ export const FAUCHAGE_RANGE = 60;
 
 /** The foes a move by `k` can still affect: everyone racing against it who has not finished. */
 const foesOf = k => G.karts.filter(o => isFoe(k, o) && !o.finished);
+/** Amendement swaps places with the kart ahead only within this many metres of road (owner decision D8). */
+export const AMENDEMENT_RANGE = 60;
+/** Grand débat leaves its listeners this much of their top speed (it was 0.55, the hardest brake in the game, on everyone at once). */
+export const DEBAT_SLOW = 0.75;
+/**
+ * Who a power that strikes every opponent at once really reaches (owner
+ * decision D8): a kart under Immunité is untouched, a Langue de bois shield
+ * takes it and breaks, and a kart hit by anything in the last SPARED seconds
+ * (a stun or another of these powers) is left alone. Before, three such
+ * powers could land on a kart still spinning, and nothing answered them.
+ */
+function struckByAll(k) {
+  const hit = [];
+  for (const o of foesOf(k)) {
+    if (o.god) continue;
+    if (o.invincible > 0) { spawnVfx('shockwave', { kart: o, color: 0xf2c14e, r: 4 }); continue; }
+    if (o.shield > 0) { o.shield = 0; sfxFor(o, 'shield'); spawnVfx('shockwave', { kart: o, color: 0x7cc4ff, r: 5 }); say(o, line('shield.parry')); continue; }
+    if (o.spared > 0) { spawnVfx('shockwave', { kart: o, color: 0xffffff, r: 3 }); say(o, line('spared.global')); continue; }
+    o.spared = SPARED; hit.push(o);
+  }
+  return hit;
+}
+/** Metres of road from kart k forward to kart t. */
+const roadAhead = (k, t) => (((t.progress - k.progress) % 1) + 1) % 1 * G.trackLength;
 /** Those of `karts` within `r` metres of k. */
 const near = (k, karts, r) => karts.filter(o => (o.pos.x - k.pos.x) ** 2 + (o.pos.z - k.pos.z) ** 2 < r * r);
 /** Everyone in `hit` hears `name`: the sound of what was just done to them. */
@@ -70,7 +95,7 @@ export function applyPower(k, id) {
     return;
   }
   if (id === 'rabot') {
-    const hit = foesOf(k); for (const o of hit) o.rabot = 4;
+    const hit = struckByAll(k); for (const o of hit) o.rabot = 4;
     k.boost = Math.max(k.boost, 0.8); k.boostPower = 1.35; sfxFor(k, 'motion'); heard(hit, 'motion');
     spawnVfx('shockwave', { kart: k, color: 0xff8a1a, r: 34 }); impact(hit, 'aura', 0xff8a1a);
     tell(k, line('power.rabot.use'), line('power.rabot.hit'), hit);
@@ -90,7 +115,7 @@ export function applyPower(k, id) {
     return;
   }
   if (id === 'directive') {
-    const hit = foesOf(k); for (const o of hit) o.capped = 3;
+    const hit = struckByAll(k); for (const o of hit) o.capped = 3;
     sfxFor(k, 'stamp'); heard(hit, 'stamp');
     spawnVfx('shockwave', { kart: k, color: 0x1f3a93, r: 40 }); impact(hit, 'aura', 0x1f3a93);
     tell(k, line('power.directive.use'), line('power.directive.hit'), hit);
@@ -130,7 +155,7 @@ export function applyPower(k, id) {
   }
   if (id === 'rattrapage') { k.boost = 2.6; k.boostPower = 1.7; endStun(k); sfxFor(k, 'boost'); spawnVfx('aura', { kart: k, color: 0x9ad04f }); say(k, line('power.rattrapage.use')); return; }
   if (id === 'debat') {
-    const hit = foesOf(k); for (const o of hit) o.slowed = 3;
+    const hit = struckByAll(k); for (const o of hit) slow(o, 3, DEBAT_SLOW);
     sfxFor(k, 'shield'); heard(hit, 'motion');
     spawnVfx('shockwave', { kart: k, color: 0x7cc4ff, r: 30 }); impact(hit, 'aura', 0x6b8fb5);
     tell(k, line('power.debat.use'), line('power.debat.hit', { name }), hit);
@@ -140,7 +165,7 @@ export function applyPower(k, id) {
   else if (id === 'deconstruction') {
     // everything that props a kart up goes: boost, immunity, shield, loophole, helicopter, item
     const hit = near(k, foesOf(k), DECONSTRUCTION_RANGE);
-    for (const o of hit) { o.boost = 0; o.relance = 0; o.invincible = 0; o.shield = 0; o.phantom = 0; o.fly = 0; o.item = null; o.pendingItem = null; o.itemRolling = 0; o.slowed = Math.max(o.slowed, 2); o.speed *= 0.6; }
+    for (const o of hit) { o.boost = 0; o.relance = 0; o.invincible = 0; o.shield = 0; o.phantom = 0; o.fly = 0; o.item = null; o.pendingItem = null; o.itemRolling = 0; slow(o, 2); o.speed *= 0.6; }
     if (!hit.length) { consolation(k, line('power.deconstruction.none')); return; }
     k.boost = Math.max(k.boost, 1.2); k.boostPower = 1.4; sfxFor(k, 'boost'); heard(hit, 'motion'); const n = hit.length;
     spawnVfx('shockwave', { kart: k, color: 0x5f9a48, r: DECONSTRUCTION_RANGE }); impact(hit, 'impact', 0x5f9a48); impact(hit, 'puff', 0xb7c99a);
@@ -148,7 +173,8 @@ export function applyPower(k, id) {
   }
   else if (id === 'amendement') {
     const a = foeAhead(k, G.karts); const t = a && !a.finished ? a : null;
-    if (t) { spawnVfx('puff', { kart: k, color: 0xb14cff }); spawnVfx('puff', { kart: t, color: 0xb14cff }); const p = { ...k.pos }, h = k.heading, i = k.idx, l = k.lap, sp = k.speed; k.pos.x = t.pos.x; k.pos.z = t.pos.z; k.heading = t.heading; k.idx = t.idx; k.lap = t.lap; t.pos.x = p.x; t.pos.z = p.z; t.heading = h; t.idx = i; t.lap = l; k.speed = Math.max(sp, t.speed); t.speed *= 0.6; k.maxLap = Math.max(k.maxLap, k.lap); k.hazardGrace = 1; t.hazardGrace = 1; sfxFor(k, 'teleport'); sfxFor(t, 'teleport'); spawnVfx('puff', { kart: k, color: 0xb14cff }); spawnVfx('puff', { kart: t, color: 0xb14cff }); tell(k, line('power.amendement.use'), line('power.amendement.hit', { name }), [t]); }
+    if (t && roadAhead(k, t) > AMENDEMENT_RANGE) consolation(k, line('power.amendement.far'));   // no more jumping a whole straight
+    else if (t) { spawnVfx('puff', { kart: k, color: 0xb14cff }); spawnVfx('puff', { kart: t, color: 0xb14cff }); const p = { ...k.pos }, h = k.heading, i = k.idx, l = k.lap, sp = k.speed; k.pos.x = t.pos.x; k.pos.z = t.pos.z; k.heading = t.heading; k.idx = t.idx; k.lap = t.lap; t.pos.x = p.x; t.pos.z = p.z; t.heading = h; t.idx = i; t.lap = l; k.speed = Math.max(sp, t.speed); t.speed *= 0.6; k.maxLap = Math.max(k.maxLap, k.lap); k.hazardGrace = 1; t.hazardGrace = 1; sfxFor(k, 'teleport'); sfxFor(t, 'teleport'); spawnVfx('puff', { kart: k, color: 0xb14cff }); spawnVfx('puff', { kart: t, color: 0xb14cff }); tell(k, line('power.amendement.use'), line('power.amendement.hit', { name }), [t]); }
     else consolation(k, line('power.amendement.none'));
   }
   else if (id === 'megaphone') {

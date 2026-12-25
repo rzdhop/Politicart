@@ -338,6 +338,12 @@ export const LINES = {
         'AMENDEMENT DE ${name} : VOUS RECULEZ',
         'AMENDEMENT ADOPTÉ : ${name} A VOTRE PLACE',
       ],
+      far: [
+        'AMENDEMENT : ADVERSAIRE TROP LOIN, BOOST',
+        'AMENDEMENT IRRECEVABLE : TROP LOIN DEVANT, BOOST',
+        'AMENDEMENT : HORS DE PORTÉE, BOOST',
+        'TROP LOIN DEVANT : L’AMENDEMENT DEVIENT BOOST',
+      ],
       none: [
         'AMENDEMENT : PERSONNE DEVANT, BOOST',
         'AMENDEMENT SANS OBJET : BOOST',
@@ -593,6 +599,40 @@ export const LINES = {
       'LANGUE DE BOIS : « CE N’EST PAS LE SUJET »',
       'LANGUE DE BOIS : « JE NE RÉPONDRAI PAS À ÇA »',
       'LANGUE DE BOIS : « LAISSEZ LA JUSTICE TRAVAILLER »',
+    ],
+  },
+  spared: {
+    global: [
+      'DÉJÀ TOUCHÉ·E : ÇA NE VOUS ATTEINT PAS',
+      'ÉPARGNÉ·E : VOUS VENEZ D’ENCAISSER',
+      'DÉJÀ SERVI·E : ÇA PASSE AU-DESSUS',
+      'TRÊVE : ON NE TIRE PAS SUR L’AMBULANCE',
+    ],
+  },
+  alert: {
+    dossier: [
+      'ATTENTION : DOSSIER DERRIÈRE VOUS',
+      'ALERTE : UN DOSSIER ARRIVE',
+      'DOSSIER EN APPROCHE : ÉCARTEZ-VOUS',
+      'ATTENTION : ON VOUS SORT UN DOSSIER',
+    ],
+    motion: [
+      'ATTENTION : MOTION DE CENSURE SUR VOUS',
+      'ALERTE : LA MOTION VOUS VISE',
+      'MOTION EN APPROCHE : PROTÉGEZ-VOUS',
+      'ATTENTION : LA CENSURE ARRIVE',
+    ],
+    bravm: [
+      'ATTENTION : BRAV-M DERRIÈRE VOUS',
+      'ALERTE : LA BRAV-M ARRIVE',
+      'BRAV-M EN APPROCHE : ÉCARTEZ-VOUS',
+      'ATTENTION : SIRÈNE DANS LE DOS',
+    ],
+    factcheck: [
+      'ATTENTION : FACT-CHECKING DERRIÈRE VOUS',
+      'ALERTE : ON VÉRIFIE VOS CHIFFRES',
+      'FACT-CHECKING EN APPROCHE : ÉCARTEZ-VOUS',
+      'ATTENTION : LES VÉRIFICATEURS ARRIVENT',
     ],
   },
 };

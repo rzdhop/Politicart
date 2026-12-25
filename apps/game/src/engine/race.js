@@ -66,7 +66,7 @@ function makeKart(def, isAI, style) {
   // from the start (util.js doubles): a kart that gains a key or changes a field's kind mid-race costs a recompilation.
   const kart = {
     def, style, stats: def.stats, isAI, mesh, pos: doubles({ x: 0, z: 0 }), heading: 0, speed: 0,
-    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, fly: 0, relance: 0, relanceTimer: 0,
+    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, slowMul: 0.55, spared: 0, fly: 0, relance: 0, relanceTimer: 0,
     item: null, itemRolling: 0, pendingItem: null, itemTimer: 0, powerCd: 8 + rand(0, 6), powerUses: 0,
     y: 0, vy: 0, air: false, trick: false, rampPrev: null, slip: 0, confused: 0, pitGrace: 0, padGrace: 0, steer: 0, phantom: 0,
     kx: 0, kz: 0, bump: 0, bumpCd: 0, bumpPower: 1, bumpSide: 1, shield: 0, rabot: 0, capped: 0,
