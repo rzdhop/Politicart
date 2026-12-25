@@ -53,7 +53,7 @@ import { WebSocketServer } from 'ws';
 import { emptyOwned } from '../../game/src/engine/catalog.js';
 import { TRACKS } from '../../game/src/engine/data.js';
 import { levelFromXp } from '../../game/src/engine/progress.js';
-import { accountApi, clientAddress } from './accounts.js';
+import { accountApi, addressKey, clientAddress } from './accounts.js';
 import { dashboardApi, recordRace, recordSolo } from './dashboard.js';
 import { bonusOf, economyApi, settleRace } from './economy.js';
 import { cleanName, newCode, Room } from './lobby.js';
@@ -77,7 +77,10 @@ const SEND_LIMIT = 1024 * 1024;
 // them at once (POLITIKART_MAX_RACES). A socket costs memory and a ping: MAX_CONNS in all. A connection drives at a
 // screen's rate, up to 240 Hz, plus its pings (FAST_PER_S), and clicks through a lobby far slower (SLOW_PER_10S):
 // one that sends more is not a player and is closed.
-const MAX_RACES = Number(process.env.POLITIKART_MAX_RACES) || 16, MAX_CONNS = 400, FAST_PER_S = 600, SLOW_PER_10S = 100;
+// One address may hold MAX_CONNS_PER_ADDR of the sockets (POLITIKART_MAX_CONNS_PER_ADDR): a household or a phone
+// operator's shared address fits, one machine opening them all does not.
+const MAX_RACES = Number(process.env.POLITIKART_MAX_RACES) || 16, FAST_PER_S = 600, SLOW_PER_10S = 100;
+const MAX_CONNS = Number(process.env.POLITIKART_MAX_CONNS) || 2000, MAX_CONNS_PER_ADDR = Number(process.env.POLITIKART_MAX_CONNS_PER_ADDR) || 32;
 /**
  * The headers every page and file goes out with. The policy lets the page
  * load only its own scripts (no inline one, no eval: the build has neither),
@@ -120,7 +123,8 @@ const matchesEtag = (header, etag) => String(header ?? '').split(',').some(t => 
 function serveFile(req, res, file, rel) {
   let st; try { st = statSync(file); } catch { st = null; }
   if (!st || !st.isFile()) {
-    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    // never kept by a cache: after a deploy the edge would go on answering 404 for a file that now exists
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
     res.end(rel === '/index.html' ? 'The game is not built yet: run `npm run build -w @politikart/game`.' : 'Not found');
     return;
   }
@@ -171,7 +175,7 @@ function serveFile(req, res, file, rel) {
  * snapshot (MAX_BUFFERED; tests lower it).
  * Resolves to `{ port, close() }` once listening.
  */
-export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, trustProxy }) {
+export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, maxConnsPerAddr = MAX_CONNS_PER_ADDR, trustProxy }) {
   const root = resolve(staticDir);
   const rooms = new Map();          // code -> Room
   const races = new Map();          // code -> race handle
@@ -218,8 +222,14 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     if (rel.endsWith('/')) rel += 'index.html';
     const file = normalize(join(root, rel));
     if (file !== root && !file.startsWith(root + sep)) { res.writeHead(403).end(); return; }
+    // a source map is the whole source, admin screens included: never served, even if a build left one there
+    if (rel.endsWith('.map')) { res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }).end('Not found'); return; }
     serveFile(req, res, file, rel);
   }
+
+  // A proxy in front (cloudflared, Caddy) keeps its connections to this server open for 90 s and reuses them: with
+  // Node's 5 s the server closed one just as a POST was being written on it, and the player got a 502.
+  http.keepAliveTimeout = 95_000; http.headersTimeout = 100_000;
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 16 * 1024 });
   wss.on('error', e => console.error('socket server error:', e));
@@ -328,6 +338,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
   function start(c, room, force = false) {
     if (force) { if (room.phase !== 'lobby') return c && fail(c.id, 'La course a déjà commencé.'); }
     else { const why = room.cannotStart(c.id); if (why) return fail(c.id, why); }
+    if (draining) return c && fail(c.id, 'Le serveur redémarre : réessayez dans une minute.');
     if (races.size >= maxRaces) return c && fail(c.id, 'Le serveur est plein : réessayez dans quelques minutes.');
     room.phase = 'race';
     const roster = room.roster(), trackIdx = room.trackIdx;
@@ -486,9 +497,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     ping: (c, m) => send(c.id, { t: 'pong', n: Number.isFinite(m.n) ? m.n : 0, at: Number.isFinite(m.at) ? m.at : 0 }),
   };
 
+  const perAddr = new Map();        // address key -> open sockets
+  let draining = false;             // stopping: no new socket, no new race, the races under way finish
   wss.on('connection', (ws, req) => {
-    if (conns.size >= maxConns) { ws.close(1013, 'server full'); return; }
-    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: clientAddress(req, trustProxy), forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
+    const from = clientAddress(req, trustProxy), fromKey = addressKey(from);
+    if (draining || conns.size >= maxConns || (perAddr.get(fromKey) ?? 0) >= maxConnsPerAddr) { ws.close(1013, draining ? 'server restarting' : 'server full'); return; }
+    perAddr.set(fromKey, (perAddr.get(fromKey) ?? 0) + 1);
+    const c = { ws, id: randomUUID(), name: '', code: null, alive: true, missed: 0, user: null, queue: Promise.resolve(), addr: from, forwarded: String(req.headers['x-forwarded-for'] || '').slice(0, 200), fast: { n: 0, at: 0 }, slow: { n: 0, at: 0 } };
     conns.set(c.id, c);
     /** Count one message against a window of `ms`; false once the connection has sent more than `max` in it. */
     const within = (w, max, ms) => { const t = Date.now(); if (t - w.at > ms) { w.at = t; w.n = 0; } return ++w.n <= max; };
@@ -505,7 +520,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       // One message at a time per connection: hello may wait on the store, and what follows it must see its outcome.
       if (h) c.queue = c.queue.then(() => h(c, m)).catch(e => console.error('message ' + m.t + ' failed:', e));
     });
-    ws.on('close', () => { leaveRoom(c); conns.delete(c.id); c.queue = c.queue.then(() => setUser(c, null)).catch(console.error); });
+    ws.on('close', () => { leaveRoom(c); conns.delete(c.id); const left = (perAddr.get(fromKey) ?? 1) - 1; if (left > 0) perAddr.set(fromKey, left); else perAddr.delete(fromKey); c.queue = c.queue.then(() => setUser(c, null)).catch(console.error); });
   });
 
   // Hosts behind proxies drop idle sockets; a ping every 15 s also reaps dead clients.
@@ -521,7 +536,22 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       port: http.address().port,
       rooms,
       live,
-      close: () => new Promise(done => { clearInterval(beat); for (const r of races.values()) r.stop(); for (const c of conns.values()) c.ws.terminate(); wss.close(); http.close(() => done()); }),
+      /**
+       * Stop. With `drainMs`, the races under way are first left to finish and be paid, for that long at most:
+       * no new socket and no new race meanwhile. Then every socket is closed with 1012 (« service restart »).
+       */
+      close: async ({ drainMs = 0 } = {}) => {
+        draining = true;
+        const until = Date.now() + drainMs;
+        while (races.size && Date.now() < until) await new Promise(wait => setTimeout(wait, 250));
+        clearInterval(beat);
+        for (const r of races.values()) r.stop();
+        for (const c of conns.values()) c.ws.close(1012, 'server restarting');
+        await new Promise(wait => setTimeout(wait, 50));                    // the close frames leave before the sockets go
+        for (const c of conns.values()) c.ws.terminate();
+        wss.close(); http.closeIdleConnections?.();
+        await new Promise(done => http.close(() => done()));
+      },
     }));
   }));
 }

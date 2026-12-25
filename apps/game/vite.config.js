@@ -48,9 +48,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
-    // The maps are written but never referenced from the chunks: a browser
-    // only fetches one when the developer tools ask for it.
-    sourcemap: 'hidden',
+    // No source map in a build that is served: a map is the whole source, admin
+    // screens included, and anyone could fetch it. POLITIKART_SOURCEMAP=1 writes
+    // them (unreferenced from the chunks) for a build debugged locally; the game
+    // server refuses to serve one either way.
+    sourcemap: process.env.POLITIKART_SOURCEMAP ? 'hidden' : false,
     // Three.js r128 is a large single dependency; the default 500 kB warning
     // would fire on every build and teach us to ignore it.
     chunkSizeWarningLimit: 1200,

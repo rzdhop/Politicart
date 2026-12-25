@@ -53,6 +53,15 @@ console.log(`  ici :        http://127.0.0.1:${srv.port}/`);
 for (const ip of lan) console.log(`  réseau local : http://${ip}:${srv.port}/`);
 console.log(`  comptes :     ${store.kind === 'postgres' ? 'base Postgres (DATABASE_URL)' : store.kind === 'memory' ? 'en mémoire seulement' : 'fichier ' + (process.env.POLITIKART_DATA || 'apps/server/data/politikart-accounts.json')}`);
 
-const stop = () => { srv.close().then(() => store.close()).then(() => process.exit(0)); };
+// On a stop (a deploy, `docker stop`), the races under way get POLITIKART_DRAIN_S seconds to finish and be paid
+// (the container's stop grace period must be longer); a second signal, or a stop that hangs, ends at once.
+const drainMs = Math.max(0, Number(process.env.POLITIKART_DRAIN_S ?? 0)) * 1000;
+let stopping = false;
+const stop = () => {
+  if (stopping) process.exit(0);
+  stopping = true;
+  setTimeout(() => process.exit(0), drainMs + 5000).unref();
+  srv.close({ drainMs }).then(() => store.close()).catch(e => console.error('stop failed:', e)).finally(() => process.exit(0));
+};
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

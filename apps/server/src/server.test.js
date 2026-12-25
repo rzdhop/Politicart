@@ -111,6 +111,21 @@ describe('http', () => {
     expect((await fetch(url('/'), { headers: { 'x-forwarded-proto': 'https' } })).headers.get('strict-transport-security')).toMatch(/max-age=\d+/);
   });
 
+  it('gives one address its share of the sockets, tells them of a restart, and never serves a source map', async () => {
+    const closed = ws => new Promise(ok => ws.on('close', code => ok(code)));
+    const open = port => { const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`); return new Promise(ok => ws.on('open', () => ok(ws))); };
+    const two = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000, maxConnsPerAddr: 2 });
+    const a = await open(two.port), b = await open(two.port), c = await open(two.port);
+    expect(await closed(c)).toBe(1013);                                     // the third from one address is turned away
+    const leaving = closed(a);
+    a.close(); await leaving;
+    const d = await open(two.port);                                         // a place freed is a place given back
+    const restart = Promise.all([closed(b), closed(d)]);
+    expect((await fetch(`http://127.0.0.1:${two.port}/assets/anything.js.map`)).status).toBe(404);
+    await two.close();
+    expect(await restart).toEqual([1012, 1012]);                            // « service restart », which a client may answer by reconnecting
+  });
+
   it('closes a socket that talks faster than any player, and takes no more sockets or races than it was given', async () => {
     const closed = ws => new Promise(ok => ws.on('close', code => ok(code)));
     const flood = new WebSocket(`ws://127.0.0.1:${srv.port}/ws`); await new Promise(ok => flood.on('open', ok));
