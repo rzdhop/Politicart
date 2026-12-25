@@ -61,6 +61,14 @@ const codeSplitting = {
     { name: 'engine-stage', test: /[\\/]src[\\/]engine[\\/](preview|hemicycle)\.js$/, priority: 5 },
     { name: 'engine-box', test: /[\\/]src[\\/]engine[\\/]lootbox\.js$/, priority: 5 },
     { name: 'screens-admin', test: /[\\/]src[\\/]ui[\\/](screens[\\/]AdminScreen|screens[\\/]DashboardScreen|GodConsole)\.tsx$/, priority: 5 },
+    // One chunk per circuit's decor (engine/decor/index.js loads the chosen circuit's), and the props two circuits share.
+    { name: 'decor-elysee', test: /[\\/]engine[\\/]decor[\\/]elysee\.js$/, priority: 5 },
+    { name: 'decor-bourbon', test: /[\\/]engine[\\/]decor[\\/]bourbon\.js$/, priority: 5 },
+    { name: 'decor-versailles', test: /[\\/]engine[\\/]decor[\\/]versailles\.js$/, priority: 5 },
+    { name: 'decor-montmartre', test: /[\\/]engine[\\/]decor[\\/]montmartre(-props)?\.js$/, priority: 5 },
+    { name: 'decor-marseille', test: /[\\/]engine[\\/]decor[\\/]marseille(-corniche|-port)?\.js$/, priority: 5 },
+    { name: 'decor-props-elysee', test: /[\\/]engine[\\/]decor[\\/]elysee-props\.js$/, priority: 5 },           // the Élysée and the Palais Bourbon
+    { name: 'decor-props-versailles', test: /[\\/]engine[\\/]decor[\\/]versailles-props\.js$/, priority: 5 },   // Versailles and Montmartre
     { name: 'engine-race', test: /[\\/]src[\\/]engine[\\/]/, priority: 1 },
   ],
 };
@@ -110,5 +118,7 @@ export default defineConfig({
   // Unit tests. Node environment by default, on purpose: the engine modules
   // under test have no DOM and keeping them that way is the point. The UI
   // tests opt into jsdom per file with a `@vitest-environment jsdom` docblock.
-  test: { environment: 'node', include: ['src/**/*.test.{js,ts,tsx}'] },
+  // The circuits' decor is fetched on demand in the browser; the tests build whole
+  // circuits in one call, so every circuit's decor is registered ahead (decor/all.js).
+  test: { environment: 'node', include: ['src/**/*.test.{js,ts,tsx}'], setupFiles: ['./src/engine/decor/all.js'] },
 });
