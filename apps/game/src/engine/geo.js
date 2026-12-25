@@ -247,6 +247,28 @@ function mergeInto(root, isKept) {
 }
 
 /**
+ * The size under which a part's own shadow does not show: two texels of the sun's shadow map (climate.js SHADOW_HALF
+ * and SHADOW_MAP: 0.107 m a texel), which the soft filter spreads over three.
+ */
+export const FINE_CAST = 0.22;
+
+/**
+ * Stop the parts under `root` no bigger than `min` metres in radius from casting a shadow: each is a draw of the
+ * shadow pass every frame for a mark smaller than the map can hold, most of it inside the shadow of the part it is
+ * fixed to. `root` is taken at the scale it is drawn at. Returns how many parts it took out.
+ */
+export function castFromLarge(root, min = FINE_CAST) {
+  let n = 0;
+  root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || !o.castShadow) return;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    if (o.geometry.boundingSphere.radius * o.matrixWorld.getMaxScaleOnAxis() < min) { o.castShadow = false; n++; }
+  });
+  return n;
+}
+
+/**
  * Free what the renderer holds for every object under `root`, which is
  * leaving the screen for good: the geometries' buffers, the instance
  * buffers of every InstancedMesh (r128 frees those only on the mesh's own

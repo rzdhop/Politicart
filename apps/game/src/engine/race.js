@@ -17,18 +17,18 @@
 import * as THREE from 'three';
 
 import { sfx } from './audio.js';
-import { applyClimate, headlightCone } from './climate.js';
+import { SHADOW_AHEAD, aimSun, applyClimate, headlightCone } from './climate.js';
 import { CHARACTERS, TRACKS } from './data.js';
 import { updateCyclists } from './cyclists.js';
 import { hintFor, say, setHint } from './events.js';
 import { line } from './lines.js';
 import { pickupItems, stunKart, updateProjectiles } from './items.js';
 import { syncBallotBoxes } from './ballotbox.js';
-import { disposeTree } from './geo.js';
+import { castFromLarge, disposeTree } from './geo.js';
 import { pickupCoins, syncCoins } from './coins.js';
 import { freshTally, pickGoals } from './goals.js';
 import { startEvents, updateEvents } from './raceevents.js';
-import { buildKart } from './kart.js';
+import { buildKart, raceLod } from './kart.js';
 import { myStyle } from './garage.js';
 import { disposePilot } from './pilot.js';
 import { defaultStyle } from './kartstyle.js';
@@ -39,7 +39,7 @@ import { kartCollisions, updateKart, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
-import { CFG, G } from './state.js';
+import { CFG, G, SHADOWS } from './state.js';
 import { buildTrackPhases, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
@@ -49,6 +49,8 @@ import { clamp, lerp, rand, wrapAngle } from './util.js';
 function makeKart(def, isAI, style) {
   style = style ?? defaultStyle(def);
   const mesh = buildKart(def, style);
+  // on « détaillés » the bolts, the lamps and the axles are a quarter of a kart's draws in the shadow pass, for marks the map cannot hold
+  if (SHADOWS() && raceLod() === 'race-high') castFromLarge(mesh);   // never on the server, whose kart has no geometry
   // The trail lives in world space, so it goes into the scene beside the kart, not under it.
   // G.scene exists by now: startField builds it before the grid, joinField runs mid-race.
   const trail = buildTrail(style.trail);
@@ -161,7 +163,7 @@ export function joinField(sl) {
 
 /** Free what the renderer holds for a scene (or any object tree) that is being replaced (geo.js disposeTree), and what the race registered as disposable (textures, materials). */
 export function disposeScene(scene) {
-  // the geometries, the instanced meshes' own buffers, and the lights' shadow maps (the sun's is a render target 2048 px square)
+  // the geometries, the instanced meshes' own buffers, and the lights' shadow maps (the sun's is a render target of its own)
   disposeTree(scene);
   for (const d of G.disposables) if (d && typeof d.dispose === 'function') d.dispose();
   G.disposables = [];
@@ -189,6 +191,9 @@ export function followYaw(k, dt) {
   return CAM.yaw;
 }
 
+/** The sun's offset from the point it lights when no climate set one (the legacy sun). */
+const SUN_OFFSET = Object.freeze({ x: 120, y: 200, z: 80 });
+
 function updateCamera(dt) {
   const k = G.player; const yaw = followYaw(k, dt); const fx = Math.sin(yaw), fz = Math.cos(yaw);
   // A screen held upright sees a narrow slice of the road: widen the lens and
@@ -209,7 +214,11 @@ function updateCamera(dt) {
   const hud = G.fxHud;
   if (hud) { const e = hud.shake * 0.35; camera.position.x += Math.sin(G.time * 67 + 1) * e; camera.position.y += Math.sin(G.time * 47) * e * 0.6 - hud.dip * 0.8; }
   camera.fov = lerp(camera.fov, (k.boost > 0 ? 76 : 65) + narrow * 30 + (hud ? hud.kick * 6 : 0), 1 - Math.exp(-dt * 5)); camera.updateProjectionMatrix();
-  if (G.sun) { const o = G.sunOffset || { x: 120, y: 200, z: 80 }; G.sun.position.set(k.pos.x + o.x, k.y + o.y, k.pos.z + o.z); G.sun.target.position.set(k.pos.x, k.y, k.pos.z); G.sun.target.updateMatrixWorld(); }
+  // the sun's shadow box, over what the camera looks at: ahead of it along its view, at the kart's height, on the map's texel grid (climate.js)
+  if (G.sun) {
+    camera.getWorldDirection(AHEAD); const h = Math.hypot(AHEAD.x, AHEAD.z) || 1;
+    aimSun(G.sun, G.sunOffset || SUN_OFFSET, camera.position.x + AHEAD.x / h * SHADOW_AHEAD, k.y, camera.position.z + AHEAD.z / h * SHADOW_AHEAD);
+  }
 }
 
 // ---------- Wrong way ----------
