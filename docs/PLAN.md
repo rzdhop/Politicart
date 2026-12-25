@@ -112,7 +112,7 @@ Sept agents ont joué au build fusionné dans un vrai navigateur, sur un serveur
 | Chronomètre illisible sur ciel clair (« 8:41.88 » pour 0:41.88) | 3 testeurs | Police du corps en chiffres tabulaires, blanche avec ombre |
 | Tableau de bord : champs non stylés ; débit annoncé à 99 999 pour 655 repris | 1 testeur | Champs habillés ; le message donne le montant réellement repris |
 
-**Confié à un agent modélisateur.** La rive ouest de Marseille (60 à 82 % du tour) : la mer traverse le terrain, pas de falaise alors que la route est 13 à 18 m au-dessus. Défaut ancien, confirmé sur les deux niveaux.
+**Rive ouest de Marseille, refaite par un agent modélisateur (dans la branche).** La mer sous la Corniche était une nappe posée sur le relief, qui montait jusqu'à 18 m et s'étalait sur la colline. C'est maintenant une seule nappe plate au niveau de la mer ; le terrain au-delà de la route côtière descend sous l'eau, avec une bande de calcaire, des rochers et les embruns sur la ligne d'eau ; maisons, arbres et palmiers ne sont plus posés dans l'eau. Marseille y gagne 45 772 triangles en « détaillés » (839 114 → 793 342) ; les quatre autres circuits sont identiques au sommet près. Reste imparfait : entre 60 et 63 % du tour la vue donne sur un cap de pelouse et non sur la mer, et la ligne d'eau est plus grossière en « légers ».
 
 **À faire, issu de ces tests.**
 
