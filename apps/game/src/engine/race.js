@@ -122,7 +122,7 @@ export function startField(slots, { seed = 0, decor = true, difficulty = 'normal
   // DEC-055: the circuit built ahead while the player chose (prebuild.js), when it is this one at this detail and seed; else built below as before.
   const pre = takePrebuilt({ trackIdx: G.trackIdx, seed });
   const scene = pre ? pre.scene : new THREE.Scene();
-  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.nightMats = []; G.hazeMats = []; G.weather = null; G.wet = 0;
+  G.scene = scene; G.animated = []; G.hazards = []; G.projectiles = []; G.crowd = []; G.lamps = []; G.disposables = []; G.wetMats = []; G.nightMats = []; G.hazeMats = []; G.nightVis = []; G.weather = null; G.wet = 0;
   G.entitySeq = 0;   // before the track: its static obstacles take the first ids, the same on every side
   let rest = pre ? pre.gen : null;   // what a streamed race still has to build
   if (pre) applyPrebuilt(pre);

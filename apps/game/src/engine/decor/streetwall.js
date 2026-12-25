@@ -39,6 +39,8 @@ import { perBuild } from './life.js';
 export const SETBACK = 2.5, MIN_RUN = 14, VIEW = 42, CHUNKS = 6;
 /** How bright the lit windows are at full night (the emissive map's strength). */
 export const NIGHT_GLOW = 1.15;
+/** A shop's awning: how far it reaches over the pavement and how much it drops; and how far a hanging sign sticks out. */
+export const AWNING_OUT = 1.5, AWNING_DROP = 0.5, SIGN_OUT = 1.25;
 /** How far the eave leans back and rises, and how deep a run's gable is. */
 const EAVE_BACK = 0.55, EAVE_RISE = 2.1, GABLE = 7;
 /** Half the crossing's street, kept open either side of it. */
@@ -199,7 +201,7 @@ export function* buildStreetWall(world, track, layout) {
   if (material.emissiveMap) nightMaterial(material, NIGHT_GLOW);
   const [fMin, fMax] = cfg.floors || [1, 2], rows = atlas.rows, nH = atlas.houses.length;
   const chunks = Array.from({ length: CHUNKS }, () => quads());
-  const stats = { houses: 0, triangles: 0, metres: 0 };
+  const stats = { houses: 0, triangles: 0, metres: 0, shops: 0 };
   const point = (i, sg) => { const s = S[i % N], off = s.hw + PAVEMENT + SETBACK; return { x: s.x + s.sx * off * sg, z: s.z + s.sz * off * sg, y: s.y || 0, i: i % N }; };
 
   /** One house between wall points A and B (A first along the lap), on side sg; `end` is -1 / 1 when it closes its run at A / B. Returns its top. */
@@ -214,7 +216,18 @@ export function* buildStreetWall(world, track, layout) {
     const band = (y0, y1, row) => q.add([L.x, y0, L.z, H.u0, row.v0], [R.x, y0, R.z, H.u1, row.v0], [R.x, y1, R.z, H.u1, row.v1], [L.x, y1, L.z, H.u0, row.v1], nx, 0, nz);
     let top = base + GROUND_M;
     // the ground floor's row also covers the skirt down to the foot: on a slope its plinth is stretched, not its floors
-    band(foot, top, (h + stats.houses) % 3 === 2 ? rows.ground2 : rows.ground);
+    const blind = (h + stats.houses) % 3 === 2, rel = blind ? null : atlas.relief(h);
+    band(foot, top, blind ? rows.ground2 : rows.ground);
+    // The relief (true parallax, a few triangles from the same atlas): a shop's awning, sloping out over the
+    // pavement, and a sign hanging square to the wall, which sweeps past and tells the speed.
+    if (rel) {
+      const A0 = rel.awning, ux = dx / len, uz = dz / len, ins = A0.inset * len, ay = top - A0.drop + 0.12;
+      const lx = L.x + ux * ins, lz = L.z + uz * ins, rx = R.x - ux * ins, rz = R.z - uz * ins, ox = nx * AWNING_OUT, oz = nz * AWNING_OUT;
+      q.add([lx + ox, ay - AWNING_DROP, lz + oz, A0.u0, A0.v0], [rx + ox, ay - AWNING_DROP, rz + oz, A0.u1, A0.v0], [rx, ay, rz, A0.u1, A0.v1], [lx, ay, lz, A0.u0, A0.v1], nx * 0.35, 0.94, nz * 0.35);
+      const [su, sv] = rel.sign, sx = L.x + ux * (ins + 0.2), sz = L.z + uz * (ins + 0.2), sy = top - 0.75;
+      q.add([sx + nx * 0.15, sy, sz + nz * 0.15, su, sv], [sx + nx * SIGN_OUT, sy, sz + nz * SIGN_OUT, su, sv], [sx + nx * SIGN_OUT, sy + 0.7, sz + nz * SIGN_OUT, su, sv], [sx + nx * 0.15, sy + 0.7, sz + nz * 0.15, su, sv], ux, 0, uz);
+      stats.shops++;
+    }
     for (let p = 0; p < pairs; p++) { band(top, top + FLOORS_M, p === 0 && pairs > 1 ? rows.floors2 : (h % 2 ? rows.floors2 : rows.floors)); top += FLOORS_M; }
     // the eave: leaning back from the wall's head to the ridge
     const bx = -nx * EAVE_BACK, bz = -nz * EAVE_BACK, slope = Math.hypot(EAVE_RISE, EAVE_BACK), ny = EAVE_BACK / slope, nh = EAVE_RISE / slope, ev = rows.eave;

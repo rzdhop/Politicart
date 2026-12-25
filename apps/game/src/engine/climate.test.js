@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { beforeEach, describe, expect, it } from 'vitest';
 
-import { CLIMATE_IDS, CLIMATES, LEGACY, SHADOW_HALF, SHADOW_MAP, WET_ROUGHNESS, WET_SHADE, aimSun, applyClimate, headlightCone, pickClimate, sunOffset, updateWeather } from './climate.js';
+import { CLIMATE_IDS, CLIMATES, LEGACY, SHADOW_HALF, SHADOW_MAP, WET_ROUGHNESS, WET_SHADE, aimSun, applyClimate, headlightCone, nightVisible, pickClimate, sunOffset, updateWeather } from './climate.js';
 import { TRACKS } from './data.js';
 import { chooseLayout } from './layout.js';
 import { resetMachine } from './machine.js';
@@ -19,7 +19,7 @@ const named = (scene, name) => { const out = []; scene.traverse(o => { if (o.nam
 function fresh(heads = []) {
   const scene = new THREE.Scene();
   G.lamps = heads.map(([x, y, z]) => { const head = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5)); head.position.set(x, y, z); scene.add(head); return { head, rise: 6.4 }; });
-  G.animated = []; G.disposables = []; G.layout = null; G.wetMats = []; G.weather = null; G.scene = scene;
+  G.animated = []; G.disposables = []; G.layout = null; G.wetMats = []; G.nightVis = []; G.weather = null; G.scene = scene;
   return scene;
 }
 
@@ -236,6 +236,16 @@ describe('the weather during a race (D14)', () => {
     expect(G.sun.intensity).toBe(123);
     updateWeather(60);                                                  // in a change: written again
     expect(G.sun.intensity).not.toBe(123);
+  });
+
+  it('shows what belongs to the night after dark and what belongs to the day before it, both drawn through the first frames', () => {
+    const { scene } = built(), fireflies = new THREE.Object3D(), petals = new THREE.Object3D();
+    scene.add(fireflies, petals); nightVisible(fireflies, true); nightVisible(petals, false);
+    updateWeather(0); expect([fireflies.visible, petals.visible]).toEqual([true, true]);          // priming
+    for (let i = 0; i < 4; i++) updateWeather(0);
+    expect([fireflies.visible, petals.visible]).toEqual([false, true]);
+    updateWeather(200); expect([fireflies.visible, petals.visible]).toEqual([true, false]);
+    const late = nightVisible(new THREE.Object3D(), false); expect(late.visible).toBe(false);     // registered once the race is lit: set at once
   });
 
   it('a race whose plan never reaches night or rain builds neither', () => {

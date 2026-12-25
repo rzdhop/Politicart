@@ -40,6 +40,8 @@ export const ATLAS_H_M = ATLAS_M / 2;
 /** Pixels per metre: 1024 x 512 on « légers », 2048 x 1024 on « détaillés ». */
 export const atlasScale = () => (getPoly() === 'high' ? 40 : 20);
 
+/** How far below a ground floor's top a shop's window starts (its awning hangs there). */
+export const SHOP_TOP = 1.45;
 /** The rows, top to bottom, with their top edge in metres from the atlas' top. */
 export const ROWS = Object.freeze((() => {
   const rows = {}; let y = GUTTER_M / 2;
@@ -80,12 +82,32 @@ export const STYLES = Object.freeze({
   versailles: Object.freeze({
     kind: 'park', roof: '#2f5a2c', plinth: '#cfc4a8', glass: '#1e3a1f',
     houses: Object.freeze([
-      house(9.6, '#3f7038', '#2a4f26', '#e9dfc4', ['niche', 'statue', '#e9e2d0']),
-      house(8, '#3a6a34', '#2a4f26', '#e9dfc4', ['niche', 'alley', '#bcd6a0']),
-      house(11.2, '#447a3c', '#2a4f26', '#e9dfc4', ['gate', '', '#d4af37']),
-      house(7.2, '#3c6c36', '#2a4f26', '#e9dfc4', ['niche', 'vase', '#e9e2d0']),
-      house(8.8, '#41753a', '#2a4f26', '#e9dfc4', ['niche', 'alley', '#c6dca8']),
-      house(6.4, '#386632', '#2a4f26', '#e9dfc4', ['niche', 'statue', '#e9e2d0']),
+      house(9.6, '#5c9a4e', '#2a4f26', '#e9dfc4', ['niche', 'statue', '#e9e2d0']),
+      house(8, '#56924a', '#2a4f26', '#e9dfc4', ['niche', 'alley', '#bcd6a0']),
+      house(11.2, '#62a254', '#2a4f26', '#e9dfc4', ['gate', '', '#d4af37']),
+      house(7.2, '#58954c', '#2a4f26', '#e9dfc4', ['niche', 'vase', '#e9e2d0']),
+      house(8.8, '#5f9e51', '#2a4f26', '#e9dfc4', ['niche', 'alley', '#c6dca8']),
+      house(6.4, '#538e47', '#2a4f26', '#e9dfc4', ['niche', 'statue', '#e9e2d0']),
+    ]),
+  }),
+});
+
+/**
+ * The shop strips: a street's worth of ground floors alone, for circuits
+ * whose buildings are real blocks (the two Paris circuits): the blocks'
+ * ground floor takes the strip as its texture, repeating every ATLAS_M
+ * metres, in place of a plain wall with a few dark panes.
+ */
+export const STRIPS = Object.freeze({
+  paris: Object.freeze({
+    kind: 'town', roof: '#5b626d', plinth: '#a89c84', glass: '#26303f',
+    houses: Object.freeze([
+      house(9.6, '#cdbf9f', '#5b626d', '#e9e0cc', ['shop', 'MAISON DU 49.3 · HAUTE COUTURE', '#1c1c1c']),
+      house(8, '#d2c5a6', '#5b626d', '#ece4d0', ['bar', 'CAFÉ DE LA MOTION DE CENSURE', '#6b1f2a']),
+      house(6.4, '#c9bb9b', '#5b626d', '#e9e0cc', ['door', '', '#1f3a2a']),
+      house(8.8, '#cfc2a3', '#5b626d', '#ece4d0', ['shop', 'LIBRAIRIE DES PROMESSES', '#1f3a5f']),
+      house(7.2, '#cdbf9f', '#5b626d', '#e9e0cc', ['shop', 'PRESSING DES AFFAIRES', '#2e5d3a']),
+      house(11.2, '#d2c5a6', '#5b626d', '#ece4d0', ['shop', 'PHARMACIE DE LA DISSOLUTION', '#1d7a4a']),
     ]),
   }),
 });
@@ -108,7 +130,15 @@ export function atlasLayout(styleId) {
   for (const [name, r] of Object.entries(ROWS)) rows[name] = { v0: 1 - (r.y + r.h) / ATLAS_H_M, v1: 1 - r.y / ATLAS_H_M, h: r.h };
   // a bare spot: the strip of wall between two floors' windows, 0.15 m in from the house's left edge
   const plain = i => [houses[i].u0 + 0.15 / ATLAS_M, 1 - (ROWS.floors.y + FLOORS_M / 2 - 0.05) / ATLAS_H_M];
-  return { style, houses, rows, plain };
+  // What a shop offers the relief (streetwall.js), in the first ground row: `awning` the strip of its awning's stripes
+  // { u0, u1, v0, v1 } and how far below the row's top it hangs (m), `sign` a spot of its fascia's plain colour [u, v].
+  const vOf = m => 1 - (ROWS.ground.y + m) / ATLAS_H_M;
+  const relief = i => {
+    const h = style.houses[i], H = houses[i];
+    if (h.shop[0] !== 'shop' && h.shop[0] !== 'bar') return null;
+    return { awning: { u0: H.u0 + 0.3 / ATLAS_M, u1: H.u1 - 0.3 / ATLAS_M, v0: vOf(SHOP_TOP + 0.16), v1: vOf(SHOP_TOP - 0.1), drop: SHOP_TOP, inset: 0.3 / h.w }, sign: [H.u0 + 0.4 / ATLAS_M, vOf(0.7)] };
+  };
+  return { style, houses, rows, plain, relief };
 }
 
 // ---------- Drawing ----------
@@ -222,7 +252,7 @@ function ground(c, x0, y0, hs, st, rnd, alt) {
   }
   // the shop: the fascia with its name, then the window and the door under an awning's shade
   fascia(c, x0 + 0.3, y0 + 0.55, hs.w - 0.6, 0.75, name, tint);
-  const top = y0 + 1.45, h = foot - 0.55 - top, dw = 1.1, dx = x0 + hs.w - 0.5 - dw, ww = dx - 0.3 - (x0 + 0.5);
+  const top = y0 + SHOP_TOP, h = foot - 0.55 - top, dw = 1.1, dx = x0 + hs.w - 0.5 - dw, ww = dx - 0.3 - (x0 + 0.5);
   // the window: a lit back wall, a floor line, and things on show
   opening(c, x0 + 0.5, top, ww, h, kind === 'bar' ? '#4a3524' : '#5a4a3a');
   c.fillStyle = kind === 'bar' ? 'rgba(255,200,120,0.55)' : 'rgba(255,236,190,0.6)'; c.fillRect(x0 + 0.7, top + 0.3, ww - 0.4, h * 0.5);
@@ -257,7 +287,7 @@ function eave(c, x0, y0, hs, st, rnd) {
 /** Foliage: a mass of the hedge's green with clusters of lighter and darker leaves, and the trellis' faint lattice. */
 function foliage(c, x0, y0, w, h, color, rnd) {
   c.fillStyle = color; c.fillRect(x0, y0 - GUTTER_M / 2, w, h + GUTTER_M);
-  for (let i = 0; i < w * h * 9; i++) { c.fillStyle = rnd() < 0.5 ? 'rgba(20,50,18,0.3)' : 'rgba(150,200,110,0.22)'; c.beginPath(); c.arc(x0 + rnd() * w, y0 + rnd() * h, 0.1 + rnd() * 0.22, 0, 7); c.fill(); }
+  for (let i = 0; i < w * h * 9; i++) { c.fillStyle = rnd() < 0.4 ? 'rgba(20,50,18,0.2)' : 'rgba(190,230,130,0.24)'; c.beginPath(); c.arc(x0 + rnd() * w, y0 + rnd() * h, 0.1 + rnd() * 0.22, 0, 7); c.fill(); }
   c.strokeStyle = 'rgba(0,0,0,0.08)'; c.lineWidth = 0.03;
   for (let i = 0; i <= w / 0.8; i++) { c.beginPath(); c.moveTo(x0 + i * 0.8, y0); c.lineTo(x0 + i * 0.8, y0 + h); c.stroke(); }
   for (let j = 0; j <= h / 0.8; j++) { c.beginPath(); c.moveTo(x0, y0 + j * 0.8); c.lineTo(x0 + w, y0 + j * 0.8); c.stroke(); }
@@ -298,7 +328,7 @@ function parkGround(c, x0, y0, hs, st, rnd, alt) {
 }
 /** The trees behind the hedge: trunks at the foot, then the canopy's masses. */
 function parkFloors(c, x0, y0, hs, st, rnd) {
-  foliage(c, x0, y0, hs.w, FLOORS_M, shade(hs.wall, 0.86), rnd);
+  foliage(c, x0, y0, hs.w, FLOORS_M, shade(hs.wall, 0.92), rnd);
   for (let i = 0; i < hs.w / 1.1; i++) { const cx = x0 + rnd() * hs.w, cy = y0 + rnd() * FLOORS_M * 0.8, r = 0.7 + rnd() * 0.9; c.fillStyle = rnd() < 0.5 ? 'rgba(120,180,90,0.25)' : 'rgba(15,40,14,0.3)'; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.fill(); }
   c.fillStyle = 'rgba(0,0,0,0.2)'; c.fillRect(x0, y0 + FLOORS_M - 0.5, hs.w, 0.5);
 }
@@ -352,6 +382,36 @@ export function facadeAtlas(styleId) {
     for (const x of [map, glow]) if (x) { x.wrapS = THREE.RepeatWrapping; x.wrapT = THREE.ClampToEdgeWrapping; }
     map.anisotropy = 4;
     cache.set(key, t = { map, glow });
+  }
+  return t;
+}
+
+const strips = new Map();
+/**
+ * A shop strip at this detail level, `{ map, glow }`: ATLAS_M metres of
+ * ground floors on a texture that repeats along the street and holds one
+ * floor in its height (1024 x 128 on « légers », twice that on
+ * « détaillés »), with its glow for the night at half the size. Kept for the
+ * session. Headless: empty textures.
+ */
+export function shopStrip(id) {
+  const st = STRIPS[id]; if (!st) return null;
+  const s = atlasScale(), key = id + '@' + s;
+  let t = strips.get(key);
+  if (!t) {
+    const w = Math.round(ATLAS_M * s), h = Math.round(6.4 * s), draw = c => { const rnd = lcg(4099); let x = 0; for (const hs of st.houses) { ground(c, x, 0, hs, st, rnd, false); x += hs.w; } };
+    let glow = null;
+    const map = canvasTexture(w, h, c => {
+      const cv = document.createElement('canvas'); cv.width = w / 2; cv.height = h / 2;
+      const e = cv.getContext('2d'); e.fillStyle = '#000'; e.fillRect(0, 0, cv.width, cv.height); e.setTransform(s / 2, 0, 0, h / 2 / GROUND_M, 0, 0);
+      c.setTransform(s, 0, 0, h / GROUND_M, 0, 0);
+      E = e; try { draw(c); } finally { E = null; }
+      glow = new THREE.CanvasTexture(cv);
+    });
+    glow = glow || new THREE.Texture();   // headless
+    for (const x of [map, glow]) { x.wrapS = THREE.RepeatWrapping; x.wrapT = THREE.ClampToEdgeWrapping; }
+    map.anisotropy = 4;
+    strips.set(key, t = { map, glow });
   }
   return t;
 }

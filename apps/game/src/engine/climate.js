@@ -181,6 +181,19 @@ export function nightMaterial(mat, base = 1) {
 }
 
 /**
+ * An object shown only after dark (`atNight`: fireflies) or only by day
+ * (petals): the weather shows it when the night's strength is on its side
+ * of a half. Registered by the decor like nightMaterial. It is drawn through
+ * the race's first frames whatever the hour, so its program is compiled
+ * before the race and not at the change.
+ */
+export function nightVisible(obj, atNight) {
+  G.nightVis.push({ obj, atNight });
+  if (G.weather && G.weather.frames >= 3) obj.visible = atNight === G.weather.night > 0.5;
+  return obj;
+}
+
+/**
  * A material that stands for the far distance (the skyline's): the weather
  * writes its uniforms uHaze (the fog's colour of this instant), uLight (the
  * day's light, 1 at noon) and uNight (the night's strength). Registered by
@@ -234,6 +247,7 @@ export function updateWeather(t) {
   for (let i = 0; i < w.clouds.list.length; i++) w.clouds.list[i].visible = i < shown;
   // the night's glows (a glow hidden at the start is drawn through its first frames, so its program is compiled before the race)
   for (const m of G.nightMats) m.mat.emissiveIntensity = m.base * s.night;
+  for (const v of G.nightVis) v.obj.visible = !primed || v.atNight === s.night > 0.5;
   // the far distance: the fog's colour, and the day's light measured on the sky's own (1 at noon, a fifth at night)
   if (scene?.fog) w.haze.copy(scene.fog.color); w.light = Math.max(0.18, Math.min(1.15, mix(a.hemi[2], b.hemi[2], k) / CLIMATES.noon.hemi[2]));
   for (const m of G.hazeMats) writeHaze(m, w);

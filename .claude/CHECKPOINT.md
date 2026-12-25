@@ -76,12 +76,21 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
      walls from a painted façade atlas on Marseille, Montmartre and
      Versailles, both tiers (`decor/facade-atlas.js`, `decor/streetwall.js`),
      with windows that light at night; skyline rings and landmark cards on
-     the five circuits (`decor/skyline.js`). **Left:** awnings, hanging
-     signs and terrace cards in relief (R16 § 3.4), the re-skin of Élysée
-     and Bourbon from an atlas (their one façade tile repeats), a brighter
-     Versailles hedge, `streetwall.open` stretches chosen by eye for the
-     views that matter (none set yet), ambient particles that follow a
-     weather change, the roadside relief. **Owner's answers (2026-12-25):**
+     the five circuits (`decor/skyline.js`); awnings and hanging signs in
+     relief on the street walls' shops (4 triangles a shop, same atlas);
+     the Paris blocks' ground floors are a painted street of shops
+     (`facade-atlas.js shopStrip`, `elysee-props.js kit().shops`), their
+     stone tile slid by whole bays per block and its windows varied
+     (`textures.js` facade); a brighter Versailles hedge; fireflies and
+     petals follow a day/night change (`climate.js nightVisible`); hills on
+     empty ground at Montmartre, Versailles and Marseille (`data.js hills`:
+     they stay behind the walls from the road, seen from the heights only).
+     **Left (smaller):** terrace and scooter cards against the walls on
+     « détaillés » (R16 § 3.4), the upper floors of the Paris blocks do not
+     light their windows with the weather (only the build-time batch does),
+     the particles' tint keeps the starting climate, `streetwall.open`
+     stretches (none set, the owner keeps the walls as they stand).
+     **Owner's answers (2026-12-25):**
      the walls stay where they stand (no stretch forced open for now); rain
      takes a little grip, not much: at its wettest a kart turns 6 % less
      and a drift slides 18 % wider (`weather.js WET_TURN, WET_SLIDE`;
@@ -95,7 +104,7 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
      stale-chunk handling after a deploy, Docker build in CI, SRV-6.
   5. Interface: PT-8, PT-9, PT-13, sticky foot on select/tracks, dashboard
      confirmations, InviteBanner in garage/shop/lootbox.
-- **Checks after the maps work:** game 1,468 unit tests (77 files), server
+- **Checks after the maps work:** game 1,469 unit tests (77 files), server
   241, typecheck clean, build about 457 kB brotli. The browser race tests
   (`e2e/game.spec.ts`) time out on the countdown in this container (22.5 s
   against a 20 s limit); the sources from before the maps work take 21.6 to

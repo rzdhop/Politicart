@@ -247,6 +247,8 @@ export const TRACKS = [
     streetwall: { style: 'versailles', floors: [1, 1] },
     // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
     skyline: { style: 'park', marks: ['chateau'] },
+    // the park rolls gently where nothing stands ([x, z, radius, height], x and z at scale 1 like `points`)
+    hills: [[-231, 80, 300, 7], [169, 169, 300, 8], [222, -44, 300, 6], [-204, -196, 300, 7]],
     points: [[0, -160], [110, -160], [150, -100], [110, -40], [150, 20], [120, 90], [40, 110], [-40, 110], [-120, 90], [-150, 20], [-110, -40], [-150, -100], [-110, -160]],
     scale: 4.5, boxRows: [0.04, 0.12, 0.17, 0.24, 0.30, 0.40, 0.465, 0.58, 0.66, 0.755, 0.80, 0.92, 0.985],
     // a knoll after the line, then two terraces: the allées drop 5 m twice (Latone, then the tapis vert), each with a roller, and climb back before the line
@@ -264,6 +266,8 @@ export const TRACKS = [
     streetwall: { style: 'montmartre', floors: [1, 2] },
     // the horizon (decor/skyline.js): the rings' style, and the landmarks the longest straights point at, longest first
     skyline: { style: 'paris', marks: ['sacrecoeur', 'eiffel', 'windmill'] },
+    // the butte's shoulders, where nothing stands: knolls beside the road's own relief ([x, z, radius, height], x and z at scale 1 like `points`)
+    hills: [[-62, 98, 240, 22], [89, 231, 220, 14], [240, -187, 220, 18], [124, 44, 180, 16], [-169, 240, 200, 12]],
     points: [[0, -165], [95, -170], [165, -130], [175, -60], [180, 40], [150, 110], [100, 165], [30, 150], [-40, 172], [-120, 160], [-175, 100], [-160, 20], [-175, -80], [-110, -160]],
     scale: 4.5, boxRows: [0.05, 0.13, 0.20, 0.26, 0.33, 0.40, 0.50, 0.57, 0.66, 0.74, 0.82, 0.865, 0.95],
     // the butte: a climb of 24 m in two steep pitches with a landing between, the place du Tertre on top, a descent in steps with two rises on the other side (DEC-050 replaces A-035's ramps in series)
@@ -284,7 +288,7 @@ export const TRACKS = [
     scale: 4.5, boxRows: [0.05, 0.17, 0.215, 0.31, 0.37, 0.44, 0.52, 0.61, 0.67, 0.74, 0.83, 0.88, 0.96],
     // flat along the quays but for one hump, then the back half climbs 18 m in two pitches to the Corniche, banked along the sea, in the mistral, and drops back to the port over a last rise
     // the garrigue's hills inside the loop, east of the old town's houses: [x, z, radius, height], x and z at scale 1 like `points`
-    hills: [[75, 20, 250, 16], [20, 95, 170, 10]],
+    hills: [[75, 20, 250, 16], [20, 95, 170, 10], [-44, -80, 300, 14], [249, -116, 240, 18], [258, 169, 220, 20]],   // and three more where nothing stands (D14): inside the loop to the north, and two towards the Garde, east of it
     // the Corniche's coast: between these lap fractions the land west of the road falls into the sea, which runs out to x = `edge` (scale 1 like `points`), where the open
     // sea's sheet starts (decor/context.js setCoast cuts the ground, decor/marseille-corniche.js lays the water and dresses the shore)
     coast: { from: 0.585, to: 0.845, edge: -240 },

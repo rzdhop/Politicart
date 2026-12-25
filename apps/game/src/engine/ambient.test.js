@@ -93,6 +93,12 @@ describe('the plan', () => {
     for (const c of ['dusk', 'night']) { expect(names(c)).toContain('fireflies'); expect(names(c)).not.toContain('petals'); }
     for (const c of ['dawn', 'noon', 'golden', 'overcast']) { expect(names(c)).toContain('petals'); expect(names(c)).not.toContain('fireflies'); }
     const bourbon = TRACKS.find(t => t.id === 'bourbon');
+    // a race that passes from day to night has both, each marked for its hour; one that stays by day is as before
+    const versailles = TRACKS.find(t => t.id === 'versailles'), needs = { night: true, rain: false };
+    const turning = ambientPlan(versailles, 'noon', { calm: false, plan: { keys: [{ t: 0, climate: 'noon' }, { t: 60, climate: 'noon' }, { t: 90, climate: 'night' }], needs } });
+    expect(turning.find(o => o.name === 'fireflies').when).toBe('night'); expect(turning.find(o => o.name === 'petals').when).toBe('day');
+    const steady = ambientPlan(versailles, 'noon', { calm: false, plan: { keys: [{ t: 0, climate: 'noon' }], needs: { night: false, rain: false } } });
+    expect(steady.map(o => o.name)).not.toContain('fireflies'); expect(steady.find(o => o.name === 'petals').when).toBeUndefined();
     build('bourbon', 'low'); expect(ambientPlan(bourbon, 'dawn', { calm: false }).map(o => o.name)).not.toContain('mist');
   });
 
