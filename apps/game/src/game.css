@@ -363,3 +363,15 @@ body{--note-h:34px;--note-room:calc(8px + var(--note-h) + 6px + env(safe-area-in
 
 /* The pause menu on a phone held sideways: the kart card is dropped and the panel scrolls, so « Reprendre » is always on screen. */
 @media (max-height:480px){#s-pause #pause-kart{display:none;}#s-pause .panel{max-height:calc(100dvh - 16px);overflow-y:auto;padding-top:12px;padding-bottom:12px;}}
+/* ---------- What quirks mode used to give ----------
+   The page had no doctype until it was given one, and so was laid out in
+   quirks mode. Two of that mode's rules showed on the screens; they are kept
+   here as plain CSS so the screens stay to the pixel what they were.
+   `:where()` keeps them as weak as the browser's own rules they stand for. */
+/* A form ended with a 1em margin (the quirks-mode UA sheet): the gap between Compte's buttons and its message. */
+:where(#ui form){margin-block-end:1em;}
+/* A line holding only an inline element was as tall as that element, not as the block's own line-height:
+   the power's name on the roster was a 20 px line, not 22. */
+:where(#ui .powerbox>b){display:block;}
+/* The same rule on the results: a candidate's detail line (12 px, after a <br>) was a 16 px line, not the cell's 20. */
+:where(#ui .results-table td>br+span){display:block;}

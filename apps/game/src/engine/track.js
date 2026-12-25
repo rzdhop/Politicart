@@ -40,7 +40,7 @@ import { buildCoins } from './coins.js';
 import { EMBANK, GROUND_CELLS, GROUND_SIZE, LAYOUT_SCALE, PAVEMENT, STILL, TERRAIN_REACH, nOf, setDecorScale, setTerrain, shapeGround, still, terrainFlat, terrainY, yAt } from './decor/context.js';
 import { buildAmbient } from './ambient.js';
 import { crowdZones } from './decor/anchors.js';
-import { BUILDERS, DECOR_SURFACES } from './decor/index.js';
+import { BUILDERS, DECOR_SURFACES, decorIdOf, decorState, loadDecor } from './decor/index.js';
 import { flushInstanced, resetInstanced } from './decor/instanced.js';
 import { resetLife } from './decor/life.js';
 import { dressRoadside } from './decor/roadside.js';
@@ -268,10 +268,24 @@ export const SAMPLES_SCALE = LAYOUT_SCALE;
 /** How many samples a lap of `track` has: CFG.samples grown with its scale, so the spacing stays about 2 m (DEC-061). */
 export const samplesOf = track => Math.round(CFG.samples * (track.scale || 1) / SAMPLES_SCALE);
 
-/** Build circuit `track` into `scene`: every phase of buildTrackPhases at once, `opts` as there ({ fold, seed }). */
+/**
+ * Build circuit `track` into `scene`: every phase of buildTrackPhases at once, `opts` as there ({ fold, seed }).
+ * With its decor (the default) the circuit's decor must be registered already (decor/all.js): nothing here can wait.
+ */
 export function buildTrack(scene, track, opts = {}) {
-  for (const _phase of buildTrackPhases(scene, track, opts)) { /* every phase, at once */ }
+  for (const phase of buildTrackPhases(scene, track, opts)) if (phase === DECOR_WAIT) throw decorNotLoaded(track);
 }
+
+/**
+ * What buildTrackPhases yields, instead of a phase's name, while the
+ * circuit's decor chunk is on its way (decor/index.js loadDecor): nothing was
+ * built, and asking again before a frame has passed would build nothing
+ * either. A caller that spreads the build over frames stops its slice there;
+ * one that builds in a single call cannot wait and throws decorNotLoaded.
+ */
+export const DECOR_WAIT = 'decor-wait';
+/** The error of a synchronous build whose circuit's decor was never registered. */
+export const decorNotLoaded = track => new Error(`The decor of circuit "${decorIdOf(track)}" is not loaded: import engine/decor/all.js before building a whole circuit at once, or build it over frames.`);
 
 /**
  * The names of buildTrack's phases, in order: what buildTrackPhases yields
@@ -402,10 +416,15 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
   // the game server stops here (`decor: false`), as nothing below shapes the race.
   yield PLAYABLE;
   if (!withDecor) { STILL.length = 0; return; }
+  // The circuit's own decor is a chunk of its own, fetched on demand (decor/index.js): asked for here at the latest
+  // (the pre-build asks as soon as the circuit is chosen), and waited for a frame at a time. If it cannot be had
+  // (offline, a chunk gone after a deployment) the circuit keeps its road, its furniture and its roadside, undressed.
+  const decorId = decorIdOf(track);
+  while (decorState(decorId) !== 'ready' && decorState(decorId) !== 'failed') { loadDecor(decorId); yield DECOR_WAIT; }
   for (const kind of surfacesOf(track)) if (!playSurfaces.includes(kind)) for (const _ of bakeSurface(kind)) yield TRACK_PHASES[6];
   // themed decor, laid out at scale 1 and then spread out to the circuit's scale
   const decor = new THREE.Group();
-  const themed = (BUILDERS[track.id] ?? BUILDERS.versailles)(decor, world);
+  const themed = BUILDERS[decorId]?.(decor, world);
   if (themed && typeof themed.next === 'function') for (const _ of themed) yield TRACK_PHASES[6];   // a generator builder yields between its sections
   for (const _ of spreadDecor(decor, world, S)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];   // the repeated props' batches, placed like small decor (decor/instanced.js)
@@ -461,9 +480,9 @@ function* furnish(scene, track, layout) {
   for (let i = 75, k = 0; i < N; i += hi ? 150 : 225, k++) { if (busy[i]) continue; const s = samples[i], sg = k % 2 ? 1 : -1, p = side(s, sg, 3.6); flock(scene, p.x, p.z, { world: true, y: p.y, n: nOf(8), radius: 2.2 }); }
 }
 
-/** Every surface kind a build of `track` uses: the road's, the ground's, and its decor's (decor/<id>.js SURFACES); the shared furniture and the features use none. */
+/** Every surface kind a build of `track` uses: the road's, the ground's, and its decor's once that is registered (decor/<id>.js SURFACES); the shared furniture and the features use none. */
 export function surfacesOf(track) {
-  return [...new Set([roadKindOf(track), track.gravel ? 'gravel' : 'grass', ...(DECOR_SURFACES[track.id] ?? DECOR_SURFACES.versailles)])];
+  return [...new Set([roadKindOf(track), track.gravel ? 'gravel' : 'grass', ...(DECOR_SURFACES[decorIdOf(track)] ?? [])])];
 }
 
 /** The road's surface kind: gravel for the park, cobbles for the butte, asphalt elsewhere. */

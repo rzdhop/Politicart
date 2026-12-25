@@ -40,7 +40,7 @@ import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from '
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
 import { CFG, G, STEP, takeSteps } from './state.js';
-import { buildTrackPhases, PLAYABLE } from './track.js';
+import { buildTrackPhases, DECOR_WAIT, decorNotLoaded, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
 import { clamp, lerp, rand, wrapAngle } from './util.js';
@@ -114,7 +114,10 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
   if (pre) applyPrebuilt(pre);
   else {
     const gen = buildTrackPhases(scene, track, { seed, decor });
-    for (let r = gen.next(); !r.done; r = gen.next()) if (STREAM.on && decor && r.value === PLAYABLE) { rest = gen; break; }
+    for (let r = gen.next(); !r.done; r = gen.next()) {
+      if (STREAM.on && decor && r.value === PLAYABLE) { rest = gen; break; }
+      if (r.value === DECOR_WAIT) throw decorNotLoaded(track);   // a whole circuit at once cannot wait for its decor's chunk (decor/all.js)
+    }
   }
   if (rest) startStream(scene, rest);
   // the lights, the sky and the air, after the track so the climate finds the lamps the decor registered (DEC-051)

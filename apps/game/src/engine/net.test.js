@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { addFriend, clearInvite, connect, createRoom, disconnect, getNet, inviteFriend, joinRoom, onNet, onPong, onProfile, onRace, onSnap, probeServer, sendInput, sendPing, serverUrl, setTransport } from './net.js';
+import { addFriend, clearInvite, connect, createRoom, disconnect, getNet, inviteFriend, joinRoom, onNet, onPong, onProfile, onRace, onSnap, probe, PROBE_BACKOFF, probeServer, sendInput, sendPing, serverUrl, setTransport, waitForServer } from './net.js';
 
 // A stand-in WebSocket: records what is sent and lets the test play the server.
 class FakeSocket {
@@ -42,6 +42,82 @@ describe('net client', () => {
     expect(await probeServer(async () => ({ ok: false }))).toBe(false);
     expect(await probeServer(async () => { throw new Error('offline'); })).toBe(false);
     expect(await probeServer(undefined)).toBe(false);
+  });
+
+  it('tells a game server from a page without one and from a host that does not answer', async () => {
+    const up = { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 3 }) };
+    expect(await probe(async () => up)).toEqual({ status: 'up', protocol: 3 });
+    expect(await probe(async () => ({ ok: true, status: 200, json: async () => ({ kr: 'server' }) }))).toEqual({ status: 'up', protocol: 0 });
+    // The static build's host answers 404, a dev server answers its HTML: no game server, and asking again would not help.
+    expect((await probe(async () => ({ ok: false, status: 404 }))).status).toBe('absent');
+    expect((await probe(async () => ({ ok: true, status: 200, json: async () => { throw new Error('html'); } }))).status).toBe('absent');
+    expect((await probe(null)).status).toBe('absent');
+    // A sleeping host: its proxy's 502/503, or no connection at all.
+    expect((await probe(async () => ({ ok: false, status: 503 }))).status).toBe('down');
+    expect((await probe(async () => { throw new Error('offline'); })).status).toBe('down');
+  });
+
+  /** A clock the test advances by hand: `set` queues, `run(ms)` fires what is due. */
+  function fakeClock() {
+    let now = 0, seq = 0; const due = new Map();
+    return {
+      timers: { set: (f, ms) => { due.set(++seq, { f, at: now + ms }); return seq; }, clear: id => { due.delete(id); }, now: () => now },
+      pending: () => due.size,
+      async run(ms) {
+        const end = now + ms;
+        for (;;) {
+          for (let i = 0; i < 10; i++) await Promise.resolve();
+          const next = [...due.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+          if (!next) break;
+          now = next[1].at; due.delete(next[0]); next[1].f();
+        }
+        now = end;
+      },
+    };
+  }
+
+  it('asks a sleeping host again with a growing pause until it wakes, and says once that it is slow', async () => {
+    const clock = fakeClock(); let asked = 0, slow = 0;
+    const fetchImpl = async () => { asked++; if (asked < 4) throw new Error('refused'); return { ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 3 }) }; };
+    const waiting = waitForServer({ fetchImpl, onSlow: () => { slow++; }, timers: clock.timers });
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    expect(asked).toBe(1);
+    await clock.run(PROBE_BACKOFF[0]); expect(asked).toBe(2); expect(slow).toBe(0);
+    await clock.run(PROBE_BACKOFF[1]); expect(asked).toBe(3); expect(slow).toBe(1);   // 3 s in: past the 1.5 s notice
+    await clock.run(PROBE_BACKOFF[2]); expect(asked).toBe(4);
+    expect(await waiting).toEqual({ status: 'up', protocol: 3 });
+    expect(slow).toBe(1);
+    expect(clock.pending()).toBe(0);                                                  // no timer left behind
+  });
+
+  it('does not call a quick answer slow, and stops at once on a page without a game server', async () => {
+    const clock = fakeClock(); let slow = 0, asked = 0;
+    const answer = await waitForServer({ fetchImpl: async () => { asked++; return { ok: false, status: 404 }; }, onSlow: () => { slow++; }, timers: clock.timers });
+    expect(answer.status).toBe('absent');
+    await clock.run(120000);
+    expect([asked, slow, clock.pending()]).toEqual([1, 0, 0]);
+  });
+
+  it('gives up on a host that never answers once its time is spent', async () => {
+    const clock = fakeClock(); let asked = 0;
+    const waiting = waitForServer({ fetchImpl: async () => { asked++; throw new Error('refused'); }, timers: clock.timers, budgetMs: 20000 });
+    await clock.run(60000);
+    expect((await waiting).status).toBe('down');
+    expect(asked).toBe(5);                                                            // at 0, 1, 3, 7 and 15 s; the next would fall past 20 s
+    expect(clock.pending()).toBe(0);
+  });
+
+  it('abandons a request a host holds for too long and asks again', async () => {
+    const clock = fakeClock(); const signals = [];
+    const fetchImpl = (u, init) => new Promise((ok, fail) => {
+      signals.push(init.signal);
+      if (signals.length === 2) ok({ ok: true, status: 200, json: async () => ({ kr: 'server', protocol: 3 }) });
+      else init.signal.addEventListener('abort', () => fail(new Error('aborted')));
+    });
+    const waiting = waitForServer({ fetchImpl, timers: clock.timers, attemptMs: 5000 });
+    await clock.run(5000); expect(signals[0].aborted).toBe(true);
+    await clock.run(PROBE_BACKOFF[0]);
+    expect((await waiting).status).toBe('up');
   });
 
   it('says hello on open and mirrors the room the server sends', () => {
@@ -138,5 +214,16 @@ describe('the social side of the connection', () => {
     expect(sock.sent.slice(-2)).toEqual([{ t: 'friendAdd', name: 'Chloé' }, { t: 'invite', id: 'u2' }]);
     sock.close();
     expect(getNet().friends).toEqual([]);
+  });
+});
+
+describe('the protocol number', () => {
+  it('is the game server\'s', async () => {
+    const { readFileSync } = await import('node:fs');
+    const server = readFileSync(new URL('../../../server/src/server.js', import.meta.url), 'utf8');
+    const m = /^export const PROTOCOL = (\d+);/m.exec(server);
+    expect(m, 'server.js declares PROTOCOL').not.toBeNull();
+    const { PROTOCOL } = await import('./net.js');
+    expect(PROTOCOL).toBe(Number(m[1]));
   });
 });
