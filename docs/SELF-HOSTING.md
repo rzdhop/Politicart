@@ -68,6 +68,11 @@ races under way 60 seconds to finish (`POLITIKART_DRAIN_S`), then closes
 every connection. Players in a room are sent back to the title: reconnecting
 by itself is not built yet. To go back: `TAG=<previous sha> docker compose up -d`.
 
+A restart does lose two things, both in memory: the solo races being played at
+that moment are not paid (their start tickets are gone; the game says so on
+the results screen), and a team race still running after the 60 seconds ends
+without results.
+
 ## Cloudflare settings for the domain
 
 - Off: Rocket Loader, Email Obfuscation, Web Analytics injection, Bot Fight
@@ -83,6 +88,7 @@ by itself is not built yet. To go back: `TAG=<previous sha> docker compose up -d
 | `TRUST_PROXY` | `cloudflare` | The player's address is the `CF-Connecting-IP` header. Right only because nothing but `cloudflared` reaches the container. |
 | `POLITIKART_MAX_RACES` | `12` | Team races at once; each is a thread of at most 64 MB of heap. |
 | `POLITIKART_DRAIN_S` | `60` | Seconds races get to finish on a stop. |
+| `POLITIKART_HOLD_S` | unset (20) | Seconds a player whose socket closed keeps their seat in a team race; they come back to the same race (Cloudflare and `cloudflared` reset WebSockets at each of their releases). `0`: no hold. |
 | `POLITIKART_MAX_CONNS` | unset (2,000) | WebSocket connections in all. |
 | `POLITIKART_MAX_CONNS_PER_ADDR` | unset (32) | WebSocket connections from one address (IPv6: one /64). |
 | `cpus`, `mem_limit` | `2.0`, `1280m` | What Politikart may take from the machine. For 16 races: `mem_limit: 1536m`. For 8: `768m`. |

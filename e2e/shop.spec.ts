@@ -10,10 +10,10 @@ import { ADMIN_PASSWORD, ADMIN_USER } from './fixtures/admin';
  * Coins come from the admin's grant (POST /api/admin/coins with the request
  * fixture), not from a race: a desktop race is too slow under this
  * container's software WebGL. Experience comes from the solo-race report a
- * finished race sends (POST /api/progress), which the server pays at most
- * once a minute per account: a candidate needs level 2 before it can be
- * bought (DEC-034), so the first report is sent by the first test and the
- * candidate is bought by the last, once a second report is accepted.
+ * finished race sends (POST /api/progress, with the ticket of its start): a
+ * candidate needs level 2 before it can be bought (DEC-034), so the first
+ * report is sent by the first test and the candidate is bought by the last,
+ * after a second report.
  *
  * The tests share one account and run in order.
  */
@@ -62,11 +62,20 @@ async function profile(): Promise<{ id: string; coins: number; level: number }> 
   return (await r.json()).profile;
 }
 
-/** Report a won solo race for the account, as the game does when one ends: what it paid. */
+/**
+ * Report a won solo race for the account, as the game does when one ends:
+ * the ticket at its start (D13), the race's time (five seconds on this
+ * server, POLITIKART_TEST_SOLO_MIN_S), then the result. Returns what it paid.
+ */
 async function reportWin(): Promise<{ gained: number; coins: number }> {
+  const headers = { authorization: 'Bearer ' + await tokenOf(NAME, PASSWORD) };
+  const start = await api.post('api/race/start', { data: { trackId: 'elysee', difficulty: 'normal' }, headers });
+  expect(start.status()).toBe(200);
+  const { ticket } = await start.json();
+  await new Promise(ok => setTimeout(ok, 5300));
   const r = await api.post('api/progress', {
-    data: { rank: 0, field: 6, finished: true, trackId: 'elysee', charId: 'victor', time: 190.5, bestLap: 61.2 },
-    headers: { authorization: 'Bearer ' + await tokenOf(NAME, PASSWORD) },
+    data: { rank: 0, field: 6, finished: true, trackId: 'elysee', charId: 'victor', time: 5.5, bestLap: 5.2, ticket },
+    headers,
   });
   expect(r.status()).toBe(200);
   return r.json();
@@ -184,8 +193,8 @@ test.describe.serial('R-21 shop', () => {
 
   test('at level 2 a candidate is bought, and drives on the roster at once', async ({ browser }) => {
     test.setTimeout(150_000);
-    // The second won race reaches level 2, as soon as the server pays one again (once a minute).
-    await expect.poll(async () => (await reportWin()).gained, { timeout: 90_000, intervals: [5_000] }).toBeGreaterThan(0);
+    // The second won race reaches level 2.
+    expect((await reportWin()).gained).toBeGreaterThan(0);
     expect((await profile()).level).toBeGreaterThanOrEqual(2);
 
     const page = await visit(browser);

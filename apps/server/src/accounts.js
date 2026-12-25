@@ -55,11 +55,19 @@ async function scrypt(pw, salt, len) {
   try { return await scryptRaw(pw, salt, len); }
   finally { const next = waiting.shift(); if (next) next(); else hashing--; }   // the slot passes straight to the next in line
 }
-const MIN_SOLO_GAP_MS = 60_000;          // a race takes minutes; one reward a minute at most
-// A solo race is the client's word, so it is only held to what a race can be. A lap is about 5.4 km and a kart
-// boosting all the way does 63 m/s: no finish under 75 s. What a day of solo races pays in all is capped where the
-// race is paid (economy.js settleRace, catalog.js SOLO_DAILY_COINS).
-const SOLO_MIN_S = 75;
+// A solo race is played on the player's machine, so its result is the client's word. It is held to a ticket the
+// server issued when the race started (owner decision D13): one ticket per account at a time, used once, and a
+// reward only for a result that comes at least a race later, with a race time the clock since the ticket allows.
+// A lap is about 5.4 km and a kart boosting all the way does 63 m/s: no race under SOLO_MIN_S. The ticket also
+// fixes the circuit and the level, so neither can be changed at the finish. What a day of solo races pays in
+// all is capped where the race is paid (economy.js settleRace, catalog.js SOLO_DAILY_COINS).
+export const SOLO_MIN_S = 75;
+/** A ticket not used after this long is void (a race, its pauses and a long look at the results fit in it). */
+export const TICKET_TTL_MS = 30 * 60_000;
+/** A race time may exceed the clock since its ticket by this much (s): the request that fetched the ticket took a moment. */
+export const TICKET_SLACK_S = 2;
+/** Above this many tickets in memory, the void ones are swept before a new one is issued. */
+const TICKET_SWEEP = 5000;
 const LOGIN_WINDOW_MS = 60_000, LOGIN_TRIES = 10, LOGIN_OK = 30;
 // Failed logins per account. An address that keeps failing on an account is locked out of it (ACCOUNT_TRIES), so
 // whoever guesses at an account locks only themselves; the account as a whole locks at ACCOUNT_GLOBAL times that,
@@ -190,10 +198,11 @@ function readJson(req, limit = 4096) {
  * a user record is the admin's. `onSoloRace(user, race)` is told of every
  * solo race rewarded, for the dashboard's counters. `now` is the clock of
  * solo rewards (the daily bonus, the gap between two rewards). `game()` gives
+ * (`soloMinS`: the shortest solo race that is paid, SOLO_MIN_S; lowered only by the browser tests' server.)
  * the admin's game settings at the time of a race (roster.js gameOf), whose
  * multipliers settleRace applies; none by default.
  */
-export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY, gifts: giftList, game = () => undefined } = {}) {
+export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {}, tries: maxTries = LOGIN_TRIES, admin, accountLock = {}, now: raceClock = Date.now, trustProxy = TRUST_PROXY, gifts: giftList, game = () => undefined, soloMinS = SOLO_MIN_S } = {}) {
   const adminCfg = adminConfig(admin);
   const isAdmin = user => isAdminUser(adminCfg, user);
   /** What an account owns: the admin everything, a pre-economy account seeded once. */
@@ -211,7 +220,7 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
     const user = await store.sessionUser(bearer(req));
     return isAdmin(user) ? user : null;
   };
-  const lastSolo = new Map();       // user id -> time of the last solo reward
+  const tickets = new Map();        // user id -> { id, at, trackId, difficulty }: the solo race that account has running
   const tries = new Map();          // ip -> { n, since }
 
   const reply = (res, status, body, headers = {}) => {
@@ -319,21 +328,35 @@ export function accountApi(store, { onProfile = () => {}, onSoloRace = () => {},
       const user = await session(req); if (!user) return reply(res, 401, { error: 'Session expirée.' });
       reply(res, 200, { profile: await profile(user) });
     },
+    // A solo race starts: its ticket (D13). A new start replaces the account's previous ticket, used or not.
+    'POST /api/race/start': async (req, res) => {
+      const user = await session(req); if (!user) return reply(res, 401, { error: 'Session expirée.' });
+      const b = await readJson(req); if (!b) return reply(res, 400, { error: 'Requête illisible.' });
+      const now = raceClock();
+      if (tickets.size > TICKET_SWEEP) for (const [id, t] of tickets) if (now - t.at > TICKET_TTL_MS) tickets.delete(id);
+      const id = randomBytes(12).toString('base64url');
+      tickets.set(user.id, { id, at: now, trackId: TRACK_IDS.includes(b.trackId) ? b.trackId : null, difficulty: difficultyOf(b.difficulty).id });
+      reply(res, 200, { ticket: id });
+    },
     'POST /api/progress': async (req, res) => {
       const user = await session(req); if (!user) return reply(res, 401, { error: 'Session expirée.' });
       const b = await readJson(req); if (!b) return reply(res, 400, { error: 'Requête illisible.' });
       const now = raceClock();
-      // a finish is one the race's own time makes possible: long enough for a lap
-      const time = seconds(b.time), finished = b.finished === true && time !== null && time >= SOLO_MIN_S;
-      if (now - (lastSolo.get(user.id) ?? 0) < MIN_SOLO_GAP_MS) return reply(res, 200, { profile: await profile(user), gained: 0, coins: 0, bonus: NO_BONUS });
-      lastSolo.set(user.id, now);
+      // the ticket this account holds, if the report names it and it is still good; used up either way
+      const held = tickets.get(user.id), ticket = held && typeof b.ticket === 'string' && b.ticket === held.id && now - held.at <= TICKET_TTL_MS ? held : null;
+      if (ticket) tickets.delete(user.id);
+      const elapsed = ticket ? (now - ticket.at) / 1000 : 0;
+      // no ticket, or a result sooner than any race: nothing is paid and nothing is counted, and the reply says so
+      if (!ticket || elapsed < soloMinS) return reply(res, 200, { profile: await profile(user), gained: 0, coins: 0, bonus: NO_BONUS, unpaid: true });
+      // a finish is one the race's own time makes possible: long enough for a lap, no longer than the clock since the ticket
+      const time = seconds(b.time), finished = b.finished === true && time !== null && time >= soloMinS && time <= elapsed + TICKET_SLACK_S;
       const field = Number.isInteger(b.field) && b.field > 1 && b.field <= 12 ? b.field : 6;
       const race = {
         rank: Math.max(0, Math.floor(Number(b.rank) || 0)), field, finished,
-        trackId: TRACK_IDS.includes(b.trackId) ? b.trackId : null, charId: CHAR_IDS.includes(b.charId) ? b.charId : null,
+        trackId: ticket.trackId, charId: CHAR_IDS.includes(b.charId) ? b.charId : null,
         time: finished ? time : null, bestLap: seconds(b.bestLap), solo: true,
         pickups: b.pickups, goals: b.goals,   // the run's own (DEC-064): settleRace caps both
-        difficulty: difficultyOf(b.difficulty).id,   // the solo level (D9): anything else is 'normal'
+        difficulty: ticket.difficulty,        // the solo level (D9), as the race started
       };
       await owned(user);             // a pre-economy account is seeded with the level it had before this race
       const settled = await settleRace(store, user, race, { now, game: game() });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dashboard, fetchRoster, login, me, register, reportRace, saveRoster, shop } from './account.js';
+import { dashboard, fetchRoster, login, me, register, reportRace, saveRoster, shop, startSoloRace } from './account.js';
 import { drivableIds, levelFromXp, profileOf, STARTERS, UNLOCKS, unlockedIds, unlockLevel, xpForRace, xpToNext } from './progress.js';
 import { CHARACTERS } from './data.js';
 
@@ -107,11 +107,19 @@ describe('account API client', () => {
     const f = fake(200, { profile: {}, gained: 70, coins: 110, bonus: { daily: true } });
     expect(await reportRace('tok', { rank: 0, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25 }, { fetchImpl: f })).toMatchObject({ ok: true, gained: 70, coins: 110 });
     await reportRace('tok', { rank: 2, field: 6, finished: false }, { fetchImpl: f });
-    expect(JSON.parse(f.calls[0][1].body)).toEqual({ rank: 0, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25, pickups: 0, goals: 0, difficulty: 'normal' });
-    expect(JSON.parse(f.calls[1][1].body)).toEqual({ rank: 2, field: 6, finished: false, trackId: null, charId: null, time: null, bestLap: null, pickups: 0, goals: 0, difficulty: 'normal' });
-    // the solo level (D9) goes with it
-    await reportRace('tok', { rank: 0, field: 6, finished: true, difficulty: 'hard' }, { fetchImpl: f });
-    expect(JSON.parse(f.calls[2][1].body)).toMatchObject({ difficulty: 'hard' });
+    expect(JSON.parse(f.calls[0][1].body)).toEqual({ rank: 0, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25, pickups: 0, goals: 0, ticket: null });
+    expect(JSON.parse(f.calls[1][1].body)).toEqual({ rank: 2, field: 6, finished: false, trackId: null, charId: null, time: null, bestLap: null, pickups: 0, goals: 0, ticket: null });
+    // the ticket of the race's start (D13) goes with it
+    await reportRace('tok', { rank: 0, field: 6, finished: true, ticket: 'abc' }, { fetchImpl: f });
+    expect(JSON.parse(f.calls[2][1].body)).toMatchObject({ ticket: 'abc' });
+  });
+
+  it('asks for a solo race’s ticket with its circuit and its level', async () => {
+    const f = fake(200, { ticket: 'abc' });
+    expect(await startSoloRace('tok', { trackId: 'bourbon', difficulty: 'hard' }, { fetchImpl: f })).toMatchObject({ ok: true, ticket: 'abc' });
+    expect(f.calls[0][0]).toMatch(/\/api\/race\/start$/);
+    expect(JSON.parse(f.calls[0][1].body)).toEqual({ trackId: 'bourbon', difficulty: 'hard' });
+    expect(f.calls[0][1].headers.authorization ?? f.calls[0][1].headers.Authorization).toBe('Bearer tok');
   });
 });
 

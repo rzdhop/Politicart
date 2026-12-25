@@ -112,7 +112,7 @@ export interface Bonus {
   level?: number;
 }
 /** What the account API answers (engine/account.js). */
-type AuthReply = { ok: boolean; status: number; error?: string; token?: string; profile?: Profile; gained?: number; coins?: number; bonus?: Bonus };
+type AuthReply = { ok: boolean; status: number; error?: string; token?: string; profile?: Profile; gained?: number; coins?: number; bonus?: Bonus; ticket?: string; unpaid?: boolean };
 
 /** What the last race earned, for the results screen: experience, politicoins (daily and level-up bonuses included), a level, candidates. */
 export interface Gain {
@@ -261,6 +261,8 @@ export interface UiSnapshot {
   pauseNet: NetLatency | null;
   /** A team race's « Quitter la course ? » is open (the race goes on behind it: nothing pauses online). */
   quitAsk: boolean;
+  /** The solo race just ended was not paid: the server had not answered at its start, or cannot be reached now (D13). */
+  soloUnpaid: boolean;
   /** The circuits' thumbnails by track id (engine/thumbs.js), filled in while the circuits screen shows. */
   trackThumbs: Record<string, TrackThumb>;
   /** The admin's dashboard (DEC-030). */
@@ -379,6 +381,7 @@ let snapshot: UiSnapshot = {
   raceLayout: null,
   pauseNet: null,
   quitAsk: false,
+  soloUnpaid: false,
   trackThumbs: {},
   dashboard: { stats: null, users: [], total: 0, connections: [], rooms: [], query: '', filter: '', sort: '', detail: null, race: null, busy: false, error: null, notice: null, updatedAt: null },
   godConsole: false,
@@ -424,7 +427,7 @@ function captureRaceKart(): RaceKart | null {
 
 onTransition((to: string, from: string) => {
   const patch: Partial<UiSnapshot> = { state: to as GameState };
-  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; }
+  if (to === 'countdown' && from !== 'paused') { patch.noteHidden = true; patch.lastGain = null; patch.godReply = null; patch.soloUnpaid = false; if (soloRace) requestSoloTicket(); }
   // A grid is on the track (a god entering a race mid-way joins it during the countdown, netrace.js).
   if ((to === 'countdown' || to === 'race') && from !== 'paused') { patch.raceKart = captureRaceKart(); patch.raceLayout = (G.layout as { name?: string } | null)?.name || null; }
   if (to === 'paused') patch.pauseNet = isNetRace() ? (netLatency() as NetLatency | null) : null;
@@ -489,6 +492,16 @@ net.onProfile((profile: Profile | null, gained: number, coins: number, bonus: Bo
   leaveWorkshopUnlessAdmin();
 });
 
+/** The ticket of the solo race on screen (D13), and which race it is for: a reply that comes after the next race started is dropped. */
+let soloTicket: string | null = null, soloRaceNo = 0;
+/** A solo race starts: fetch its ticket. Offline or refused, the race is played all the same and pays nothing. */
+function requestSoloTicket() {
+  const acc = snapshot.account; const mine = ++soloRaceNo; soloTicket = null;
+  if (!acc) return;
+  account.startSoloRace(acc.token, { trackId: (TRACKS as { id: string }[])[G.trackIdx]?.id ?? null, difficulty: (G as { difficulty?: string }).difficulty ?? 'normal' }, { base: remoteServer })
+    .then((r: AuthReply) => { if (mine === soloRaceNo && r.ok && typeof r.ticket === 'string') soloTicket = r.ticket; });
+}
+
 /** A solo race just ended: tell the server how it went (rank, circuit, candidate, times) and keep what it paid. */
 function reportSoloRace() {
   const acc = snapshot.account; const k = G.player as unknown as { rank: number; finished: boolean; finishTime: number; bestLap: number; def?: { id: string }; pickups?: number } | null; if (!acc || !k) return;
@@ -499,10 +512,11 @@ function reportSoloRace() {
     time: k.finished && Number.isFinite(k.finishTime) ? k.finishTime : null,
     bestLap: Number.isFinite(k.bestLap) ? k.bestLap : null,
     pickups: k.pickups ?? 0, goals: goalsCount(k),   // the run's own (DEC-064)
-    difficulty: (G as { difficulty?: string }).difficulty ?? 'normal',
+    ticket: soloTicket,   // the server's, from the start of this race (D13): without it nothing is paid
   };
+  soloTicket = null;
   account.reportRace(acc.token, race, { base: remoteServer })
-    .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); });
+    .then((r: AuthReply) => { if (r.ok && r.profile) takeProfile(r.profile, r.gained ?? 0, r.coins ?? 0, r.bonus ?? null); set({ soloUnpaid: r.ok ? r.unpaid === true : true }); });
 }
 
 /** After logging out (or a lost session), fall back to a candidate a guest may drive. */

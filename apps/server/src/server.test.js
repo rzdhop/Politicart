@@ -57,12 +57,24 @@ beforeAll(async () => {
   writeFileSync(join(dir, 'assets', 'chunk-abc123.js.br'), brotliCompressSync(Buffer.from(CHUNK)));
   writeFileSync(join(dir, 'assets', 'chunk-abc123.js.gz'), gzipSync(Buffer.from(CHUNK)));
   writeFileSync(join(dir, 'assets', 'plain-def456.js'), 'export const plain = 1;');
-  srv = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000 });
+  srv = await startServer({ port: 0, host: '127.0.0.1', staticDir: dir, runRace: fakeRace, loginTries: 1000, now: () => Date.now() + skew });
 });
 afterAll(() => srv.close());
 
 const url = p => `http://127.0.0.1:${srv.port}${p}`;
 const post = (p, body, token) => fetch(url(p), { method: 'POST', headers: { 'content-type': 'application/json', ...(token ? { authorization: 'Bearer ' + token } : {}) }, body: JSON.stringify(body) });
+/** Milliseconds added to the main server's clock: a solo race's ticket is taken, then the race's time passes (solo). */
+let skew = 0;
+/**
+ * Play a solo race on the main server: its ticket at the start (D13), `after`
+ * seconds on the server's clock, then the result with the ticket. Resolves
+ * the result's response.
+ */
+async function solo(token, body, { after = (typeof body.time === 'number' ? body.time : 140) + 5, ticket } = {}) {
+  const t = await (await post('/api/race/start', { trackId: body.trackId ?? null, difficulty: body.difficulty }, token)).json();
+  skew = after * 1000;
+  try { return await post('/api/progress', { ...body, ticket: ticket === undefined ? t.ticket : ticket }, token); } finally { skew = 0; }
+}
 let seq = 0;
 /** A fresh account: its name and session token. */
 async function account(prefix = 'User') {
@@ -340,30 +352,67 @@ describe('accounts', () => {
     expect(r.headers.get('access-control-allow-headers')).toMatch(/authorization/);
   });
 
-  it('awards experience for a solo race, at most once a minute', async () => {
+  it('pays a solo race only against the ticket of its start, once, and never sooner than a race lasts', async () => {
     const u = await account();
-    const first = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
+    const first = await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 })).json();
     expect(first.gained).toBe(70);
     expect(first.profile.xp).toBe(70);
-    const again = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
-    expect(again).toMatchObject({ gained: 0, coins: 0, bonus: { daily: false, levelUp: false, levelUpCoins: 0 } });
+    expect(first.unpaid).toBeUndefined();
+    // no ticket at all: nothing paid, nothing counted, and the reply says so
+    const none = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140 }, u.token)).json();
+    expect(none).toMatchObject({ gained: 0, coins: 0, unpaid: true, bonus: { daily: false, levelUp: false, levelUpCoins: 0 } });
+    expect(none.profile.stats.races).toBe(1);
+    // a ticket is used once: the same one again pays nothing
+    const t = (await (await post('/api/race/start', { trackId: 'elysee' }, u.token)).json()).ticket;
+    expect(typeof t).toBe('string'); expect(t.length).toBeGreaterThanOrEqual(16);
+    skew = 150_000;
+    try {
+      expect((await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket: t }, u.token)).json()).gained).toBe(70);
+      expect(await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket: t }, u.token)).json()).toMatchObject({ gained: 0, unpaid: true });
+    } finally { skew = 0; }
+    // somebody else's ticket, or a made-up one, is no ticket
+    const v = await account();
+    const theirs = (await (await post('/api/race/start', {}, v.token)).json()).ticket;
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: theirs })).json()).toMatchObject({ gained: 0, unpaid: true });
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: { $ne: null } })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a result ten seconds after the start is no race
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 10 })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a race time the clock since the ticket does not allow is paid as a retirement, like any time no race can have
+    const fast = await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 100 })).json();
+    expect(fast).toMatchObject({ gained: xpForRace({ rank: 0, field: 6, finished: false }) });
+    // a ticket left unused for more than half an hour is void
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { after: 31 * 60 })).json()).toMatchObject({ gained: 0, unpaid: true });
+    // a new start replaces the ticket before it
+    const old = (await (await post('/api/race/start', {}, u.token)).json()).ticket;
+    expect(await (await solo(u.token, { rank: 0, field: 6, finished: true, time: 140 }, { ticket: old })).json()).toMatchObject({ gained: 0, unpaid: true });
     expect((await post('/api/progress', { rank: 0 })).status).toBe(401);
+    expect((await post('/api/race/start', {})).status).toBe(401);
+  });
+
+  it('pays the circuit and the level the ticket was issued for, whatever the result claims', async () => {
+    const u = await account();
+    const t = (await (await post('/api/race/start', { trackId: 'bourbon', difficulty: 'easy' }, u.token)).json()).ticket;
+    skew = 150_000;
+    let r;
+    try { r = await (await post('/api/progress', { rank: 1, field: 6, finished: true, time: 140, trackId: 'versailles', difficulty: 'hard', ticket: t }, u.token)).json(); } finally { skew = 0; }
+    expect(r).toMatchObject({ gained: 48, bonus: { level: 0.8 } });
+    expect(r.profile.stats.bestTime).toEqual({ bourbon: 140 });
   });
 
   it('pays a solo race in politicoins and keeps its stats: circuit, candidate, times', async () => {
     const u = await account();
-    const r = await (await post('/api/progress', { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25 }, u.token)).json();
+    const r = await (await solo(u.token, { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5, bestLap: 55.25 })).json();
     expect(r).toMatchObject({ gained: 60, coins: 45 + 50, bonus: { daily: true, levelUp: false, levelUpCoins: 0 } });
     expect(r.profile.coins).toBe(95);
     expect(r.profile.stats).toMatchObject({ races: 1, podiums: 1, wins: 0, solo: 1, team: 0, bestLap: { bourbon: 55.25 }, bestTime: { bourbon: 201.5 }, byChar: { gege: 1 }, coinsEarned: 95 });
     // anything else in those fields is ignored, never refused
     const v = await account();
-    const odd = await (await post('/api/progress', { rank: 5, field: 6, finished: true, trackId: 'nowhere', charId: '__proto__', time: 'fast', bestLap: 2 }, v.token)).json();
+    const odd = await (await solo(v.token, { rank: 5, field: 6, finished: true, trackId: 'nowhere', charId: '__proto__', time: 'fast', bestLap: 2 })).json();
     // a finish with no time a lap could take is paid as a retirement: the client's word is held to what a race can be
     expect(odd).toMatchObject({ gained: xpForRace({ rank: 5, field: 6, finished: false }), coins: DNF_COINS + 50 });
     expect(odd.profile.stats).toMatchObject({ races: 1, finished: 0, dnf: 1, bestLap: {}, bestTime: {}, byChar: {} });
     const w = await account();
-    const quick = await (await post('/api/progress', { rank: 0, field: 6, finished: true, time: 30, pickups: 60, goals: 3 }, w.token)).json();
+    const quick = await (await solo(w.token, { rank: 0, field: 6, finished: true, time: 30, pickups: 60, goals: 3 }, { after: 140 })).json();
     expect(quick.profile.stats).toMatchObject({ finished: 0, wins: 0, dnf: 1, bestTime: {} });   // a lap in thirty seconds was not driven
   });
 
@@ -393,11 +442,11 @@ describe('accounts', () => {
 
   it('pays a solo race by its level: 1.3 times the place on hard, 0.8 on easy, and says which', async () => {
     const race = { rank: 1, field: 6, finished: true, trackId: 'bourbon', charId: 'gege', time: 201.5 };
-    const hard = await (await post('/api/progress', { ...race, difficulty: 'hard' }, (await account()).token)).json();
+    const hard = await (await solo((await account()).token, { ...race, difficulty: 'hard' })).json();
     expect(hard).toMatchObject({ gained: 78, coins: 59 + 50, bonus: { level: 1.3 } });
-    const easy = await (await post('/api/progress', { ...race, difficulty: 'easy' }, (await account()).token)).json();
+    const easy = await (await solo((await account()).token, { ...race, difficulty: 'easy' })).json();
     expect(easy).toMatchObject({ gained: 48, coins: 36 + 50, bonus: { level: 0.8 } });
-    const odd = await (await post('/api/progress', { ...race, difficulty: { gain: 50 } }, (await account()).token)).json();
+    const odd = await (await solo((await account()).token, { ...race, difficulty: { gain: 50 } })).json();
     expect(odd).toMatchObject({ gained: 60, coins: 45 + 50, bonus: { level: 1 } });
   });
 
@@ -405,11 +454,15 @@ describe('accounts', () => {
     const store = openFileStore(null), user = await store.createUser({ name: 'Marathon', hash: 'x' }), token = await store.createSession(user.id);
     let t = Date.UTC(2026, 0, 5, 0, 0, 0), coins = 0, capped = 0;
     const api = accountApi(store, { now: () => t });
-    const call = () => new Promise(ok => {
-      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ rank: 0, field: 6, finished: true, time: 140, pickups: 60, goals: 3 }))]), { method: 'POST', headers: { authorization: 'Bearer ' + token }, socket: {} });
-      api(req, { writeHead() {}, end: body => ok(JSON.parse(body)) }, '/api/progress');
+    const call = (path, body) => new Promise(ok => {
+      const req = Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: { authorization: 'Bearer ' + token }, socket: {} });
+      api(req, { writeHead() {}, end: out => ok(JSON.parse(out)) }, path);
     });
-    for (let i = 0; i < 20; i++) { t += 150_000; const r = await call(); coins += r.coins - r.bonus.levelUpCoins - (r.bonus.daily ? DAILY_COINS : 0); if (r.bonus.capped) capped++; expect(r.gained).toBeGreaterThan(0); }
+    for (let i = 0; i < 20; i++) {
+      const { ticket } = await call('/api/race/start', {}); t += 150_000;
+      const r = await call('/api/progress', { rank: 0, field: 6, finished: true, time: 140, pickups: 60, goals: 3, ticket });
+      coins += r.coins - r.bonus.levelUpCoins - (r.bonus.daily ? DAILY_COINS : 0); if (r.bonus.capped) capped++; expect(r.gained).toBeGreaterThan(0);
+    }
     expect(coins).toBe(SOLO_DAILY_COINS);                                // a forged perfect race every time still mints no more
     expect(capped).toBeGreaterThan(5);
   });

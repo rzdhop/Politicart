@@ -49,7 +49,10 @@ if (inputDelayMs) console.log(`test mode: race inputs held back ${inputDelayMs} 
 // A player whose socket closes keeps their seat this long (POLITIKART_HOLD_S, 20 by default; 0: not at all): a proxy
 // that resets the connection, or a phone that changes network, comes back to the same race.
 const holdMs = Math.max(0, Number(process.env.POLITIKART_HOLD_S ?? 20)) * 1000;
-const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs, holdMs });
+// Browser tests only: the shortest solo race the server pays, in seconds (75 otherwise: accounts.js SOLO_MIN_S).
+const soloMinS = Number(process.env.POLITIKART_TEST_SOLO_MIN_S) > 0 ? Number(process.env.POLITIKART_TEST_SOLO_MIN_S) : undefined;
+if (soloMinS) console.log(`test mode: solo races paid from ${soloMinS} s (POLITIKART_TEST_SOLO_MIN_S)`);
+const srv = await startServer({ port, host, staticDir, runRace, store, admin, inputDelayMs, holdMs, soloMinS });
 
 const lan = Object.values(networkInterfaces()).flat().filter(a => a && a.family === 'IPv4' && !a.internal).map(a => a.address);
 console.log(`Politikart -- serveur de course en équipe sur le port ${srv.port}`);

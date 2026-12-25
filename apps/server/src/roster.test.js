@@ -343,13 +343,15 @@ beforeAll(() => {
  * A server on `store` (a fresh memory store by default) with an admin seeded
  * as main.js does, the admin's token, and a normal account's token.
  */
+/** Milliseconds added to the test servers' clock, for the time a solo race takes between its ticket and its result. */
+let skew = 0;
 async function serve({ store = openFileStore(null), admin } = {}) {
   const pw = password();
   admin ??= { user: 'rida', hash: await hashPassword(pw) };
   await ensureAdmin(store, admin, quiet);
   const races = [];
   const runRace = (room, roster) => { races.push(roster); return { input() {}, leave() {}, stop() {} }; };
-  const srv = await startServer({ port: 0, host: '127.0.0.1', staticDir, runRace, store, loginTries: 1000, admin });
+  const srv = await startServer({ port: 0, host: '127.0.0.1', staticDir, runRace, store, loginTries: 1000, admin, now: () => Date.now() + skew });
   const url = p => `http://127.0.0.1:${srv.port}${p}`;
   const post = (p, body) => fetch(url(p), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const login = async (name, pass) => (await (await post('/api/login', { name, password: pass })).json()).token;
@@ -561,7 +563,11 @@ describe('the roster across a restart', () => {
       expect(castOf(CHARACTERS)[0]).toMatchObject({ stats: { speed: 1.4 }, cdMult: 0.5 });
       // a solo race is paid with the multipliers: 70 xp and 60 coins for a win, doubled and tripled
       const token = await s.register('Coureuse');
-      const paid = await (await fetch(s.url('/api/progress'), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify({ rank: 0, field: 6, finished: true, time: 140 }) })).json();
+      // (its ticket at the start, then the race's time on the server's clock: D13)
+      const asked = (path, body) => fetch(s.url(path), { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) }).then(r => r.json());
+      const { ticket } = await asked('/api/race/start', {});
+      skew = 150_000;
+      let paid; try { paid = await asked('/api/progress', { rank: 0, field: 6, finished: true, time: 140, ticket }); } finally { skew = 0; }
       expect(paid.gained).toBe(140);
       expect(paid.coins - (paid.bonus.daily ? DAILY_COINS : 0) - paid.bonus.levelUpCoins).toBe(RACE_COINS[0] * 3);
       // an invalid setting is refused whole, and the settings in force stay

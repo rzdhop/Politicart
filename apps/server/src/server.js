@@ -181,7 +181,7 @@ function serveFile(req, res, file, rel) {
  * `holdMs`: how long a player's seat in a room is held after their socket
  * closes, for the same page to come back to it (0: not at all).
  */
-export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, maxConnsPerAddr = MAX_CONNS_PER_ADDR, holdMs = 0, trustProxy }) {
+export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, store = openFileStore(null), loginTries, admin, rng = Math.random, now = Date.now, inputDelayMs = 0, maxBuffered = MAX_BUFFERED, maxRaces = MAX_RACES, maxConns = MAX_CONNS, maxConnsPerAddr = MAX_CONNS_PER_ADDR, holdMs = 0, soloMinS, trustProxy }) {
   const root = resolve(staticDir);
   const rooms = new Map();          // code -> Room
   const races = new Map();          // code -> race handle
@@ -191,7 +191,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
 
   // A change of balance or inventory outside a race (a solo report, a purchase, a box, an admin grant): no gain to show.
   const tellProfile = user => { updateProfile(user).catch(e => console.error('profile not pushed:', e)); };
-  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: (user, race) => recordSolo(store, { user, race }).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy, game: () => cast.game() });   // the admin's reward multipliers (roster.js), read at each race
+  const api = accountApi(store, { onProfile: tellProfile, onSoloRace: (user, race) => recordSolo(store, { user, race }).catch(e => console.error('solo race not counted:', e)), tries: loginTries, admin, now, trustProxy, soloMinS, game: () => cast.game() });   // the admin's reward multipliers (roster.js), read at each race
   const economy = economyApi(store, { profile: api.profile, onProfile: tellProfile, isAdmin: api.isAdmin, rng, now });
   const cast = rosterApi(store, { requireAdmin: api.requireAdmin });
   // The dashboard's window on the live server: sockets and rooms, and the levers on them.

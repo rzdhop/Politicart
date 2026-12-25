@@ -37,7 +37,8 @@ const TEAM_COLOR: Record<string, string> = { bleu: 'var(--blue)', rouge: 'var(--
 export function XpLine({ ui }: { ui: UiSnapshot }) {
   const g: Gain | null = ui.lastGain;
   if (!ui.account) return ui.netAvailable ? <Disclaimer id="r-xp">Créez un compte pour gagner de l’expérience et débloquer des candidat·es.</Disclaimer> : null;
-  if (!g) return <Disclaimer id="r-xp">{'Niveau ' + ui.account.profile.level}</Disclaimer>;
+  // nothing gained: the level alone, and why when the race could not be counted (D13)
+  if (!g) return <Disclaimer id="r-xp">{'Niveau ' + ui.account.profile.level + (ui.soloUnpaid ? ' · course non comptée : le serveur n’a pas répondu au départ ou à l’arrivée' : '')}</Disclaimer>;
   const chars = CHARACTERS as unknown as Character[];
   const names = g.unlockedNow.map(id => chars.find(c => c.id === id)?.name ?? id);
   const lines: GainLine[] = [{ key: 'xp', label: 'XP' + (g.goalXp > 0 ? ' (dont ' + g.goalXp + ' d’objectifs)' : ''), value: g.gained, tone: 'xp' }];
