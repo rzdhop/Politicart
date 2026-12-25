@@ -68,16 +68,36 @@ owner's answers to D7..D15 and PT-2; the sixteen review reports are kept in
      interpolation.
   2. A server-side reward quest system ready for ads (no ad network
      integrated: the owner's).
-  3. Maps (D14, PT-2, the owner's top priority): `docs/reviews/R16.md` has
-     the design in 11 steps (weather schedule from the race seed, street
-     walls with procedural atlases, skyline, clutter, night windows),
-     starting with Marseille and Montmartre on « légers ». Open question
-     for the owner: does rain change grip (protocol bump) or stay visual.
+  3. Maps (D14, PT-2, the owner's top priority), design in
+     `docs/reviews/R16.md` (11 steps). **Done:** weather drawn from the
+     race seed and changing during the race (`engine/weather.js`, pure;
+     `climate.js updateWeather` writes the same lights, fog, sky shader,
+     clouds, glows, rain and wet road, nothing built mid-race); street
+     walls from a painted façade atlas on Marseille, Montmartre and
+     Versailles, both tiers (`decor/facade-atlas.js`, `decor/streetwall.js`),
+     with windows that light at night; skyline rings and landmark cards on
+     the five circuits (`decor/skyline.js`). **Left:** awnings, hanging
+     signs and terrace cards in relief (R16 § 3.4), the re-skin of Élysée
+     and Bourbon from an atlas (their one façade tile repeats), a brighter
+     Versailles hedge, `streetwall.open` stretches chosen by eye for the
+     views that matter (none set yet), ambient particles that follow a
+     weather change, the roadside relief. Open question for the owner:
+     does rain change grip (protocol bump) or stay visual (it is visual).
+     Capture switch for visual checks: `?weathercapture=1` with
+     `window.__weather = { keys, t }`.
   4. Server leftovers: binary snapshots, inputs on change, WebSocket Origin
      check, friend presence cache, parallel team payout, gifts by account,
      stale-chunk handling after a deploy, Docker build in CI, SRV-6.
   5. Interface: PT-8, PT-9, PT-13, sticky foot on select/tracks, dashboard
      confirmations, InviteBanner in garage/shop/lootbox.
+- **Checks after the maps work:** game 1,465 unit tests (76 files), server
+  241, typecheck clean, build about 457 kB brotli. The browser race tests
+  (`e2e/game.spec.ts`) time out on the countdown in this container (22.5 s
+  against a 20 s limit); the sources from before the maps work take 21.6 to
+  24.6 s on the same machine, so it is the software rendering here.
+  A new engine module that only a race needs must be listed in
+  `apps/game/scripts/chunks.mjs` RACE_MODULES, or the core and race chunks
+  import each other and the page stops at « Chargement… ».
 - **Traps met:** a `//` comment in the middle of a long engine line eats
   the rest of the line (use `/* */`); the e2e game server listens on 4180
   and the preview on 4173, both reused if already running, so a stale
