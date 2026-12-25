@@ -17,6 +17,7 @@
 // The fake box (Sondage truqué, Fake news) is drawn by buildFakeBallotBox():
 // the same urne with a tell for a sharp eye -- its "?" is upside down and it
 // tilts as it turns.
+import { doubles } from './util.js';
 import * as THREE from './three.js';
 
 import { canvasTexture } from './primitives.js';
@@ -120,7 +121,7 @@ export function buildBallotBoxes(scene, spots) {
   }
   G.itemBoxes = spots.map((p, i) => {
     const mesh = new THREE.Object3D(); mesh.position.set(p.x, p.y + BOX_Y, p.z); mesh.rotation.y = i * 0.7;
-    return { x: p.x, z: p.z, y: p.y, mesh, active: true, timer: 0, phase: i * 1.37 };
+    return doubles({ x: p.x, z: p.z, y: p.y, mesh, active: true, timer: 0, phase: i * 1.37 });
   });
   G.boxBatch = batch;
   syncBallotBoxes(0);

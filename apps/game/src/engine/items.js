@@ -32,7 +32,7 @@ import { box, cone, cyl, mat, sph, textPlane } from './primitives.js';
 import { discard } from './geo.js';
 import { G, nextEntityId, roadYAt, STEP } from './state.js';
 import { foeAhead, isFoe, leadingFoe } from './teams.js';
-import { clamp, lerp, rand, wrapAngle } from './util.js';
+import { clamp, doubles, lerp, rand, wrapAngle } from './util.js';
 import { spawnVfx } from './vfx.js';
 
 // Hazards and projectiles carry an id so a snapshot can name them (DEC-014); the counter lives in state.js, since track.js numbers the static obstacles too (DEC-049).
@@ -172,7 +172,7 @@ export function spawnProjectile(type, owner, target, side) {
   const fx = Math.sin(owner.heading), fz = Math.cos(owner.heading); const sidespawn = type === 'bravm' ? (side ?? (Math.random() < 0.5 ? 1 : -1)) * 2 : 0;
   // y is the height over the road; gy the road's height under the projectile, followed sample by sample (DEC-050)
   const p = { id: nextEntityId(), type, x: owner.pos.x + fx * 3 + (-fz) * sidespawn, z: owner.pos.z + fz * 3 + fx * sidespawn, y: type === 'motion' ? 1.5 : type === 'bravm' ? 0 : 1.0, gy: G.samples[owner.idx]?.y || 0, dx: fx, dz: fz, owner, target, speed: type === 'motion' ? 85 : type === 'bravm' ? 74 : type === 'factcheck' ? 70 : 62, life: type === 'motion' ? 12 : type === 'bravm' ? 8 : 5, mesh: g, idx: owner.idx };
-  g.position.set(p.x, p.y + p.gy, p.z); G.scene.add(g); G.projectiles.push(p);
+  g.position.set(p.x, p.y + p.gy, p.z); G.scene.add(g); G.projectiles.push(doubles(p));
 }
 /** The longest a hit stuns (s), whatever the move (DEC-063). */
 export const STUN_MAX = 1.2;

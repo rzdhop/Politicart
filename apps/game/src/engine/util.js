@@ -32,3 +32,21 @@ export function easeOutBack(t) {
 }
 /** Slow in, fast through the middle, slow out. */
 export const easeInOutCubic = t => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+
+/**
+ * Make every number field of an object a floating-point field from the start,
+ * and return the object.
+ *
+ * V8 stores a field first written with a whole number as a small integer.
+ * The first time a timer written as `0` takes a fraction, the field changes
+ * kind, the object's shape is retired and every optimised function that read
+ * such an object is thrown away and compiled again. A kart has thirty such
+ * fields that flip one by one all race long (first stun, first flight, the
+ * finish): 235 recompilations in a race, a quarter of a race thread's CPU on
+ * the server and as many hitches in a browser frame. Writing a fraction once,
+ * then the value back, settles the field for good.
+ */
+export function doubles(o) {
+  for (const key in o) { const v = o[key]; if (typeof v === 'number') { o[key] = 0.5; o[key] = v; } }
+  return o;
+}

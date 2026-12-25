@@ -318,7 +318,7 @@ export function recoverStuck(dt) {
   for (const k of G.karts) {
     if (k.finished || k.god || k.stun > 0 || k.fly > 0 || k.air) continue;        // not counted, not forgotten either
     if (!k.isAI && !k.driving) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
-    if (k.stuckAt === undefined || Math.abs(k.progress - k.stuckAt) * G.N * ds > STUCK_DIST) { k.stuckT = 0; k.stuckAt = k.progress; continue; }
+    if (!(Math.abs(k.progress - k.stuckAt) * G.N * ds <= STUCK_DIST)) /* moved on, or never measured yet: stuckAt starts as NaN */ { k.stuckT = 0; k.stuckAt = k.progress; continue; }
     k.stuckT = (k.stuckT || 0) + dt;
     if (k.stuckT >= STUCK_TIME) { unstick(k); k.stuckT = 0; k.stuckAt = k.progress; }
   }

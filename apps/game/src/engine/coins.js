@@ -12,6 +12,7 @@
 //
 // One instanced mesh draws the coins (one draw); syncCoins() turns the ones
 // in view each drawn frame, the simulation only flips `active`.
+import { doubles } from './util.js';
 import * as THREE from './three.js';
 
 import { sfxFor } from './audio.js';
@@ -68,7 +69,7 @@ export function buildCoins(scene, samples, boxRows, seed) {
   const mat = disposable(new THREE.MeshStandardMaterial({ color: 0xffd34d, emissive: 0xa87400, emissiveIntensity: 1, roughness: 0.25, metalness: 0.55 }));
   const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, spots.length)); mesh.name = 'road:politicoins'; mesh.count = spots.length; mesh.frustumCulled = false;
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); scene.add(mesh);
-  G.coins = spots.map(p => ({ ...p, active: true, timer: 0 }));
+  G.coins = spots.map(p => doubles({ ...p, active: true, timer: 0 }));
   G.coinMesh = mesh;
   syncCoins(0);
   return mesh;

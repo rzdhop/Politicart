@@ -83,6 +83,8 @@ applyCast(cast, CHARACTERS);
 resetMachine('tracks');
 G.trackIdx = trackIdx;
 startField(roster.map(s => ({ def: CHARACTERS.find(c => c.id === s.charId), isAI: s.isAI, team: s.team, god: s.god === true })), { seed, decor: false });   // the server races, it never looks: no decor to build
+// No kart's mesh is posed here (wheels, lean, the pilot's hands): nobody looks, and nothing in the race reads it.
+G.framePose = true;
 
 const humans = new Map();        // slot -> { c, item, power, usedItem, usedPower, ev, fx, seq, q, ack, n, live, afk, afkTicks, afkAtLine }
 /** Seat a human at grid slot `slot`: their controls drive that kart. */
@@ -234,12 +236,20 @@ if (fast) {
   const burst = () => { for (let i = 0; i < 600 && running; i++) if (!step()) return; if (running) setImmediate(burst); };
   burst();
 } else {
-  let last = performance.now(), acc = 0;
-  const holdUntil = last + hold;
-  const timer = setInterval(() => {
+  // One wake-up per snapshot, its SNAP_EVERY steps run back to back just before the snapshot leaves. A step costs
+  // about 80 microseconds after another one and about 370 after the thread has slept: waking a cold thread, not
+  // simulating, was most of a race's CPU (measured: a race thread went from 37 to 28 ms of CPU a second). Nothing
+  // changes on the wire, and an input has up to one step longer to arrive before its tick is simulated.
+  const WAKE = SNAP_EVERY * STEP * 1000;
+  const holdUntil = performance.now() + hold;
+  let due = performance.now() + WAKE;                               // when the next snapshot's steps are due
+  const beat = () => {
+    if (!running) return;
     const now = performance.now();
-    if (loading.size && now < holdUntil) { last = now; return; }   // still loading: the clock stands still
-    acc += Math.min(0.25, (now - last) / 1000); last = now;
-    while (acc >= STEP && running) { acc -= STEP; if (!step()) { clearInterval(timer); return; } }
-  }, 4);
+    if (loading.size && now < holdUntil) { due = now + WAKE; setTimeout(beat, 16); return; }   // still loading: the clock stands still
+    if (now - due > 250) due = now;                                 // the thread stalled: that time is not replayed
+    while (now >= due && running) { for (let i = 0; i < SNAP_EVERY; i++) if (!step()) return; due += WAKE; }
+    if (running) setTimeout(beat, Math.max(0, due - performance.now()));
+  };
+  setTimeout(beat, WAKE);
 }

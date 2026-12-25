@@ -44,7 +44,7 @@ import { CFG, G, SHADOWS, STEP, takeSteps } from './state.js';
 import { buildTrackPhases, DECOR_WAIT, decorNotLoaded, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
-import { clamp, lerp, rand, wrapAngle } from './util.js';
+import { clamp, doubles, lerp, rand, wrapAngle } from './util.js';
 
 // ---------- Kart entities ----------
 function makeKart(def, isAI, style) {
@@ -62,16 +62,20 @@ function makeKart(def, isAI, style) {
     const cone = headlightCone(); mesh.userData.headlights = cone; G.scene.add(cone);
     G.animated.push(() => { cone.position.copy(mesh.position); cone.rotation.y = mesh.rotation.y; cone.visible = mesh.visible; });
   }
-  return {
-    def, style, stats: def.stats, isAI, mesh, pos: { x: 0, z: 0 }, heading: 0, speed: 0,
-    drift: { active: false, dir: 0, charge: 0 }, boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, fly: 0, relance: 0, relanceTimer: 0,
+  // Every field a race ever writes is declared here, in one order, and every number is a floating-point field
+  // from the start (util.js doubles): a kart that gains a key or changes a field's kind mid-race costs a recompilation.
+  const kart = {
+    def, style, stats: def.stats, isAI, mesh, pos: doubles({ x: 0, z: 0 }), heading: 0, speed: 0,
+    drift: doubles({ active: false, dir: 0, charge: 0 }), boost: 0, boostPower: 1.4, stun: 0, invincible: 0, slowed: 0, fly: 0, relance: 0, relanceTimer: 0,
     item: null, itemRolling: 0, pendingItem: null, itemTimer: 0, powerCd: 8 + rand(0, 6), powerUses: 0,
     y: 0, vy: 0, air: false, trick: false, rampPrev: null, slip: 0, confused: 0, pitGrace: 0, padGrace: 0, steer: 0, phantom: 0,
     kx: 0, kz: 0, bump: 0, bumpCd: 0, bumpPower: 1, bumpSide: 1, shield: 0, rabot: 0, capped: 0,
     idx: 0, lap: 0, progress: 0, rank: 0, finished: false, finishTime: 0,
     itemUses: 0, hitGrace: 0, coins: 0, pickups: 0, tally: freshTally(), goalsDone: 0, section: 0, sectionAt: 0,
     team: null, god: false, lane: isAI ? rand(-6, 6) : 0, laneTimer: rand(2, 6), aiSpeedMul: 1, skill: rand(-0.03, 0.03), hazardGrace: 0, lapStart: 0, bestLap: Infinity, maxLap: 0,
+    offroad: false, driving: false, solidCd: 0, wallT: 0, rampSlope: 0, stuckT: 0, stuckAt: NaN, windup: 0, windupKind: null, tp: 0, away: false,
   };
+  return doubles(kart);
 }
 
 /**
