@@ -29,7 +29,7 @@ import { landItem, stunKart } from './items.js';
 import { COIN_SPEED } from './coins.js';
 import { checkGoals, tally } from './goals.js';
 import { updateSection } from './sections.js';
-import { G, hazardRoad } from './state.js';
+import { G, hazardRoad, DRIFT } from './state.js';
 import { isFoe } from './teams.js';
 import { clamp, fmtTime, lerp, ordinal, rand, wrapAngle } from './util.js';
 import { spawnVfx } from './vfx.js';
@@ -68,6 +68,7 @@ export function updateRanks() {
 // Without that limit one player who never finished held the room, and a race
 // thread of the server, until the race's twelve-minute cap.
 export const FINISH_WAIT = 40;
+export { DRIFT };
 function onHumanFinish(k) {
   const all = G.karts.every(o => o.isAI || o.finished || o.god);
   const first = G.resultsAt === Infinity;
@@ -137,10 +138,10 @@ export function updateKart(k, dt) {
   if (k.drift.active) {
     if (!inp.drift || k.speed < baseMax * 0.25 || k.stun > 0) {
       const c = k.drift.charge;
-      if (c > 2.0) { k.boost = Math.max(k.boost, 1.1); k.boostPower = 1.45; sfxFor(k, 'boost'); say(k, 'SUPER MINI-TURBO'); tally(k, 'turbos'); }
-      else if (c > 1.0) { k.boost = Math.max(k.boost, 0.55); k.boostPower = 1.3; sfxFor(k, 'boost'); }
+      if (c > DRIFT.super) { k.boost = Math.max(k.boost, 1.1); k.boostPower = 1.45; sfxFor(k, 'boost'); say(k, 'SUPER MINI-TURBO'); tally(k, 'turbos'); }
+      else if (c > DRIFT.mini) { k.boost = Math.max(k.boost, 0.55); k.boostPower = 1.3; sfxFor(k, 'boost'); }
       k.drift.active = false; k.drift.charge = 0;
-    } else { if (!(k.wallT > 0)) k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * 1.15 + k.steer * 0.55) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
+    } else { if (!(k.wallT > 0)) k.drift.charge += dt; turnRate = 2.4 * S.handling * (k.drift.dir * DRIFT.turn + k.steer * DRIFT.steer) * (0.5 + 0.5 * sf); k.speed *= Math.exp(-dt * 0.12); }
   }
   // A stunned kart spins on the spot, then straightens up along the road for
   // its last 0.4 s, so it never comes out of a spin facing the wrong way.
@@ -149,7 +150,7 @@ export function updateKart(k, dt) {
   if (k.slip > 0 && k.stun <= 0) { turnRate *= 0.3; k.heading += Math.sin(G.time * 13) * 0.7 * dt; k.speed *= Math.exp(-dt * 0.6); }
   k.heading -= turnRate * dt;
 
-  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * 0.35;
+  let moveDir = k.heading; if (k.drift.active) moveDir += k.drift.dir * DRIFT.slip;
   k.pos.x += Math.sin(moveDir) * k.speed * dt; k.pos.z += Math.cos(moveDir) * k.speed * dt;
   // knock-back from a kart-on-kart contact: a sideways shove that dies out in a fraction of a second
   if (k.kx || k.kz) { k.pos.x += k.kx * dt; k.pos.z += k.kz * dt; const f = Math.exp(-dt * 7); k.kx *= f; k.kz *= f; if (Math.abs(k.kx) + Math.abs(k.kz) < 0.05) { k.kx = 0; k.kz = 0; } }
@@ -241,8 +242,8 @@ export function updateKartVisual(k, dt, sf) {
   m.position.set(k.pos.x, k.y + flyY + hop, k.pos.z); m.rotation.y = k.heading; m.rotation.z = k.steer * 0.06 * sf + (k.air && k.trick ? Math.sin(G.time * 12) * 0.5 : 0) + Math.sin(bump * Math.PI * 4) * 0.18 * bump * (k.bumpSide || 1) - (k.air ? 0 : (G.samples[k.idx]?.bank || 0));
   m.rotation.x = k.rampSlope ? -k.rampSlope : k.air ? -clamp(k.vy * 0.035, -0.45, 0.45) : k.fly > 0 ? -0.12 : 0;
   const u = m.userData; u.wheels.forEach((w, i) => { w.rotation.x += k.speed * dt / 0.45; if (i < 2) w.rotation.y = -k.steer * 0.45; });
-  const sparkOn = k.drift.active && k.drift.charge > 0.35;
-  u.sparks.forEach(sp => { sp.visible = sparkOn; sp.material.color.setHex(k.drift.charge > 2 ? 0xff7a1a : k.drift.charge > 1 ? 0xffd34d : 0x7cc4ff); sp.scale.setScalar(0.7 + Math.random() * 0.8); });
+  const sparkOn = k.drift.active && k.drift.charge > DRIFT.sparks;
+  u.sparks.forEach(sp => { sp.visible = sparkOn; sp.material.color.setHex(k.drift.charge > DRIFT.super ? 0xff7a1a : k.drift.charge > DRIFT.mini ? 0xffd34d : 0x7cc4ff); sp.scale.setScalar(0.7 + Math.random() * 0.8); });
   u.ring.visible = k.invincible > 0; if (u.ring.visible) u.ring.rotation.z += dt * 4;
   if (u.shield) { u.shield.visible = k.shield > 0; if (u.shield.visible) { u.shield.rotation.z -= dt * 3; u.shield.position.y = 1.1 + Math.sin(G.time * 4) * 0.15; } }
   u.rotor.visible = k.fly > 0; if (u.rotor.visible) u.blades.forEach(b => { b.rotation.y += dt * 40; });

@@ -26,7 +26,7 @@
 // bump's power and side, 1.4 for the boost's) is left out: six karts go out
 // thirty times a second to every player.
 import { TALLIES } from './goals.js';
-import { G as Game } from './state.js';
+import { G as Game, DRIFT } from './state.js';
 
 const q = (v, p) => Math.round((v || 0) * p) / p;
 const mm = v => q(v, 1000), r4 = v => q(v, 10000), cm = v => q(v, 100), ms = v => q(v, 1000);
@@ -271,7 +271,7 @@ export function lerpKart(a, b, t) {
  * drift's slide included): where a kart is when the next snapshot is late.
  */
 export function extrapolateKart(s, sec) {
-  const dir = s.h + (on(s.da) ? (s.dd ?? 0) * 0.35 : 0);
+  const dir = s.h + (on(s.da) ? (s.dd ?? 0) * DRIFT.slip : 0);
   return { ...s, x: s.x + Math.sin(dir) * s.s * sec, z: s.z + Math.cos(dir) * s.s * sec };
 }
 

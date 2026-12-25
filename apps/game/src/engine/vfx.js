@@ -41,7 +41,7 @@ import * as THREE from './three.js';
 
 import { fxAnchorsOf } from './kart.js';
 import { uploadFirst } from './geo.js';
-import { G, disposable, getPoly } from './state.js';
+import { DRIFT, G, disposable, getPoly } from './state.js';
 
 /** Every kind spawnVfx knows, the network's vocabulary (netstate.js encodeVfx). */
 export const VFX_KINDS = Object.freeze(['impact', 'shockwave', 'puff', 'stars', 'aura', 'confetti', 'streak', 'flame', 'splash', 'dust', 'swath', 'gas', 'flash', 'papers', 'coins', 'windup', 'pop', 'rocket', 'bubble', 'siren', 'pans', 'beam']);
@@ -462,8 +462,8 @@ function deriveKart(k, dt, t, cam) {
     if (k.boost > 0 && k.boost > m.boost + 0.25) { KINDS.streak({}, k); KINDS.flame({}, k); if (me) hud.kick = 1; }
     if (k.boost > 0) drawFlames(k, t);
     // the drift: sparks off the rear wheels in the tier's colour, more of them the longer it charges
-    if (k.drift.active && k.drift.charge > 0.35) {
-      const c = DRIFT_TIERS[k.drift.charge > 2 ? 2 : k.drift.charge > 1 ? 1 : 0], ws = k.mesh.userData.wheels;
+    if (k.drift.active && k.drift.charge > DRIFT.sparks) {
+      const c = DRIFT_TIERS[k.drift.charge > DRIFT.super ? 2 : k.drift.charge > DRIFT.mini ? 1 : 0], ws = k.mesh.userData.wheels;
       for (let n = due(m.acc, 'drift', 24 + k.drift.charge * 12, dt); n > 0; n--) for (const w of [ws[2], ws[3]]) {
         if (!w) continue; tmpV.set(w.position.x, 0.15, w.position.z - 0.3).applyMatrix4(k.mesh.matrix);
         const p = emit('glow', tmpV.x, tmpV.y, tmpV.z, rnd(0.25, 0.4), c); p.vx = rnd(-3, 3) - Math.sin(k.heading) * 4; p.vz = rnd(-3, 3) - Math.cos(k.heading) * 4; p.vy = rnd(2, 5); p.grav = 16; p.s0 = 1.1; p.s1 = 0.4;

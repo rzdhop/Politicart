@@ -35,7 +35,7 @@ import { settleUpdates, startUpdates } from './update.js';
 import { drawsStage, launching, renderPreview, restStage, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
-import { G } from './engine/state.js';
+import { DRIFT, G } from './engine/state.js';
 import { $, clamp, fmtTime } from './engine/util.js';
 import { hud } from './ui/Hud.tsx';
 import { mountUi } from './ui/mount.tsx';
@@ -64,7 +64,7 @@ function updateHUD(p) {
   h.lap.setText(lapText(p));
   h.time.setText(fmtTime(p.finished ? p.finishTime : p.time) + (p.bestLap < Infinity ? '  ·  meilleur tour ' + fmtTime(p.bestLap) : ''));
   h.speed.setValue(p.speed * 3.2);
-  h.drift.setValue(clamp(p.driftCharge / 2, 0, 1)); h.drift.setColor(p.driftCharge > 2 ? '#ff7a1a' : p.driftCharge > 1 ? '#ffd34d' : '#7cc4ff');
+  h.drift.setValue(clamp(p.driftCharge / DRIFT.super, 0, 1)); h.drift.setColor(p.driftCharge > DRIFT.super ? '#ff7a1a' : p.driftCharge > DRIFT.mini ? '#ffd34d' : '#7cc4ff');
   let shown;
   if (p.itemRolling) { const ids = Object.keys(ITEMS); const it = ITEMS[ids[Math.floor(p.time * 16) % ids.length]]; shown = it.icon + '|…'; }
   else if (p.item) shown = ITEMS[p.item].icon + '|' + ITEMS[p.item].name + '|' + (p.itemTier || 'common') + '|' + (p.itemUses || 1); else shown = '·|aucun objet';

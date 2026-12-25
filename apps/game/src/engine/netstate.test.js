@@ -5,7 +5,7 @@ import { resetMachine } from './machine.js';
 import { CY_EVERY, KEY_EVERY, TELEPORT_D, applyKart, applyKartDiscrete, applyKartMotion, applyKartPrivate, applyKartStatus, bracket, decodeVfx, encodeKart, encodeKartPrivate, encodeSnapshot, encodeStatus, encodeVfx, extrapolateKart, fillSnapshot, lerpKart, markTeleports, thinSnapshot } from './netstate.js';
 import { simStep, startRace } from './race.js';
 import { mulberry32 } from './seed.js';
-import { G } from './state.js';
+import { DRIFT, G } from './state.js';
 
 const blank = () => ({ pos: { x: 0, z: 0 }, drift: { active: false, dir: 0, charge: 0 } });
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
@@ -161,7 +161,7 @@ describe('interpolation', () => {
     const k = { x: 0, z: 0, h: 0, s: 20 };
     expect(extrapolateKart(k, 0.1)).toMatchObject({ x: 0, z: 2 });
     const d = extrapolateKart({ ...k, h: Math.PI / 2, da: 1, dd: 1 }, 0.1);
-    expect(d.x).toBeCloseTo(2 * Math.sin(Math.PI / 2 + 0.35), 9);
+    expect(d.x).toBeCloseTo(2 * Math.sin(Math.PI / 2 + DRIFT.slip), 9);
   });
 
   it('does not drag a teleported kart across the map: a changed tp takes the newer snapshot whole', () => {
