@@ -17,6 +17,13 @@
 
 let Transport = typeof WebSocket === 'undefined' ? null : WebSocket;
 let ws = null;
+/**
+ * The protocol this client speaks: the game server's PROTOCOL (apps/server/src/server.js; net.test.js checks the two
+ * are equal). /api/kr gives the server's; a page that finds another number is not the server's build, and looks for a
+ * newer one (src/update.js).
+ */
+export const PROTOCOL = 3;
+
 let view = Object.freeze({ status: 'idle', id: null, room: null, error: null, friends: [], invite: null, notice: null });
 const viewListeners = new Set();
 const handlers = { race: null, snap: null, results: null, profile: null, kartJoin: null, pong: null };

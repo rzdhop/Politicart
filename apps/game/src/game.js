@@ -31,6 +31,7 @@ import { setInputSource } from './engine/input.js';
 import { getState, onTransition } from './engine/machine.js';
 import { renderLootbox } from './engine/boxgate.js';
 import { cullDecor, endRace, isNetRace, loadRace, netStep, prebuildFrame, prebuildStatus, primeCountdown, raceBudget, raceLoaded, renderRace, setStreaming, stepRace, streamFrame, streamStatus } from './engine/racegate.js';
+import { settleUpdates, startUpdates } from './update.js';
 import { drawsStage, launching, renderPreview, stageInfo, stageStill, warmStage } from './engine/stagegate.js';
 import { BUDGET_MS as THUMB_BUDGET_MS, setStillProbe, thumbsFrame, thumbStatus } from './engine/thumbs.js';
 import { clearCanvas, getRenderer } from './engine/render.js';
@@ -174,6 +175,10 @@ function inputState() {
 }
 // The engine reads the player's controls through this seam rather than the keys map.
 setInputSource(inputState);
+// The service worker and the move to a newer build (update.js): only while the player is on the title.
+startUpdates(() => getState() === 'title');
+onTransition(() => settleUpdates());
+
 // A race here starts as soon as its circuit can be raced on, and builds the rest of the decor in its frames (prebuild.js).
 setStreaming(true);
 initTouch();

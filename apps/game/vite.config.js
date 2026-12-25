@@ -3,6 +3,7 @@ import { defineConfig } from 'vite';
 import { fileURLToPath } from 'node:url';
 
 import { codeSplitting } from './scripts/chunks.mjs';
+import { swOff } from './scripts/service-worker.mjs';
 import { shellPlugin } from './scripts/vite-shell.mjs';
 
 // The design system's stylesheet, from its sources rather than from its build.
@@ -27,6 +28,9 @@ const uiStyles = fileURLToPath(new URL('../../packages/ui/src/styles.css', impor
 // How the output is cut into chunks (DEC-055) is in scripts/chunks.mjs, with the test that checks it.
 
 export default defineConfig({
+  // POLITIKART_SW=off builds a page that registers no service worker, and a sw.js that removes the one a
+  // browser kept (scripts/service-worker.mjs, the kill switch).
+  define: { 'import.meta.env.VITE_SW_OFF': JSON.stringify(swOff() ? '1' : '') },
   plugins: [
     react(),
     // The two faces the title sets: the game's own cut of each font (src/fonts.css, scripts/subset-fonts.py).

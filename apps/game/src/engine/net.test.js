@@ -216,3 +216,14 @@ describe('the social side of the connection', () => {
     expect(getNet().friends).toEqual([]);
   });
 });
+
+describe('the protocol number', () => {
+  it('is the game server\'s', async () => {
+    const { readFileSync } = await import('node:fs');
+    const server = readFileSync(new URL('../../../server/src/server.js', import.meta.url), 'utf8');
+    const m = /^export const PROTOCOL = (\d+);/m.exec(server);
+    expect(m, 'server.js declares PROTOCOL').not.toBeNull();
+    const { PROTOCOL } = await import('./net.js');
+    expect(PROTOCOL).toBe(Number(m[1]));
+  });
+});

@@ -20,6 +20,7 @@ import { clearTryOn, garageSeen, getGarage, getTryOn, markGarageSeen, resetGarag
 import { loadBox, playOpening, skipOpening as skipBoxOpening, stopOpening } from '../engine/boxgate.js';
 import { canTransition, getState, onTransition, transition } from '../engine/machine.js';
 import * as net from '../engine/net.js';
+import { noteServerProtocol } from '../update.js';
 import { CHARACTERS, TRACKS } from '../engine/data.js';
 // The race engine, behind its gate: a chunk fetched after the title is on screen (engine/racegate.js).
 import { applyGodCommand, isNetRace, loadRace, netLatency, onNetResults, prebuildStatus, pressItem, pressPower, raceLoaded, requestPrebuild, startRace, streaming, useItem as engineUseItem, usePower as engineUsePower } from '../engine/racegate.js';
@@ -940,6 +941,7 @@ export const actions = {
       const answer = await net.waitForServer({ base: remoteServer, onSlow: () => set({ netWaking: true }) });
       detecting = null;                                          // the probe is over; the cast and the session may still be on their way
       const ok = answer.status === 'up';
+      if (ok) noteServerProtocol(answer.protocol, net.PROTOCOL);   // another protocol: this page is not the server's build (update.js)
       if (ok && snapshot.netWaking) {
         // The host was asleep when the two were asked: whatever they got was its proxy's refusal. Ask the woken server.
         roster = account.fetchRoster({ base: remoteServer });

@@ -82,10 +82,11 @@ const MAX_RACES = Number(process.env.POLITIKART_MAX_RACES) || 16, MAX_CONNS = 40
  * so text a player typed can never run as code, and with it the session
  * token kept in localStorage stays out of reach; inline styles stay allowed
  * (the splash's sheet, React's style attributes), as do data: images and
- * fonts (portraits, the fonts in the stylesheet) and the game's socket.
+ * fonts (portraits, the fonts in the stylesheet), the game's socket and its
+ * own service worker (apps/game/scripts/sw).
  * No page may frame the game.
  */
-const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 const SECURITY_HEADERS = Object.freeze({ 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'x-frame-options': 'DENY', 'content-security-policy': CSP });
 
 // ---- the built game's files (DEC-055)
