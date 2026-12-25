@@ -338,7 +338,7 @@ describe('the "légers" decor', () => {
     const scene = new THREE.Scene(); G.animated = []; G.hazards = []; G.entitySeq = 0; G.trackIdx = i; G.track = TRACKS[i];
     buildTrack(scene, TRACKS[i], { fold, seed: 7 });   // the race seed is explicit: the seeded draws never go through Math.random
     vi.restoreAllMocks();
-    return { scene, animated: G.animated, crowd: G.crowd, moving: [...G.crowd.map(c => c.g), ...G.cyclists.map(c => c.mesh), ...G.crossings.map(c => c.mesh), ...Object.values(G.boxBatch), G.coinMesh] };   // the urnes are drawn by their batch, the boxes' meshes are proxies (ballotbox.js)
+    return { scene, animated: G.animated, crowd: G.crowd, riders: G.cyclists.map(c => c.mesh), moving: [...G.crowd.map(c => c.g), ...G.cyclists.map(c => c.mesh), ...G.crossings.map(c => c.mesh), ...Object.values(G.boxBatch), G.coinMesh] };   // the urnes are drawn by their batch, the boxes' meshes are proxies (ballotbox.js)
   }
   /** Run a built circuit's animations and crowd for `steps` server steps. */
   function run(built, steps) {
@@ -358,5 +358,24 @@ describe('the "légers" decor', () => {
     for (const o of folded.moving) { let p = o; while (p.parent) p = p.parent; expect(p).toBe(folded.scene); expect(countMeshes(o)).toBeGreaterThan(0); }
     run(folded, 90); run(plain, 90);
     sameLook(look(folded.scene), look(plain.scene), TRACKS[i].id + ' after 1.5 s');
+  }, 60000);
+
+  // "Détaillés" merges the same still pieces without the bake (track.js foldStill): every part keeps its material.
+  it.each(TRACKS.map((t, i) => [t.name, i]))('paints %s the same on « détaillés » with its still pieces merged by material, and what moves still moves on its own', (_name, i) => {
+    seed = i; togglePoly();   // this block's beforeEach chose « légers »
+    const merged = build(i, 'merge'), plain = build(i, false);
+    expect(countTriangles(merged.scene)).toBe(countTriangles(plain.scene));
+    sameLook(look(merged.scene), look(plain.scene), TRACKS[i].id);
+    // a rider and the machine are sixteen parts and up over a handful of materials: a mesh per material is at most two thirds of them
+    const parts = riders => riders.reduce((n, r) => n + countMeshes(r), 0);
+    console.log(TRACKS[i].id, 'meshes', countMeshes(plain.scene, true), '->', countMeshes(merged.scene, true), 'riders', parts(plain.riders), '->', parts(merged.riders));
+    expect(parts(merged.riders)).toBeLessThanOrEqual(parts(plain.riders) * 2 / 3);
+    expect(countMeshes(merged.scene, true)).toBeLessThan(countMeshes(plain.scene, true) - 150);
+    // the merge adds no material and takes none away, and what is drawn blended is left to be sorted piece by piece
+    const blended = scene => { let n = 0; scene.traverse(o => { if (o.isMesh && !o.isInstancedMesh && o.material.transparent) n++; }); return n; };
+    expect(blended(merged.scene)).toBe(blended(plain.scene));
+    for (const o of merged.moving) { let p = o; while (p.parent) p = p.parent; expect(p).toBe(merged.scene); expect(countMeshes(o)).toBeGreaterThan(0); }
+    run(merged, 90); run(plain, 90);
+    sameLook(look(merged.scene), look(plain.scene), TRACKS[i].id + ' after 1.5 s');
   }, 60000);
 });

@@ -57,12 +57,25 @@ import { ADS, JACKETS, SKINS, adBoard, bench, crowdZone, figure, flagPole, flock
 // Still meshes standing alone (chimneys, roofs, rails, lamp posts) are
 // merged with their neighbours of the same material, cell by cell, so the
 // frustum still culls them in blocks. Builders mark what is still with
-// still(); "détaillés" draws everything as before.
+// still().
+//
+// "Détaillés" merges the same pieces without the bake: every part keeps its
+// own material, so a piece becomes one mesh per material it uses (a cyclist's
+// seventeen parts are five draws, and five more in the shadow pass), and the
+// loose still meshes that share a material are merged cell by cell. Parts
+// drawn blended stay apart there, sorted by depth as they were, and so do
+// named sub-groups, which the game and the tests look up.
 /** The side of the cells still loose meshes are merged by, in metres. */
 const CELL = 60;
-/** A generator, yielding every few pieces and merged cells so a slice of the pre-build or of the stream stays short (DEC-057). */
-function* foldStill(scene, into = scene) {
+/**
+ * Fold the still pieces (STILL) of `scene`, the merged cells going into `into`; `bake` ("légers") gives the parts their
+ * colour as a vertex colour first, so parts of one finish merge whatever their colour. A generator, yielding every few
+ * pieces and merged cells so a slice of the pre-build or of the stream stays short (DEC-057).
+ */
+function* foldStill(scene, into = scene, bake = true) {
   const marked = new Set(STILL), crowd = new Set(G.crowd.map(c => c.g)), cells = new Map(), v = new THREE.Vector3();
+  const blended = c => c.isMesh && !!c.material && c.material.transparent === true;
+  const keep = bake ? c => crowd.has(c) : c => crowd.has(c) || blended(c) || (!c.isMesh && !!c.name);
   const under = o => { for (let p = o.parent; p; p = p.parent) if (marked.has(p)) return true; return false; };
   scene.updateMatrixWorld(true);
   // what the fold replaces: in a streamed race the pieces were drawn unfolded first, so their geometries hold buffers to give back
@@ -72,9 +85,9 @@ function* foldStill(scene, into = scene) {
     if (++n % 32 === 0) yield;
     if (under(o) || !o.parent) continue;   // its marked ancestor folds it
     o.traverse(c => { if (c.geometry) replaced.add(c.geometry); });
-    bakeVertexColours(o, finishOf);
-    if (!o.isMesh) { mergeByMaterial(o, c => crowd.has(c)); continue; }
-    if (o.children.length || !o.visible) continue;
+    if (bake) bakeVertexColours(o, finishOf);
+    if (!o.isMesh) { mergeByMaterial(o, keep); continue; }
+    if (o.children.length || !o.visible || (!bake && blended(o))) continue;
     const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
     v.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld);
     const key = Math.floor(v.x / CELL) + ',' + Math.floor(v.z / CELL) + '|' + o.material.uuid + '|' + o.castShadow + '|' + o.receiveShadow + '|' + o.renderOrder;
@@ -179,14 +192,14 @@ function buildFeatures(scene, layout, rng) {
       const g = new THREE.Group(); g.position.set((a.x + b.x) / 2, a.y, (a.z + b.z) / 2); g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       const plank = tag(new THREE.Mesh(new THREE.BoxGeometry(hw * 2 - 1, 0.4, L / Math.cos(slope)), new THREE.MeshStandardMaterial({ map: rampTex(), roughness: 0.8 }))); plank.position.y = h / 2 - 0.1; plank.rotation.x = -slope; g.add(plank);
       [-hw + 0.5, hw - 0.5].forEach(x => { const sk = box(0.3, h, L, 0xc8102e, x, h / 2 - 0.05, 0); const sl = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, L / Math.cos(slope)), mat(0xf6f1e4)); sl.position.set(x, h / 2 + 0.1, 0); sl.rotation.x = -slope; g.add(sl); g.add(sk); });
-      g.add(box(hw * 2 - 1, h, 0.5, 0xc8102e, 0, h / 2, L / 2 - 0.25)); scene.add(g);
+      g.add(box(hw * 2 - 1, h, 0.5, 0xc8102e, 0, h / 2, L / 2 - 0.25)); scene.add(still(g));
     } else if (f.t === 'pit') {
       const len = f.len || 9; const b = G.samples[(i0 + len) % N]; const L = Math.hypot(b.x - a.x, b.z - a.z); G.pits.push({ i0, len, kind: f.kind });
       const g = new THREE.Group(); g.position.set((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); g.rotation.y = Math.atan2(b.x - a.x, b.z - a.z);
       if (f.kind === 'water') { const w = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 + 1, L), disposable(new THREE.MeshStandardMaterial({ map: TEX.water, normalMap: surface('water').normalMap, roughness: 0.15, metalness: 0.3 }))); w.rotation.x = -Math.PI / 2; w.position.y = 0.12; g.add(w); [-hw - 0.3, hw + 0.3].forEach(x => g.add(box(0.6, 0.5, L, 0xd9cfb8, x, 0.25, 0))); G.animated.push(dt => { w.material.map.offset.y += dt * 0.05; }); }
       else if (f.kind === 'works') { const t = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2, L), mat(0x4a3b2a)); t.rotation.x = -Math.PI / 2; t.position.y = 0.09; g.add(t); for (let z = -L / 2 + 1; z < L / 2; z += 3) { [-hw + 1, hw - 1].forEach(x => { g.add(cone(0.45, 1.1, 0xff6a00, x, 0.55, z, 8)); g.add(box(0.9, 0.06, 0.9, 0x222222, x, 0.06, z)); }); } g.add(box(hw * 2, 0.4, 0.4, 0xe0a030, 0, 0.5, -L / 2)); const sg = textPlane(4, 1.2, 'TRAVAUX', '#f2c14e', '#111', 90); sg.position.set(hw + 2.4, 2.4, -L / 2 - 1); g.add(sg); g.add(cyl(0.06, 0.06, 2, 0x555555, hw + 2.4, 1, -L / 2 - 1, 5)); for (let i = 0; i < 3; i++) { const wk = figure(0xff6a00, pick(SKINS), null); wk.position.set(rand(-4, 4), 0, rand(-L / 2 + 2, L / 2 - 2)); wk.rotation.y = rand(0, 6); g.add(wk); G.crowd.push({ g: wk, ph: rand(0, 6), amp: 0.08, base: 0 }); } }
       else if (f.kind === 'manif') { for (let i = 0; i < 16; i++) { const m = figure(pick(JACKETS), pick(SKINS), i % 3 === 0 ? 'sign' : i % 4 === 1 ? 'flag' : null); m.position.set(rand(-hw + 1.5, hw - 1.5), 0, rand(-L / 2 + 1.5, L / 2 - 1.5)); m.rotation.y = rand(0, 6); g.add(m); G.crowd.push({ g: m, ph: rand(0, 6), amp: 0.3, base: 0 }); } const ban = textPlane(hw * 2 - 2, 1.4, 'TOUS EN GRÈVE', '#c8102e', '#fff', 80); ban.position.set(0, 2.6, 0); g.add(ban); [-hw + 1, hw - 1].forEach(x => g.add(cyl(0.06, 0.06, 3.2, 0x8b5a2b, x, 1.6, 0, 5))); }
-      scene.add(g);
+      scene.add(still(g));   // its figures are the crowd's and bob on (foldStill)
     } else if (f.t === 'pad') {
       G.pads.push({ i0, len: 3 }); const b = G.samples[(i0 + 3) % N]; const L = Math.hypot(b.x - a.x, b.z - a.z);
       const p = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 - 2, L), new THREE.MeshBasicMaterial({ map: padTex() })); p.rotation.x = -Math.PI / 2;
@@ -203,7 +216,7 @@ function buildFeatures(scene, layout, rng) {
       for (let j = 0; j < (f.n || 3); j++) for (const off of [0.27, 0.67]) { const s = G.samples[(i0 + j * 9) % N]; const lat = (j % 2 ? -first : first) * (s.hw - s.hw * off); const x = s.x + s.sx * lat, z = s.z + s.sz * lat; const yaw = Math.atan2(s.tx, s.tz); const g = new THREE.Group(); g.position.set(x, s.y + lat * s.bank, z); g.rotation.y = yaw;
         if (f.kind === 'hedge') { g.add(box(7, 2.6, 2.4, 0x2f6b3a, 0, 1.3, 0)); g.add(box(7.2, 0.3, 2.6, 0x3a7f45, 0, 2.7, 0)); g.add(cone(1.0, 2.2, 0x2f6b3a, 0, 3.9, 0, 12)); }
         else { vaubanPanel(g); [-3, 3].forEach(b => g.add(cone(0.4, 0.9, 0xff6a00, b, 0.45, 1.6, 8))); const gd = figure(0x1f2a5e, pick(SKINS), null); gd.position.set(3.2, 0, -1.2); g.add(gd); }
-        scene.add(g); G.hazards.push({ id: nextEntityId(), type: 'obstacle', kind: f.kind === 'hedge' ? 'hedge' : 'vauban', x, z, y: g.position.y, mesh: g, life: 1e9, r: f.kind === 'hedge' ? 4.3 : 4.2, stun: 0, owner: null, team: null });
+        scene.add(still(g)); G.hazards.push({ id: nextEntityId(), type: 'obstacle', kind: f.kind === 'hedge' ? 'hedge' : 'vauban', x, z, y: g.position.y, mesh: g, life: 1e9, r: f.kind === 'hedge' ? 4.3 : 4.2, stun: 0, owner: null, team: null });
       }
     } else if (f.t === 'obstacle') {
       const kind = OBSTACLE_KINDS.includes(f.kind) ? f.kind : rng.pick(OBSTACLE_KINDS);
@@ -228,8 +241,12 @@ function buildFeatures(scene, layout, rng) {
 // "légers" sent to the GPU was road behind the camera. Each ribbon is still computed over the whole lap (so its
 // vertices, and the normals averaged across its length, are what they always were), then cut every RIBBON_CHUNK
 // samples; the pieces of a chunk that share a material are drawn by one mesh, in the order they were laid.
-/** How many samples of the lap a chunk of the ribbons covers: about 640 m of road, 6 to 9 chunks a lap, which is what the circuits' mesh budgets leave room for (decor/*.test.js). */
-export const RIBBON_CHUNK = 320;
+/**
+ * How many samples of the lap a chunk of the ribbons covers: about 380 m of road, 9 to 14 chunks a lap. Measured on five
+ * views of each circuit: against 320, four to seven thousand fewer triangles a frame; against 128, four to nine fewer
+ * draws for one to six thousand more triangles.
+ */
+export const RIBBON_CHUNK = 192;
 /** How many chunks' length the thin ribbons (the bike lane and its dashes, a few thousand triangles a lap) are cut by: a draw call costs more than their triangles. */
 export const RIBBON_THIN = 4;
 /**
@@ -349,8 +366,10 @@ const SLICE_SAMPLES = 256, SLICE_CHILDREN = 48;
  * buildTrack as a generator: the same statements in the same order, with a
  * yield between phases (named as TRACK_PHASES; a heavy phase yields its own
  * name several times), so the pre-build can spread the work over frames
- * while the player is still choosing (DEC-055). `fold`
- * (default: on "légers") folds the still decor into fewer draws (foldStill).
+ * while the player is still choosing (DEC-055). `fold` folds the still decor
+ * into fewer draws (foldStill): true bakes and merges it (the default on
+ * "légers"), 'merge' merges it material by material (the default on
+ * "détaillés"), false leaves every part its own mesh.
  * `seed` is the race's (DEC-049): it picks the layout and seeds every draw
  * that shapes the race; 0 by default, so a bare build is deterministic. The
  * output is the build's, phase by phase or all at once: no seeded or random
@@ -359,7 +378,7 @@ const SLICE_SAMPLES = 256, SLICE_CHILDREN = 48;
  * this build is filling: the caller owns G meanwhile (prebuild.js swaps the
  * fields in and out around every slice).
  */
-export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', seed = 0, decor: withDecor = true } = {}) {
+export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low' ? true : 'merge', seed = 0, decor: withDecor = true } = {}) {
   textures(); STILL.length = 0; resetInstanced();
   const layout = chooseLayout(track, seed);
   G.seed = seed >>> 0; G.layout = layout; G.rng = makeRng(derive(seed, SALT_RACE)); G.hw = track.roadHalfWidth ?? CFG.roadHalfWidth;
@@ -478,7 +497,7 @@ export function* buildTrackPhases(scene, track, { fold = getPoly() === 'low', se
   for (const _ of dressRoadside(world, track, layout)) yield TRACK_PHASES[6];
   for (const _ of flushInstanced(world)) yield TRACK_PHASES[6];
   yield TRACK_PHASES[6];
-  if (fold) for (const _ of foldStill(scene, world)) yield TRACK_PHASES[7]; else STILL.length = 0;
+  if (fold) for (const _ of foldStill(scene, world, fold !== 'merge')) yield TRACK_PHASES[7]; else STILL.length = 0;
   // the decor's pieces, for the far culling: the big stretched pieces one by one rather than the group that holds them all
   scene.userData.decor = world.children.flatMap(o => (o === decor ? o.children : [o]));
   yield TRACK_PHASES[7];
