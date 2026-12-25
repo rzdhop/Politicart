@@ -110,15 +110,17 @@ const COL = {
   confetti: [0x2f55c7, 0xfffaf0, 0xe63946, GOLD],
 };
 /**
- * The seats' velvet, tuned against 01-cs3 (stage 4 sheet). The template's
- * own (#8e1426 under a #ff6a78 sheen) comes out darker and flatter on r128,
- * whose sheen is one colour replacing the specular lobe (no sheenRoughness
- * spreading it): a slightly brighter base and a stronger, warmer sheen bring
- * the benches back to the design's crimson once fog and distance dim them.
+ * The seats' velvet, tuned against 01-cs3 (stage 4 sheet): the template's
+ * own colours (#8e1426 under a #ff6a78 sheen) with a light sheen. Since
+ * three.js r152 the sheen is a layer over the surface, not the one colour
+ * that replaced its highlight on r128; at the weight the r128 build used
+ * (1.15, on a brighter base to make up for it) the benches came out a
+ * quarter brighter and pinker than the design's crimson. 0.25 puts them
+ * back, measured against the r128 build on the same frame.
  * Not stage 1's close-up swatch velvet (fabric.surfaceSpec), which is meant
  * for a jacket a metre from the camera and reads hot at bench distance.
  */
-const VELVET = { color: 0x9c1b30, sheen: 1.15, sheenColor: 0xff7f8c, roughness: 0.8 };
+const VELVET = { color: 0x8e1426, sheen: 0.25, sheenColor: 0xff6a78, roughness: 0.8 };
 
 // ---------- A seeded random stream (confetti), so a seed replays exactly ----------
 
