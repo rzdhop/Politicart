@@ -552,4 +552,21 @@ describe('race traffic', () => {
       expect(full.c.seen.some(m => m.t === 'snap')).toBe(false);
     } finally { full.c.close(); await full.own.close(); }
   });
+
+  it('sends a hidden page one snapshot in fifteen, and the whole stream again once it shows', async () => {
+    const { own, c, race, welcome } = await racing();
+    try {
+      const snap = tk => race.io.sendRaw(welcome.id, '{"t":"snap","s":{"tk":' + tk + '},"ev":[],"fx":[]}');
+      const flushed = async () => { race.io.send(welcome.id, { t: 'notice', msg: 'fin' }); await c.next(m => m.t === 'notice' && m.msg === 'fin'); };
+      const ticks = () => c.seen.filter(m => m.t === 'snap').map(m => m.s.tk);
+      c.send({ t: 'vis', hidden: true }); c.send({ t: 'ping', n: 1, at: 1 }); await c.next(m => m.t === 'pong');
+      for (let tk = 1; tk <= 45; tk++) snap(tk);
+      await flushed();
+      expect(ticks()).toEqual([15, 30, 45]);
+      c.send({ t: 'vis', hidden: false }); c.send({ t: 'ping', n: 2, at: 1 }); await c.next(m => m.t === 'pong' && m.n === 2);
+      for (let tk = 46; tk <= 50; tk++) snap(tk);
+      await flushed();
+      expect(ticks().slice(3)).toEqual([46, 47, 48, 49, 50]);
+    } finally { c.close(); await own.close(); }
+  });
 });

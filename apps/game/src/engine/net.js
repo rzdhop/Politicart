@@ -145,6 +145,10 @@ export async function waitForServer({
 
 const send = m => { if (ws && ws.readyState === 1) ws.send(JSON.stringify(m)); };
 
+// A page in the background says so: the server then sends it two race snapshots a second instead of thirty
+// (a phone player who switches apps was sent the whole stream for the rest of the race).
+if (typeof document !== 'undefined' && document.addEventListener) document.addEventListener('visibilitychange', () => send({ t: 'vis', hidden: document.hidden === true }));
+
 function onMessage(raw) {
   let m; try { m = JSON.parse(typeof raw === 'string' ? raw : String(raw)); } catch { return; }
   if (m.t === 'welcome') { handlers.protocol?.(m.protocol, PROTOCOL); publish({ id: m.id }); handlers.profile?.(m.profile ?? null, 0, 0, null); if (m.profile) send({ t: 'friends' }); }
@@ -175,7 +179,7 @@ export function connect(url, name, token) {
   if (!Transport) { publish({ status: 'closed', error: 'Pas de WebSocket dans ce navigateur.' }); return; }
   publish({ status: 'connecting', error: null });
   const sock = new Transport(url); ws = sock;
-  sock.onopen = () => { if (ws !== sock) return; publish({ status: 'open' }); hello(); };
+  sock.onopen = () => { if (ws !== sock) return; publish({ status: 'open' }); hello(); if (typeof document !== 'undefined' && document.hidden) send({ t: 'vis', hidden: true }); };
   sock.onmessage = e => { if (ws === sock) onMessage(e.data); };
   sock.onclose = () => { if (ws !== sock) return; ws = null; publish({ status: 'closed', room: null, friends: [], error: view.error ?? 'Connexion au serveur perdue.' }); };
   sock.onerror = () => { if (ws === sock) publish({ error: 'Serveur injoignable.' }); };

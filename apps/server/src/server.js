@@ -69,6 +69,8 @@ const MIME = {
 // 2 since DEC-049: the race start message carries the seed, and a client refuses one without it.
 // 3 since DEC-052: inputs are numbered, a player's snapshot carries ack/n/me, HUD-only kart fields travel in me alone.
 export const PROTOCOL = 4;
+/** A connection whose page is hidden is sent one race snapshot in this many. */
+const HIDDEN_EVERY = 15;
 /** What a page built for another protocol is told; every version of the client shows an error's text. */
 const STALE = 'Nouvelle version du jeu : rechargez la page.';
 /** A socket with more than this queued unsent is not sent snapshots until it drains (DEC-052): the next one supersedes the skipped. */
@@ -244,7 +246,13 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
     c.ws.send(JSON.stringify(msg));
   };
   // A message already stringified (a race snapshot, race.js), skipped for a socket that has not drained what it was sent.
-  const sendRaw = (id, text) => { const c = conns.get(id); if (c && c.ws.readyState === 1 && c.ws.bufferedAmount <= maxBuffered) c.ws.send(text); };
+  // A tab in the background draws nothing: it gets one snapshot in HIDDEN_EVERY (two a second), enough for its HUD
+  // to be right when the player comes back, instead of the whole stream for the rest of the race.
+  const sendRaw = (id, text) => {
+    const c = conns.get(id); if (!c || c.ws.readyState !== 1 || c.ws.bufferedAmount > maxBuffered) return;
+    if (c.hidden && (c.skipped = ((c.skipped ?? 0) + 1) % HIDDEN_EVERY) !== 0) return;
+    c.ws.send(text);
+  };
   const toRoom = (room, msg) => { for (const p of room.players) send(p.id, msg); };
   const showRoom = room => toRoom(room, { t: 'room', room: room.view() });
   const fail = (id, msg) => send(id, { t: 'error', msg });
@@ -426,6 +434,7 @@ export function startServer({ port = 0, host = '0.0.0.0', staticDir, runRace, st
       // a gift delivered while that profile was built (gifts.js) is announced once, here
       const gift = user && api.giftNotice(user.id); if (gift) notice(c.id, gift);
     },
+    vis: (c, m) => { c.hidden = m.hidden === true; },
     create: async (c, m) => {
       if (c.stale) return fail(c.id, STALE);
       if (!c.user) return fail(c.id, 'Connectez-vous pour créer une salle. Les invité·es peuvent en rejoindre une.');
