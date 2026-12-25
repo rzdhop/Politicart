@@ -56,7 +56,7 @@ export function encodeKart(k) {
  * What only kart k's own driver is sent: the HUD's fields (item, roll, power
  * cooldown, lap, progress, finish time, best lap) and the state a replay of
  * its physics needs that the public kart lacks (the pit, pad and hazard
- * graces, the knock-back, the statuses, the boost's power, the ramp it is
+ * graces, the wall contact `wt`, the knock-back, the statuses, the boost's power, the ramp it is
  * on, by index in `ramps`).
  */
 export function encodeKartPrivate(k, ramps = Game.ramps) {
@@ -68,7 +68,7 @@ export function encodeKartPrivate(k, ramps = Game.ramps) {
   put(o, 'rl', k.relance || 0); put(o, 'rt', ms(k.relanceTimer)); put(o, 'bo', cm(k.boostPower ?? 1.4), 1.4);
   const ramp = k.rampPrev ? ramps.indexOf(k.rampPrev) : -1; if (ramp >= 0) o.rp = ramp;
   // the run's own (DEC-063..065): the item's uses left, the grace after a spin, the coins carried and picked, the goals and the tallies, the section
-  put(o, 'iu', k.itemUses || 0); put(o, 'hgr', ms(k.hitGrace)); put(o, 'cc', k.coins || 0); put(o, 'pk', k.pickups || 0); put(o, 'gl', k.goalsDone || 0); put(o, 'sc', k.section || 0);
+  put(o, 'wt', ms(k.wallT)); put(o, 'iu', k.itemUses || 0); put(o, 'hgr', ms(k.hitGrace)); put(o, 'cc', k.coins || 0); put(o, 'pk', k.pickups || 0); put(o, 'gl', k.goalsDone || 0); put(o, 'sc', k.section || 0);
   if (k.tally && TALLIES.some(t => k.tally[t])) o.ty = TALLIES.map(t => k.tally[t] || 0);
   return o;
 }
@@ -88,7 +88,7 @@ export function applyKartPrivate(k, me, ramps = Game.ramps) {
   k.slowed = me.sl ?? 0; k.confused = me.co ?? 0; k.slip = me.sp ?? 0; k.rabot = me.ra ?? 0; k.capped = me.ca ?? 0;
   k.relance = me.rl ?? 0; k.relanceTimer = me.rt ?? 0; k.boostPower = me.bo ?? 1.4; k.rampPrev = me.rp === undefined ? null : ramps[me.rp] ?? null;
   k.lap = me.lap; k.maxLap = me.ml ?? 0;
-  k.hitGrace = me.hgr ?? 0; k.coins = me.cc ?? 0;
+  k.hitGrace = me.hgr ?? 0; k.coins = me.cc ?? 0; k.wallT = me.wt ?? 0;
 }
 
 /**

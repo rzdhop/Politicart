@@ -20,7 +20,7 @@ import { castOf, tuningOf } from './roster.js';
 
 const WORKER = new URL('./race-worker.js', import.meta.url);
 
-export function runRace(room, roster, io, { fast = false, hold, seed = newSeed() } = {}) {
+export function runRace(room, roster, io, { fast = false, hold, idle, seed = newSeed() } = {}) {
   const slotOf = new Map();
   roster.forEach((s, slot) => { if (s.playerId) slotOf.set(s.playerId, slot); });
   // style: a human's Garage edits (cleaned by the lobby), so every client draws their kart as they styled it.
@@ -36,7 +36,7 @@ export function runRace(room, roster, io, { fast = false, hold, seed = newSeed()
 
   // The worker has its own copy of CHARACTERS, still at the defaults: hand it
   // the admin's names, which the powers quote in their messages, and the stats it must simulate with.
-  const worker = new Worker(WORKER, { workerData: { trackIdx: room.trackIdx, roster: grid, cast, fast, hold, seed } });
+  const worker = new Worker(WORKER, { workerData: { trackIdx: room.trackIdx, roster: grid, cast, fast, hold, idle, seed } });
   let over = false;
   let seq = 0; const pending = new Map();         // god command id -> resolve
   const sendRaw = io.sendRaw ?? ((id, text) => io.send(id, JSON.parse(text)));

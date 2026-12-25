@@ -34,11 +34,11 @@ import { defaultStyle } from './kartstyle.js';
 import { transition } from './machine.js';
 import { buildMinimapBase, drawMinimap } from './minimap.js';
 import { framePayload } from './payload.js';
-import { kartCollisions, updateKart, updateRanks } from './physics.js';
+import { kartCollisions, recoverStuck, updateKart, updateKartVisual, updateRanks } from './physics.js';
 import { applyPrebuilt, prebuiltSeed, startStream, STREAM, takePrebuilt } from './prebuild.js';
 import { camera, getRenderer } from './render.js';
 import { newSeed } from './seed.js';
-import { CFG, G } from './state.js';
+import { CFG, G, STEP, takeSteps } from './state.js';
 import { buildTrackPhases, PLAYABLE } from './track.js';
 import { buildTrail } from './trail.js';
 import { initVfx, updateVfx } from './vfx.js';
@@ -129,6 +129,7 @@ export function startField(slots, { seed = 0, decor = true } = {}) {
     k.pos.x = s.x + s.sx * lane; k.pos.z = s.z + s.sz * lane; k.heading = Math.atan2(s.tx, s.tz); k.idx = 6 + i * 4; k.y = s.y;
     k.mesh.position.set(k.pos.x, k.y, k.pos.z); k.mesh.rotation.y = k.heading; scene.add(k.mesh);
   });
+  resetClock();
   G.time = 0; G.countdown = 3.6; G.resultsAt = Infinity; G.wrongTimer = 0; G.laps = CFG.laps;
   G.goals = pickGoals(G.seed); startEvents(G.seed);   // the run's three goals and its three live events, from the race seed (DEC-064, DEC-066)
   const s = G.samples[0]; camera.position.set(s.x - s.tx * 14, s.y + 7, s.z - s.tz * 14); camera.fov = 65; CAM.yaw = Math.atan2(s.tx, s.tz);
@@ -212,11 +213,42 @@ function updateCamera(dt) {
 }
 
 // ---------- Wrong way ----------
-// Used to be computed inside updateHUD, per frame at a nominal 1/60 s; kept
-// identical so the banner appears after the same 1.2 s it always did.
-function updateWrongWay() {
+// The banner appears after 1.2 s the wrong way, counted in real time.
+function updateWrongWay(dt) {
   const k = G.player; const s = G.samples[k.idx]; const dot = Math.sin(k.heading) * s.tx + Math.cos(k.heading) * s.tz;
-  G.wrongTimer = (dot < -0.2 && k.speed > 3 && !k.finished) ? G.wrongTimer + 1 / 60 : 0;
+  G.wrongTimer = (dot < -0.2 && k.speed > 3 && !k.finished) ? G.wrongTimer + dt : 0;
+}
+
+// ---------- The solo race's clock ----------
+// A solo race used to step once per displayed frame, by the frame's own
+// length: the same drive finished up to 7 % apart between a 20 Hz and a
+// 240 Hz screen. It now steps like the server and the predicted kart of a
+// team race (DEC-052): whole steps of STEP, as many as the frame is due
+// (state.js takeSteps, the clock netrace.js runs on too), and the karts are
+// drawn between the last two steps, so a screen faster or slower than 60 Hz
+// shows a smooth race that is the same race.
+let clockAcc = 0;
+/** Start the clock afresh: a new race (startField). */
+export function resetClock() { clockAcc = 0; }
+/** A kart that moved farther than this in one step was teleported, and is not drawn half-way there (m). */
+const POSE_JUMP = 8;
+
+/**
+ * Run the fixed steps a displayed frame of `dt` seconds is due, and return
+ * how far the frame stands between the last two, 0 to 1. Each kart keeps the
+ * pose it had before the last step in `k.was`. The steps leave the meshes
+ * alone (G.framePose): stepRace poses them. Stops at the step that ends the race.
+ */
+export function advanceRace(dt) {
+  const due = takeSteps(clockAcc, dt); clockAcc = due.acc;
+  G.framePose = true;
+  try {
+    for (let n = 0; n < due.steps && !raceOver(); n++) {
+      for (const k of G.karts) { const w = k.was ?? (k.was = {}); w.x = k.pos.x; w.z = k.pos.z; w.y = k.y; w.h = k.heading; }
+      simStep(STEP);
+    }
+  } finally { G.framePose = false; }
+  return clamp(clockAcc / STEP, 0, 1);
 }
 
 /**
@@ -225,8 +257,20 @@ function updateWrongWay() {
  * and the UI's listener has already rendered the results.
  */
 export function stepRace(dt) {
-  simStep(dt);
+  const f = advanceRace(dt);
+  // Draw every kart between its last two steps: the mesh, the camera, the effects and the minimap read the
+  // interpolated pose, and the kart is put back where the simulation left it, to the bit, for the next step.
+  const held = G.karts.map(k => {
+    const at = { x: k.pos.x, z: k.pos.z, y: k.y, h: k.heading }, w = k.was;
+    if (w && (at.x - w.x) ** 2 + (at.z - w.z) ** 2 < POSE_JUMP * POSE_JUMP) {
+      k.pos.x = w.x + (at.x - w.x) * f; k.pos.z = w.z + (at.z - w.z) * f; k.y = w.y + (at.y - w.y) * f; k.heading = w.h + wrapAngle(at.h - w.h) * f;
+    }
+    updateKartVisual(k, dt, clamp(Math.abs(k.speed) / (42 * k.stats.speed), 0, 1));
+    const cone = k.mesh.userData.headlights; if (cone) { cone.position.copy(k.mesh.position); cone.rotation.y = k.mesh.rotation.y; cone.visible = k.mesh.visible; }
+    return at;
+  });
   const payload = viewStep(dt);
+  G.karts.forEach((k, i) => { const at = held[i]; k.pos.x = at.x; k.pos.z = at.z; k.y = at.y; k.heading = at.h; });
   if (raceOver()) endRace();
   return payload;
 }
@@ -240,7 +284,7 @@ export function viewStep(dt) {
   updateVfx(dt);   // before the camera, which reads the shake and the dip it leaves in G.fxHud
   updateCamera(dt);
   syncBallotBoxes(dt); syncCoins(dt);
-  updateWrongWay();
+  updateWrongWay(dt);
   const payload = framePayload(G, CFG);
   drawMinimap(payload.kartPositions);
   return payload;
@@ -271,7 +315,7 @@ export function simStep(dt) {
   } else G.time += dt;
 
   for (const k of G.karts) updateKart(k, dt);
-  kartCollisions(); pickupItems(); pickupCoins(dt); updateProjectiles(dt); updateRanks(); updateEvents(dt);
+  kartCollisions(); pickupItems(dt); pickupCoins(dt); updateProjectiles(dt); updateRanks(); recoverStuck(dt); updateEvents(dt);
   for (const f of [...G.animated]) f(dt);
   for (const c of G.crossings) { c.t += dt; placeCrossing(c);
     for (const k of G.karts) { if (k.hazardGrace > 0 || k.fly > 0 || k.y - c.s.y > 1.2) continue; const d = (k.pos.x - c.mesh.position.x) ** 2 + (k.pos.z - c.mesh.position.z) ** 2; if (d < 10) { k.hazardGrace = 1.5; k.speed *= 0.3; if (stunKart(k, 1.3)) say(k, line('hazard.cortege.hit')); } } }

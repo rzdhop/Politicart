@@ -23,7 +23,7 @@ import { CHARACTERS } from './data.js';
 import { emit } from './events.js';
 import { playerStyle } from './kartstyle.js';
 import { readInput } from './input.js';
-import { buildHazard, buildProjectileMesh } from './items.js';
+import { BOX_SPIN, buildHazard, buildProjectileMesh } from './items.js';
 import { poseProjectile } from './itemmeshes.js';
 import { getState, transition } from './machine.js';
 import { applyKart, bracket, decodeVfx, extrapolateKart, lerpKart } from './netstate.js';
@@ -32,13 +32,12 @@ import { updateKartVisual } from './physics.js';
 import { blend, errorOffset, estimateDelay, lastSeq, predictTick, reconcile, recordTick, resetPrediction } from './predict.js';
 import { EVENTS } from './raceevents.js';
 import { animateCrowd, joinField, placeCrossing, startField, viewStep } from './race.js';
-import { G, STEP } from './state.js';
+import { G, STEP, takeSteps } from './state.js';
 import { receiveVfx, replayVfx } from './vfx.js';
 
 const TICKS_PER_MS = 60 / 1000;
 const START_DELAY = 6;           // the render delay before any jitter is measured: 100 ms, six 60 Hz ticks
 const BUFFER = 60;               // two seconds of snapshots
-const MAX_STEPS = 4;             // predicted ticks per frame at most: a slow frame shows less lead, never a jump
 const PING_MS = 1000;            // a ping a second
 const CLOCK_SLEW = 6;            // the render clock follows the server's at most 10 % fast or slow (6 ticks a second)...
 const CLOCK_SNAP = 15;           // ...unless it is off by more than this many ticks, when it jumps
@@ -214,14 +213,13 @@ function controls() {
  * controls to the server with the newest number, and a ping when one is due.
  */
 function driveFrame(dt) {
-  acc += dt;
-  let steps = 0; const c = controls(), k = G.player;
-  while (acc >= STEP - 5e-4 && steps < MAX_STEPS) {
-    acc -= STEP; steps++;
+  // the same fixed-step clock as a solo race (state.js takeSteps): MAX_STEPS ticks a frame at most, so a slow frame shows less lead, never a jump
+  const due = takeSteps(acc, dt); acc = due.acc;
+  const steps = due.steps, c = controls(), k = G.player;
+  for (let n = 0; n < steps; n++) {
     if (predicting) { prev = { x: k.pos.x, z: k.pos.z, y: k.y, h: k.heading }; predictTick(k, c); }
     else recordTick(c);
   }
-  acc = Math.min(Math.max(acc, 0), STEP);
   if (steps) sendInput(c, presses.item, presses.power, lastSeq());
   const t = now();
   if (t - lastPing >= PING_MS) { lastPing = t; sendPing(++pingN, t); }
@@ -247,7 +245,7 @@ const wrap = a => { while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a
 function lift(k) {
   const at = { x: k.pos.x, z: k.pos.z, y: k.y, h: k.heading };
   if (predicting) {
-    const o = errorOffset(), f = prev ? acc / STEP : 0;
+    const o = errorOffset(), f = prev ? clamp(acc / STEP, 0, 1) : 0;
     k.pos.x += o.x + (prev ? (at.x - prev.x) * f : 0); k.pos.z += o.z + (prev ? (at.z - prev.z) * f : 0);
     k.y += o.y + (prev ? (at.y - prev.y) * f : 0); k.heading += o.h + (prev ? wrap(at.h - prev.h) * f : 0);
   } else if (handoff) { k.pos.x += handoff.x; k.pos.z += handoff.z; k.y += handoff.y; k.heading += handoff.h; }
@@ -305,7 +303,7 @@ export function netStep(dt) {
   else if (handoff) { const f = Math.exp(-HANDOFF_RATE * dt); handoff.x *= f; handoff.z *= f; handoff.y *= f; handoff.h *= f; if (Math.abs(handoff.x) + Math.abs(handoff.z) < 0.01) handoff = null; }
   const at = predicting || handoff ? lift(own) : null;
   for (const k of G.karts) updateKartVisual(k, dt, clamp(Math.abs(k.speed) / (42 * k.stats.speed), 0, 1));
-  for (const bx of G.itemBoxes) bx.mesh.rotation.y += 0.03;
+  for (const bx of G.itemBoxes) bx.mesh.rotation.y += BOX_SPIN * dt;
   for (const fn of [...G.animated]) fn(dt);
   animateCrowd();
   const payload = viewStep(dt);
